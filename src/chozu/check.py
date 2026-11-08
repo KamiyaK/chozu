@@ -1,0 +1,336 @@
+# -*- coding: utf-8 -*-
+"""chozu check — 設定TOMLの検証とフォーマット
+
+使い方:
+    python chozu_check.py check 設定.toml     # 構文・スキーマ・ルールの検証
+    python chozu_check.py fmt   設定.toml     # taploで整形(上書き)
+    python chozu_check.py fmt   設定.toml --diff   # 整形結果の差分表示のみ
+
+fmt には外部フォーマッタ taplo を使用する: pip install taplo
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+from chozu import core
+
+
+def _err(msgs: list, where: str, text: str) -> None:
+    msgs.append(("ERROR", where, text))
+
+
+def _warn(msgs: list, where: str, text: str) -> None:
+    msgs.append(("WARN", where, text))
+
+
+def suspicious_regex(pattern: str) -> "list[str]":
+    """コンパイルは通るが意図とずれやすい正規表現を指摘する。
+
+    構文エラーは load_profile 側が捕まえるので、ここでは「書けてしまうが
+    たいてい書き間違い」というパターンだけを扱う。誤検知を避けるため、
+    正当な用法があり得るものは対象にしない。
+    """
+    notes: list[str] = []
+
+    # 文字クラス内の | ―― [図|品] は「図 か | か 品」の1文字であって
+    # 交替(選択)ではない。ほぼ確実に (図|品) の書き間違い。
+    for cls in re.findall(r'(?<!\\)\[([^\]]*)\]', pattern):
+        if "|" in cls:
+            alt = "|".join(c for c in cls.split("|") if c)
+            notes.append(
+                f"文字クラス [{cls}] の中の '|' は交替ではなく"
+                f"「'|' という1文字」です。"
+                f"「いずれか」を意図しているなら ({alt}) と書きます")
+
+    # 日本語(全角)の直後の * ―― 直前1文字の繰り返しになる。
+    # 「〜で始まる」を意図した .* の書き忘れであることが多い。
+    for m in re.finditer(r'([ぁ-んァ-ヶ一-龠ー])\*', pattern):
+        ch = m.group(1)
+        notes.append(
+            f"'{ch}*' は「{ch} の0回以上の繰り返し」です。"
+            f"「以降は任意」を意図しているなら '{ch}.*'、"
+            f"文字としての '*' なら '\\*' と書きます")
+
+    return notes
+
+
+def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
+    """設定TOMLを検証し、(level, where, text) のリストを返す(表示はしない)。
+
+    level は "ERROR" / "WARN"。CLIの check() とUIの検証ボタンが共有する。
+    """
+    msgs: list[tuple[str, str, str]] = []
+
+    # 1) TOML構文
+    try:
+        with open(toml_path, "rb") as f:
+            params = tomllib.load(f)
+    except FileNotFoundError:
+        _err(msgs, "(file)", f"ファイルがありません: {toml_path}")
+        return msgs
+    except tomllib.TOMLDecodeError as e:
+        _err(msgs, "(toml)", f"TOML構文エラー: {e}")
+        return msgs
+
+    # 2) スキーマバージョン
+    ver = core.read_schema_version(params)
+    if ver is None:
+        _warn(msgs, "[ini]", "schema_version がありません"
+              f"(v{core.SUPPORTED_SCHEMA} とみなされます)")
+    elif ver > core.SUPPORTED_SCHEMA:
+        _err(msgs, "[ini]", f"schema_version {ver} は未対応"
+             f"(対応: {core.SUPPORTED_SCHEMA} 以下)")
+
+    profiles = [k for k in params if k not in core.RESERVED_TABLES]
+    if not profiles:
+        _err(msgs, "(root)", "プロファイルが1つも定義されていません")
+
+    for name in profiles:
+        table = params[name]
+        where = f"[{name}]"
+        if not isinstance(table, dict):
+            _err(msgs, where, "テーブルではありません")
+            continue
+
+        # 3) 未知キー(タイプミス検出)
+        for key in table:
+            if key not in core.KNOWN_PROFILE_KEYS:
+                _warn(msgs, where, f"未知のキー {key!r}(タイプミス?)")
+
+        # 4) プロファイルとして実際にロード(正規表現・構造の検証)
+        try:
+            profile = core.load_profile(toml_path, name)
+        except (ValueError, KeyError) as e:
+            _err(msgs, where, str(e))
+            continue
+
+        # 5) 条件付き必須の検査
+        used_conds = {r.conditional for g in profile.rules for r in g
+                      if r.conditional}
+        # 合成条件が部品として参照しているものも「使われている」に含める
+        # (含めないと、部品の条件が全て未参照と誤検知される)
+        for c in profile.conditions.values():
+            for key in core.COMPOSE_KEYS:
+                used_conds.update(getattr(c, key))
+        for cname in profile.conditions:
+            if cname not in used_conds:
+                _warn(msgs, f"{where}.when.{cname}",
+                      "定義されていますが、どのルールからも参照されていません")
+        for cname, cond in profile.conditions.items():
+            if cond.is_composite:
+                continue
+            if cond.equals == "" or (cond.in_ and "" in cond.in_):
+                _warn(msgs, f"{where}.when.{cname}",
+                      "空文字との比較は常に不成立です"
+                      "(値なしの場合は条件不成立として扱われるため)")
+
+        # 5b) name の重複検査
+        # 同じ name が複数ルールに付くと、CSV列が見分けられなくなるうえ、
+        # when の rule="..." がどのルールの値を指すのか不定になる。
+        # 条件から参照されている name の重複は実害が確実なのでエラー。
+        by_name: dict[str, list[str]] = {}
+        for gi, group in enumerate(profile.rules):
+            for ri, rule in enumerate(group):
+                by_name.setdefault(rule.name, []).append(f"rules[{gi}][{ri}]")
+        cond_targets = {c.rule for c in profile.conditions.values()
+                        if not c.is_composite}
+        for nm, locs in by_name.items():
+            if len(locs) < 2:
+                continue
+            where_list = ", ".join(locs)
+            if nm in cond_targets:
+                _err(msgs, where,
+                     f"name {nm!r} が {len(locs)}個のルールで重複しています"
+                     f"({where_list})。when から参照されているため、"
+                     f"どの値で条件を判定するか決まりません。"
+                     f"それぞれ固有の name を付けてください")
+            else:
+                _warn(msgs, where,
+                      f"name {nm!r} が {len(locs)}個のルールで重複しています"
+                      f"({where_list})。CSVの列が見分けにくくなります"
+                      f"(列名だけ分けたい場合は column を使えます)")
+
+        # 5c) 条件が参照する name が存在するか(タイプミス検出)
+        all_names = set(by_name)
+        for cname, cond in profile.conditions.items():
+            if cond.is_composite:
+                continue            # 合成条件はルールを直接参照しない
+            if cond.rule not in all_names:
+                _err(msgs, f"{where}.when.{cname}",
+                     f"rule = {cond.rule!r} に一致するルールがありません"
+                     f"(name のタイプミス?)")
+
+        # 6) ルールの追加検査
+        n_sections = profile.max_section + 1
+        if len(profile.rules) != n_sections:
+            _warn(msgs, where,
+                  f"rules グループ数({len(profile.rules)}) ≠ "
+                  f"セクション数({n_sections})")
+        seen: set[tuple] = set()
+        for gi, group in enumerate(profile.rules):
+            for ri, rule in enumerate(group):
+                loc = f"{where} rules[{gi}][{ri}]"
+                key = (gi, rule.pattern, rule.name, rule.offsets,
+                       rule.mode, rule.occurrence)
+                if key in seen:
+                    _warn(msgs, loc, f"完全重複ルール: {rule.pattern!r}")
+                seen.add(key)
+                for pos, ofs in enumerate(rule.offsets[:4]):
+                    if ofs == "F" and pos < 2:
+                        _warn(msgs, loc,
+                              '"F" は終端側(3・4番目)での使用を想定')
+                    elif not isinstance(ofs, int) and ofs != "F":
+                        _err(msgs, loc, f"オフセットが不正: {ofs!r}")
+                if rule.mode == core.MODE_RANGE and len(rule.offsets) < 4:
+                    _err(msgs, loc, "範囲連結モードはオフセット4要素が必要")
+                for note in suspicious_regex(rule.pattern):
+                    _warn(msgs, loc, note)
+
+    return msgs
+
+
+#: JSON出力の形式版。読み手が構造の変化を検知できるようにする。
+SCHEMA_VERSION = 1
+
+#: where 文字列("[SPEC] rules[1][0]" など)を分解する
+_WHERE_RE = re.compile(
+    r"^\[(?P<profile>[^\]]+)\]"
+    r"(?:\s+rules\[(?P<section>\d+)\]\[(?P<index>\d+)\])?")
+
+
+def message_to_dict(level: str, where: str, text: str) -> dict:
+    """(level, where, text) を機械可読な辞書にする。
+
+    where は人が読む前提の文字列なので、プロファイル名とルールの位置を
+    取り出して別のキーに分ける ―― エージェントが「どのルールを直せば
+    よいか」を文字列解析なしに判断できるようにするため。
+    """
+    rec: dict = {"level": level, "where": where, "message": text,
+                 "profile": None, "section": None, "rule_index": None}
+    m = _WHERE_RE.match(where)
+    if m:
+        rec["profile"] = m.group("profile")
+        if m.group("section") is not None:
+            rec["section"] = int(m.group("section"))
+            rec["rule_index"] = int(m.group("index"))
+    return rec
+
+
+def check_report(toml_path: Path) -> dict:
+    """検証結果を丸ごと辞書で返す(JSON出力・組み込み用)。
+
+    表示や終了コードには関与しない純粋なデータ。CLIの check() と
+    `--format json` はどちらもこれを元にする。
+    """
+    msgs = check_messages(toml_path)
+    items = [message_to_dict(*m) for m in msgs]
+    errors = sum(1 for i in items if i["level"] == "ERROR")
+    stamp = core.ConfigStamp.of(toml_path)
+    rec: dict = {
+        "schema": SCHEMA_VERSION,
+        "path": str(Path(toml_path)),
+        "ok": errors == 0,
+        "errors": errors,
+        "warnings": len(items) - errors,
+        "messages": items,
+    }
+    if stamp is not None:
+        # どの版の設定を検証したかを結果に残す(取り違え検知)
+        rec["config"] = {"path": stamp.path, "mtime": stamp.mtime,
+                         "digest": stamp.digest}
+    return rec
+
+
+def check(toml_path: Path) -> int:
+    """設定TOMLを検証して結果を表示する。戻り値はエラー件数(CLI用)。"""
+    msgs = check_messages(toml_path)
+    errors = sum(1 for level, _, _ in msgs if level == "ERROR")
+    warns = len(msgs) - errors
+    for level, where, text in msgs:
+        print(f"{level:5s} {where} {text}")
+    print(f"--- {toml_path.name}: エラー {errors}件 / 警告 {warns}件 ---")
+    return errors
+
+
+def resolve(toml_path: Path, profile_name: str) -> int:
+    """include展開後の実効プロファイルを由来付きで表示する。
+
+    共通部品(rule_groups)を変更する前後でこの出力のdiffを取れば、
+    どのプロファイルにどう波及するかを目視できる。
+    """
+    try:
+        prof = core.load_profile(toml_path, profile_name)
+    except (ValueError, KeyError) as e:
+        print(f"ERROR: {e}")
+        return 1
+    print(f"# 実効プロファイル: [{profile_name}] "
+          f"(include展開済み / {toml_path.name})")
+    for gi, group in enumerate(prof.rules):
+        name = (prof.section_names[gi]
+                if gi < len(prof.section_names) else str(gi))
+        print(f"\n[セクション{gi}] {name}  ({len(group)}ルール)")
+        for rule in group:
+            src = prof.provenance.get(id(rule), f"[{profile_name}]")
+            print(f"  {rule.pattern!r:40s} mode:{rule.mode} "
+                  f"{list(rule.offsets)!s:22s} {rule.name:24s} "
+                  f"occ:{rule.occurrence:3d}  <- {src}")
+    return 0
+
+
+def fmt(toml_path: Path, diff_only: bool = False) -> int:
+    """taplo で整形する。taplo未導入なら案内を出す。"""
+    exe = shutil.which("taplo")
+    if exe is None:
+        print("ERROR: taplo が見つかりません。以下でインストールしてください:")
+        print("    pip install taplo")
+        return 1
+    args = [exe, "fmt", str(toml_path)]
+    if diff_only:
+        # --diff 単独ではファイルが書き換わるため --check と併用してドライラン
+        args[2:2] = ["--check", "--diff"]
+    proc = subprocess.run(args, capture_output=True, text=True)
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if proc.returncode == 0 and not diff_only:
+        print(f"整形完了: {toml_path}")
+    return proc.returncode
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="chozu 設定TOMLの検証/整形")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p_check = sub.add_parser("check", help="検証")
+    p_check.add_argument("toml")
+    p_check.add_argument("--resolve", metavar="PROFILE", default=None,
+                         help="include展開後の実効プロファイルを表示")
+    p_check.add_argument("--format", choices=("text", "json"), default="text",
+                         help="出力形式(既定: text)。json は機械処理向け")
+    p_check.add_argument("--indent", action="store_true",
+                         help="--format json を整形して出力する")
+    p_fmt = sub.add_parser("fmt", help="taploで整形")
+    p_fmt.add_argument("toml")
+    p_fmt.add_argument("--diff", action="store_true",
+                       help="上書きせず差分のみ表示")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "check":
+        if args.resolve:
+            return resolve(Path(args.toml), args.resolve)
+        if args.format == "json":
+            from chozu import trace_json
+            rec = check_report(Path(args.toml))
+            print(trace_json.dumps(rec, indent=args.indent))
+            return 0 if rec["ok"] else 1
+        return 1 if check(Path(args.toml)) else 0
+    return fmt(Path(args.toml), diff_only=args.diff)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

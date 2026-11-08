@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""chozu コマンドラインエントリポイント。
+
+pip install 後は `chozu` コマンドとして使える:
+
+    chozu extract 基準書.xlsx SPEC --toml 設定.toml
+    chozu preview 基準書.xlsx SPEC --ng
+    chozu check   設定.toml
+    chozu fmt     設定.toml --diff
+    chozu ui
+    chozu --version
+"""
+
+from __future__ import annotations
+
+import sys
+
+import chozu
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLIの入口。
+
+    設定ミス等の想定内のエラー(ChozuError)は、利用者にとって意味のない
+    トレースバックではなくメッセージだけを表示して 1 を返す。想定外の例外は
+    そのまま送出して原因を追えるようにする。
+    """
+    try:
+        return _dispatch(argv)
+    except chozu.ChozuError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
+
+
+def _dispatch(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+
+    if argv and argv[0] in ("--version", "-V"):
+        print(f"chozu {chozu.__version__}")
+        return 0
+
+    usage = (
+        "使い方: chozu <コマンド> [引数...]\n"
+        "  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n"
+        "  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n"
+        "  check    設定TOMLを検証\n"
+        "  formats  帳票の表示形式を調査(診断)\n"
+        "  init     帳票から設定TOMLの雛形を生成\n"
+        "  fmt      設定TOMLをtaploで整形\n"
+        "  ui       GUIを起動\n"
+        "  --version バージョン表示\n"
+        "各コマンドの詳細: chozu <コマンド> --help")
+
+    if not argv or argv[0] in ("-h", "--help"):
+        print(usage)
+        return 0
+
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "extract":
+        from chozu import core
+        return core.main(rest)
+    if cmd == "preview":
+        from chozu import preview
+        return preview.main(rest)
+    if cmd == "init":
+        from chozu import scaffold
+        return scaffold.main(rest)
+    if cmd == "formats":
+        from chozu import formats
+        return formats.main(rest)
+    if cmd in ("check", "fmt"):
+        from chozu import check
+        return check.main([cmd] + rest)
+    if cmd == "ui":
+        from chozu import ui  # tkinterはここで初めてimport
+        ui.main()
+        return 0
+
+    print(f"不明なコマンド: {cmd}\n\n{usage}", file=sys.stderr)
+    return 2
+
+
+def _entry() -> int:
+    """`head` 等でパイプが閉じられた場合に静かに終了する。"""
+    try:
+        return main()
+    except BrokenPipeError:
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_entry())

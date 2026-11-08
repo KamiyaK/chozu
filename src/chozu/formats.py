@@ -1,0 +1,311 @@
+# -*- coding: utf-8 -*-
+"""chozu — 表示形式(number format)の実態調査(診断専用)
+
+目的: 「表示形式の再現(mode="format")をどこまで対応すべきか」を、推測では
+なく **実際の帳票にある書式の分布** で判断するための調査ツール。
+
+抽出の挙動は一切変えない。読むだけ。
+
+現在の実装は、書式に引用リテラル("...")を含むものだけを再現対象にしている
+(`0"mm"` → `35mm`)。桁区切りやパーセントだけの書式は素の値のまま出る。
+この絞り込みを外すべきかを決めるには、次の3点が要る:
+
+  1. 実帳票にどの書式が何件あるか
+  2. 絞り込みを外したら、どのセルの出力が変わるか
+  3. そのうち **誤変換になるもの** はどれか(指数・分数・和暦など、
+     数値トークンとして解釈できない書式)
+
+このモジュールはその3点を出す。判定は保守的で、少しでも解釈できない
+トークンを含む書式は「危険(risky)」に分類する ―― 未知の書式を
+「たぶん大丈夫」と扱わないため。
+"""
+
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from collections import Counter
+from pathlib import Path
+from typing import Optional
+
+from chozu import core
+
+_NS = core._NS
+_CELL_REF_RE = core._CELL_REF_RE
+
+#: Excel組み込みの numFmtId → 書式文字列。styles.xml に定義が書かれないため
+#: 表として持つ必要がある(未定義IDは「不明」として扱う)。
+BUILTIN_FORMATS: dict[int, str] = {
+    0: "General", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00",
+    9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??",
+    14: "mm-dd-yy", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy",
+    18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss",
+    22: "m/d/yy h:mm",
+    37: "#,##0 ;(#,##0)", 38: "#,##0 ;[Red](#,##0)",
+    39: "#,##0.00;(#,##0.00)", 40: "#,##0.00;[Red](#,##0.00)",
+    45: "mm:ss", 46: "[h]:mm:ss", 47: "mmss.0",
+    48: "##0.0E+0", 49: "@",
+}
+
+#: format_number / _render_number_token が解釈できる文字。
+#: これ以外を含む書式は、数値として整形すると誤変換になりうる。
+_SAFE_NUMBER_CHARS = set("0#?.,%")
+
+#: 明らかに解釈できないと分かっているトークン(誤変換の実例つき)
+_KNOWN_UNSUPPORTED = [
+    # 判定は上から順。日付・時刻を分数より先に見る("/" は日付書式にも
+    # 現れるため、順序を誤ると yyyy/mm/dd が分数と判定される)。
+    (re.compile(r"ggg|g+e"), "和暦", "日付が壊れた文字列になる"),
+    (re.compile(r"[yY]{2,}|[mM]{3,}|[dD]{2,}|AM/PM|\[h\]"), "日付書式",
+     'mode="date" を使うべき対象'),
+    (re.compile(r"[hHsS]{1,2}\s*:|:\s*[mMsS]{2}"), "時刻書式",
+     'mode="date" を使うべき対象'),
+    (re.compile(r"[Ee][+-]?0"), "指数表記", "0.000123 → 0.0001(桁が消える)"),
+    (re.compile(r"\?\s*/\s*\?|[0#]\s*/\s*[0#?]"), "分数表記",
+     "0.5 → 0(値が消える)"),
+    (re.compile(r"\[\$[^\]]*\]"), "ロケール/通貨指定", "記号が落ちる"),
+    # \x(エスケープ)は v0.22.1 で再現対応済みなので未対応から外した。
+    # 残るのは配置指定(* 繰り返し, _ 幅合わせ)のみ。
+    (re.compile(r"[*_]"), "配置指定", "指定が無視される"),
+]
+
+
+def _reproduced(fmt: Optional[str]) -> bool:
+    """実際に再現されるか(抽出側の判断をそのまま使う)。
+
+    調査側で判定を書き直すと実装とずれて、直したはずの書式が
+    「誤変換の恐れ」に出続ける。必ず core の判断を参照する。
+    """
+    return core.should_apply_format(fmt)
+
+
+def classify(fmt: Optional[str]) -> tuple[str, str]:
+    """書式を分類して (種別, 理由) を返す。
+
+    種別:
+      literal   … 引用リテラルを含む。**現在すでに再現対象**
+      numeric   … 数値トークンのみ。絞り込みを外せば正しく再現できる
+      risky     … 解釈できないトークンを含む。外すと **誤変換になる**
+      plain     … General など、整形しても素の値と同じ
+      unknown   … 書式が取得できない
+    """
+    if not fmt:
+        return "unknown", "書式が取得できない"
+    section = fmt.split(";")[0]           # 正数用の第1セクションのみ見る
+
+    for rx, label, harm in _KNOWN_UNSUPPORTED:
+        # 引用リテラルの中身は文字としてそのまま出るので判定から除く
+        stripped = re.sub(r'"[^"]*"', "", section)
+        if rx.search(stripped):
+            return "risky", f"{label}({harm})"
+
+    # 引用リテラルとエスケープ(\x)はどちらも「そのまま出る文字」。
+    # 判定からは取り除き、残りが数値トークンだけかを見る。
+    has_literal = '"' in section or "\\" in section
+    body = re.sub(r'"[^"]*"|\\.', "", section)
+    if not re.search(r"[0#?]", body):
+        return ("literal", "リテラルのみ") if has_literal else ("plain", "整形不要")
+
+    unknown_chars = {ch for ch in body if not ch.isspace()
+                     and ch not in _SAFE_NUMBER_CHARS}
+    if unknown_chars:
+        return "risky", f"未知の記号 {''.join(sorted(unknown_chars))}"
+    if has_literal:
+        return "literal", "リテラル + 数値トークン"
+    if not _reproduced(fmt):
+        # 純粋な数値書式だが再現対象外。実データでは "0"(整数丸め)が該当し、
+        # 適用すると 211.2 → 211 と有効数字が落ちるため意図的に外している。
+        return "rounding", "整数への丸めのみ(有効数字が落ちるため適用しない)"
+    return "numeric", "数値トークンのみ"
+
+
+class FormatSurvey:
+    """1ブック分の書式調査結果。"""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.counts: Counter = Counter()          # 書式 → セル数
+        self.samples: dict[str, list] = {}        # 書式 → 値の例
+        self.sheets: Counter = Counter()          # 書式 → シート数
+        self.error: Optional[str] = None
+
+    def rows(self) -> list[dict]:
+        """書式ごとの1行データ(件数の多い順)。"""
+        out = []
+        for fmt, n in self.counts.most_common():
+            kind, why = classify(fmt)
+            samples = self.samples.get(fmt, [])[:3]
+            # 実際の出力(core の判断をそのまま使う)と、書式を当てない場合の値。
+            # 両者が違う = その書式が意味を持って効いている。
+            cur = [core.format_number(v, fmt) for v in samples]
+            raw = [core.to_text(v) for v in samples]
+            out.append({
+                "format": fmt, "cells": n, "sheets": self.sheets[fmt],
+                "kind": kind, "reason": why,
+                "applied": _reproduced(fmt),
+                "samples": samples, "current": cur, "raw": raw,
+                "changes": cur != raw,
+            })
+        return out
+
+
+def survey_workbook(path: "str | Path",
+                    max_samples: int = 5) -> FormatSurvey:
+    """ブック内の数値セルの表示形式を数える。
+
+    抽出には一切影響しない。styles.xml と各シートXMLを直接読む
+    (NumberFormatReader と違い、**絞り込みをかけずに全書式**を集める)。
+    """
+    sv = FormatSurvey(path)
+    p = Path(path)
+    if p.suffix.lower() not in (".xlsx", ".xlsm"):
+        sv.error = f"{p.suffix} は対象外です(xlsx/xlsmのみ)"
+        return sv
+    try:
+        with zipfile.ZipFile(p) as z:
+            root = ET.fromstring(z.read("xl/styles.xml"))
+            custom = {nf.get("numFmtId"): nf.get("formatCode", "")
+                      for nf in root.iter(f"{_NS}numFmt")}
+            xf_fmt: list[Optional[str]] = []
+            cellxfs = root.find(f"{_NS}cellXfs")
+            if cellxfs is not None:
+                for xf in cellxfs.findall(f"{_NS}xf"):
+                    fid = xf.get("numFmtId")
+                    if fid in custom:
+                        xf_fmt.append(custom[fid])
+                    else:
+                        try:
+                            xf_fmt.append(BUILTIN_FORMATS.get(int(fid)))
+                        except (TypeError, ValueError):
+                            xf_fmt.append(None)
+
+            names = [n for n in z.namelist()
+                     if n.startswith("xl/worksheets/") and n.endswith(".xml")]
+            for name in names:
+                seen_here: set = set()
+                with z.open(name) as f:
+                    for _ev, el in ET.iterparse(f, events=("end",)):
+                        if el.tag != f"{_NS}c":
+                            continue
+                        s, t = el.get("s"), el.get("t")
+                        if s is not None and (t is None or t == "n"):
+                            try:
+                                fmt = xf_fmt[int(s)]
+                            except (IndexError, ValueError):
+                                fmt = None
+                            if fmt and fmt != "General":
+                                sv.counts[fmt] += 1
+                                seen_here.add(fmt)
+                                vs = sv.samples.setdefault(fmt, [])
+                                v = el.find(f"{_NS}v")
+                                if len(vs) < max_samples and v is not None:
+                                    try:
+                                        vs.append(float(v.text)
+                                                  if "." in (v.text or "")
+                                                  else int(v.text))
+                                    except (TypeError, ValueError):
+                                        pass
+                        el.clear()
+                for fmt in seen_here:
+                    sv.sheets[fmt] += 1
+    except (KeyError, zipfile.BadZipFile, ET.ParseError) as e:
+        sv.error = f"読み取りに失敗しました: {e}"
+    return sv
+
+
+def summarize(surveys: "list[FormatSurvey]") -> dict:
+    """複数ブックの調査を1つにまとめる(判断用の要約)。"""
+    total: Counter = Counter()
+    rows: dict[str, dict] = {}
+    for sv in surveys:
+        for r in sv.rows():
+            k = r["format"]
+            if k in rows:
+                rows[k]["cells"] += r["cells"]
+                rows[k]["sheets"] += r["sheets"]
+            else:
+                rows[k] = dict(r)
+            total[r["kind"]] += r["cells"]
+    ordered = sorted(rows.values(), key=lambda r: -r["cells"])
+    return {
+        "files": [str(s.path) for s in surveys],
+        "by_kind": dict(total),
+        "formats": ordered,
+        # 判断材料の要点
+        # 書式が効いているセル(値と表示が違うもの)
+        "formatted_cells": sum(r["cells"] for r in ordered if r["changes"]),
+        # 再現できず素の値になるセル(mode="date" 等の見直し候補)
+        "not_applied_cells": sum(r["cells"] for r in ordered
+                                 if not r["applied"]),
+        "risky_cells": sum(r["cells"] for r in ordered
+                           if r["kind"] == "risky"),
+    }
+
+
+_KIND_LABEL = {
+    "literal": "再現済み",
+    "numeric": "再現済み(数値)",
+    "rounding": "丸めのみ・非適用",
+    "risky": "非適用(解釈できない)",
+    "plain": "影響なし",
+    "unknown": "不明",
+}
+
+
+def render_text(rep: dict) -> str:
+    """人が読む要約。"""
+    out = []
+    out.append(f"対象ファイル: {len(rep['files'])}件")
+    out.append("")
+    out.append("種別ごとのセル数:")
+    for kind in ("literal", "numeric", "rounding", "risky", "plain",
+                 "unknown"):
+        n = rep["by_kind"].get(kind, 0)
+        if n:
+            out.append(f"  {_KIND_LABEL[kind]:20} {n:>8,} セル")
+    out.append("")
+    out.append(f"表示形式が効いているセル : {rep['formatted_cells']:,}")
+    out.append(f"素の値のまま出るセル     : {rep['not_applied_cells']:,}"
+               f"(うち日付等 {rep['risky_cells']:,})")
+    out.append("")
+    out.append(f"{'書式':28} {'セル数':>8} {'種別':20} 例(値 → 出力)")
+    out.append("-" * 100)
+    for r in rep["formats"]:
+        ex = ""
+        if r["samples"]:
+            ex = (f"{r['raw'][0]!r} → {r['current'][0]!r}" if r["changes"]
+                  else f"{r['current'][0]!r}(素の値のまま)")
+        out.append(f"{r['format'][:28]:28} {r['cells']:>8,} "
+                   f"{_KIND_LABEL[r['kind']]:20} {ex}")
+        if r["kind"] == "risky":
+            out.append(f"{'':28} {'':>8} └ {r['reason']}")
+    return "\n".join(out)
+
+
+def main(argv=None) -> int:
+    import argparse
+    import logging
+    ap = argparse.ArgumentParser(
+        prog="chozu formats",
+        description="帳票の表示形式(number format)を調査する(診断専用・"
+                    "抽出の挙動は変えません)")
+    ap.add_argument("excel", nargs="+", help="対象のxlsx/xlsm(複数可)")
+    ap.add_argument("--format", choices=("text", "json"), default="text",
+                    help="出力形式(既定: text)")
+    ap.add_argument("--indent", action="store_true", help="JSONを整形する")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+    paths = core.expand_inputs(args.excel)
+    surveys = [survey_workbook(p) for p in paths]
+    for sv in surveys:
+        if sv.error:
+            core.logger.warning("%s: %s", sv.path.name, sv.error)
+    rep = summarize([s for s in surveys if not s.error])
+    if args.format == "json":
+        from chozu import trace_json
+        print(trace_json.dumps(rep, indent=args.indent))
+    else:
+        print(render_text(rep))
+    return 0

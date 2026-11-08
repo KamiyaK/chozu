@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tool caches / coverage
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# chozu run outputs (generated; may contain real form data)
+*_ng.csv
+*.trace.json
+*.trace.jsonl
+out/
+output/
+
+# Real workbooks / configs stay out; keep only the bundled sample
+*.xlsx
+*.xlsm
+*.xls
+!examples/sample.xlsx
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

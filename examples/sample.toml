@@ -1,0 +1,40 @@
+# chozu 同梱サンプル(v4形式)
+# `chozu check examples/sample.toml` で検証できます。
+
+[ini]
+schema_version = 4
+
+[SAMPLE]
+section_headers = [
+  ["1.部品", 1],
+  ["2.検査", 2],
+]
+# output_columns は省略可(各ルールの column / name から自動生成)。
+# ここでは列名を日本語で明示したいので書いています。
+output_columns = [
+  ["0.概要", ["発行日", "品番"]],
+  ["1.部品", ["幅", "全長"]],
+  ["2.検査", ["試験時間"]],
+]
+rules = [
+  [ # セクション0(概要)
+    { mark = "発.*行", at = [0, 1], name = "issue_date", mode = "date" },
+    # 正規表現はリテラル文字列(')で書くと \ をそのまま扱えます
+    { mark = '品\s*番', at = [0, 1], name = "part_no" },
+  ],
+  [ # セクション1
+    { mark = "幅", at = [0, 2], name = "width" },
+    { mark = "全長", at = [0, 2], name = "length" },
+  ],
+  [ # セクション2
+    { mark = "試験時間", at = [0, 2], name = "test_time" },
+  ],
+]
+value_replacements = [
+  ['^図\s*番\s*[::：]?\s*', ""],
+]
+ignore_words = [
+  [],
+  [],
+  [],
+]

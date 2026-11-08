@@ -1,0 +1,49 @@
+# chozu のパッケージ定義。
+# 現在の標準は setup.py ではなくこのファイル(PEP 621)。
+# `pip install .` / `pip install -e .` / `python -m build` はこれだけで動く。
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chozu"
+version = "0.23.0"          # src/chozu/__init__.py の __version__ と揃える
+description = "帳票型Excel(人が読むための様式)からの決定論的データ抽出エンジン / Deterministic data extraction from form-shaped Excel sheets"
+readme = "README.md"
+requires-python = ">=3.11"  # tomllib(標準ライブラリ)のため
+license = { text = "MIT" }
+authors = [{ name = "Kamiya" }]
+keywords = ["excel", "extraction", "manufacturing", "forms", "etl"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Intended Audience :: Manufacturing",
+  "Topic :: Office/Business",
+  "Natural Language :: Japanese",
+]
+
+# 実行時依存は最小に(これがライブラリとしての礼儀)
+dependencies = [
+  "python-calamine>=0.2",
+]
+
+[project.optional-dependencies]
+fmt = ["taplo>=0.9"]                   # chozu fmt 用
+ui = ["tkinterdnd2>=0.4"]              # GUIのドラッグ&ドロップ用
+dev = ["pytest>=8", "openpyxl>=3.1"]   # テスト(合成ブック生成)用
+
+[project.scripts]
+chozu = "chozu.cli:_entry"
+
+[project.gui-scripts]
+chozu-ui = "chozu.ui:main"    # Windowsでコンソール窓を出さずGUI起動
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+chozu = ["py.typed", "i18n/locales/*.toml"]

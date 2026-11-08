@@ -1,0 +1,345 @@
+# -*- coding: utf-8 -*-
+"""chozu init — 設定TOMLの雛形自動生成
+
+新しい帳票様式に対する設定を、白紙からではなく「叩き台」から始めるための
+機能。生成物は推定を含むため、必ず chozu preview で答え合わせしてから
+使うこと(実行エンジン側には推定は一切入らない)。
+
+2つの入力モード:
+  1) 無印(ヒューリスティック):
+       chozu init 帳票.xlsx -o 新様式.toml
+     セクション見出し(「1.」等で始まる行)とラベル→値ペア(右隣/直下)を
+     幾何的に推定する。精度は叩き台レベル。
+  2) 教師シート(--annotated): 方式A+B
+       chozu init 帳票.xlsx --annotated 教師.xlsx -o 新様式.toml
+     代表1枚のコピーに注釈を付けたものを読む。
+       方式A: 注目セルを塗る(色は何色でもよい)。対応は幾何で推定
+              (同じ行の最も近い塗りセル→なければ同じ列の直下)。
+              左/上がラベル、相手が値。
+       方式B: セルコメントに @項目名 と書く(ラベルと値に同じタグ)。
+              対応が明示され、タグ名がそのまま項目名になる。
+              役割の自動判定(非文字列=値、日本語比率が高い方=ラベル)が
+              外れる配置では @項目名:L(ラベル)/@項目名:V(値)で明示する。
+     AとBは併用可能。曖昧な箇所だけBで補足するのが推奨。
+
+生成されるTOMLの各ルールには由来コメント(タグ指定/幾何推定/推定)が
+付くので、信頼度の低い行から優先的にプレビューで確認する。
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from chozu import core
+
+logger = logging.getLogger("chozu")
+
+# セクション見出しのヒューリスティック: 「1.」「2、」「〈改正記録〉」等
+_SECTION_RE = re.compile(r"^(\d+)\s*[\.。、]")
+_BRACKET_RE = re.compile(r"^[〈<《].+[〉>》]$")
+_TAG_RE = re.compile(r"@([A-Za-z0-9_]+)(:[LV])?")
+
+# 塗りとして無視する色(未設定・白・黒=罫線扱い)
+_IGNORE_FILLS = {None, "00000000", "FFFFFFFF", "FFFFFF", "0"}
+
+
+@dataclass
+class InferredRule:
+    section: int
+    pattern: str
+    offsets: tuple
+    name: str
+    source: str          # "タグ@xxx" / "幾何推定" / "推定(右隣)" など
+    label_text: str
+
+
+def _detect_sections(index: core.SheetIndex) -> list[tuple[str, int, int]]:
+    """(見出しテキスト, セクション番号, 行) を検出する。"""
+    found: list[tuple[str, int, int]] = []
+    seq = 0
+    for r in sorted(index.rows):
+        cell = index.first_cell_of_row(r)
+        if cell is None:
+            continue
+        text = cell[1]
+        m = _SECTION_RE.match(text)
+        if m:
+            found.append((text, int(m.group(1)), r))
+        elif _BRACKET_RE.match(text):
+            seq = (found[-1][1] + 1) if found else 1
+            found.append((text, seq, r))
+    return found
+
+
+def _section_of(row: int, sections: list[tuple[str, int, int]]) -> int:
+    sec = 0
+    for _, n, r in sections:
+        if row >= r:
+            sec = n
+    return sec
+
+
+def _auto_name(counter: dict, label: str) -> str:
+    n = counter.setdefault("i", 0) + 1
+    counter["i"] = n
+    return f"field_{n:02d}"
+
+
+# ---------------------------------------------------------------------------
+# ヒューリスティック推定(無印)
+# ---------------------------------------------------------------------------
+
+def infer_plain(index: core.SheetIndex) -> tuple[list, list[InferredRule]]:
+    """塗りなしのシートからラベル→値を幾何推定する。"""
+    sections = _detect_sections(index)
+    header_rows = {r for _, _, r in sections}
+    used_as_value: set[tuple[int, int]] = set()
+    rules: list[InferredRule] = []
+    counter: dict = {}
+
+    for r in sorted(index.rows):
+        if r in header_rows:
+            continue
+        cells = index.rows[r]
+        for idx, (c, v) in enumerate(cells):
+            raw = index.raw.get((r, c))
+            if not isinstance(raw, str) or (r, c) in used_as_value:
+                continue
+            # 右隣(4列以内)の最初の非空セルを値候補に
+            target = None
+            for c2, _v2 in cells[idx + 1:]:
+                if c2 - c <= 4:
+                    target = (r, c2)
+                    break
+            src = "推定(右隣)"
+            if target is None:  # 直下(2行以内)
+                for dr in (1, 2):
+                    below = dict(index.rows.get(r + dr, ()))
+                    if c in below:
+                        target = (r + dr, c)
+                        src = "推定(直下)"
+                        break
+            if target is None:
+                continue
+            used_as_value.add(target)
+            rules.append(InferredRule(
+                section=_section_of(r, sections),
+                pattern=re.escape(v),
+                offsets=(target[0] - r, target[1] - c),
+                name=_auto_name(counter, v),
+                source=src, label_text=v))
+    return sections, rules
+
+
+# ---------------------------------------------------------------------------
+# 教師シート(方式A: 塗り+幾何 / 方式B: @タグ)
+# ---------------------------------------------------------------------------
+
+def infer_annotated(teacher_path: Path, sheet: Optional[str],
+                    index: core.SheetIndex,
+                    ) -> tuple[list, list[InferredRule]]:
+    """教師シートの塗り(A)とコメントタグ(B)からルールを推定する。"""
+    try:
+        from openpyxl import load_workbook
+    except ImportError as e:  # pragma: no cover
+        raise ImportError(
+            "教師シートの読み取りには openpyxl が必要です: "
+            "pip install openpyxl") from e
+
+    wb = load_workbook(teacher_path)
+    ws = wb[sheet] if sheet else wb.active
+    sections = _detect_sections(index)
+
+    tags: dict[str, list[tuple[int, int]]] = {}
+    filled: list[tuple[int, int]] = []
+    for row in ws.iter_rows():
+        for cell in row:
+            if cell.comment:
+                for tag, role in _TAG_RE.findall(cell.comment.text or ""):
+                    tags.setdefault(tag, []).append(
+                        (cell.row, cell.column, role.lstrip(":")))
+            fill = cell.fill
+            if (fill is not None and fill.patternType == "solid"
+                    and getattr(fill.fgColor, "rgb", None)
+                    not in _IGNORE_FILLS):
+                filled.append((cell.row, cell.column))
+
+    rules: list[InferredRule] = []
+    paired: set[tuple[int, int]] = set()
+
+    # 方式B: タグ(対応が明示。項目名にもなる)
+    def _jp_ratio(text: str) -> float:
+        if not text:
+            return 0.0
+        jp = sum(1 for ch in text if ord(ch) > 0x2E80)
+        return jp / len(text)
+
+    for tag, cells in sorted(tags.items()):
+        if len(cells) < 2:
+            logger.warning("タグ @%s はセルが1つだけです(ラベルと値の"
+                           "両方に付けてください)。無視します。", tag)
+            continue
+        cells = sorted(cells)[:2]
+        # ラベル/値の役割決定: ①:L/:V明示 ②非文字列は値
+        # ③日本語比率が高い方がラベル ④同点なら左上がラベル
+        a, b = cells
+        roles = {a[2], b[2]}
+        if "L" in roles or "V" in roles:
+            label_cell = a if a[2] == "L" or b[2] == "V" else b
+        else:
+            va = ws.cell(a[0], a[1]).value
+            vb = ws.cell(b[0], b[1]).value
+            if not isinstance(va, str):
+                label_cell = b
+            elif not isinstance(vb, str):
+                label_cell = a
+            else:
+                ra, rb = _jp_ratio(va), _jp_ratio(vb)
+                label_cell = a if ra >= rb else b
+        value_cell = b if label_cell is a else a
+        (lr, lc), (vr, vc) = ((label_cell[0], label_cell[1]),
+                              (value_cell[0], value_cell[1]))
+        label = core.normalize_keep_kana(str(ws.cell(lr, lc).value or ""))
+        rules.append(InferredRule(
+            section=_section_of(lr, sections),
+            pattern=re.escape(label) if label else ".*",
+            offsets=(vr - lr, vc - lc),
+            name=tag, source=f"タグ@{tag}", label_text=label))
+        paired.update({(lr, lc), (vr, vc)})
+
+    # 方式A: 塗りセルを幾何でペアリング
+    remain = [rc for rc in sorted(filled) if rc not in paired]
+    remain_set = set(remain)
+    counter: dict = {}
+    for rc in remain:
+        if rc in paired:
+            continue
+        r, c = rc
+        partner = None
+        # 同じ行で最も近い右の塗りセル
+        for c2 in range(c + 1, c + 8):
+            if (r, c2) in remain_set and (r, c2) not in paired:
+                partner = (r, c2)
+                break
+        if partner is None:  # 同じ列の直下
+            for r2 in range(r + 1, r + 4):
+                if (r2, c) in remain_set and (r2, c) not in paired:
+                    partner = (r2, c)
+                    break
+        if partner is None:
+            logger.warning("塗りセル(%d,%d)の相手が見つかりません。"
+                           "@タグでの明示を検討してください。", r, c)
+            continue
+        label = core.normalize_keep_kana(str(ws.cell(r, c).value or ""))
+        rules.append(InferredRule(
+            section=_section_of(r, sections),
+            pattern=re.escape(label) if label else ".*",
+            offsets=(partner[0] - r, partner[1] - c),
+            name=_auto_name(counter, label),
+            source="幾何推定(塗り)", label_text=label))
+        paired.add(rc)
+        paired.add(partner)
+
+    return sections, rules
+
+
+# ---------------------------------------------------------------------------
+# TOML出力
+# ---------------------------------------------------------------------------
+
+def _toml_str(text: str) -> str:
+    """TOML基本文字列としてのエスケープ(改行入りラベル対応)。"""
+    return (text.replace("\\", "\\\\").replace('"', '\\"')
+                .replace("\n", "\\n").replace("\r", "\\r")
+                .replace("\t", "\\t"))
+
+
+def emit_toml(profile_name: str, sections: list,
+              rules: list[InferredRule]) -> str:
+    max_sec = max([n for _, n, _ in sections] + [0])
+    lines = [
+        "# chozu init による自動生成。推定を含むため、必ず",
+        "#   chozu preview <帳票.xlsx> " + profile_name +
+        " --toml <このファイル>",
+        "# で答え合わせしてから使うこと。",
+        "#",
+        "# v4形式(mark=目印, at=相対位置, name=項目名)。列見出しは name を",
+        "# 使う。別名にしたい場合は column を足す。mode の既定は \"text\"、",
+        "# occ の既定は 1、required の既定は true(いずれも省略可)。",
+        "",
+        "[ini]",
+        "schema_version = 4",
+        "",
+        f"[{profile_name}]",
+        "section_headers = [",
+    ]
+    for text, n, _r in sections:
+        lines.append(f'  ["{_toml_str(text)}", {n}],')
+    lines.append("]")
+    lines.append("# output_columns は省略(rules の name / column から自動生成)")
+    lines.append("rules = [")
+    for sec in range(max_sec + 1):
+        lines.append(f"  [ # セクション{sec}")
+        for ir in rules:
+            if ir.section != sec:
+                continue
+            dr, dc = ir.offsets
+            pat = _toml_str(ir.pattern)
+            note = ir.label_text.replace("\n", "⏎")
+            lines.append(
+                f'    {{ mark = "{pat}", at = [{dr}, {dc}], '
+                f'name = "{ir.name}" }},'
+                f'  # {ir.source}: {note}')
+        lines.append("  ],")
+    lines.append("]")
+    lines.append('ignore_words = [' + ", ".join(
+        "[]" for _ in range(max_sec + 1)) + "]")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        description="chozu init — 設定TOMLの雛形生成(要プレビュー確認)")
+    ap.add_argument("excel", help="対象の帳票Excel")
+    ap.add_argument("--sheet", default=None, help="対象シート(省略時は先頭)")
+    ap.add_argument("--annotated", default=None,
+                    help="教師シート(塗り/@タグ注釈付きのコピー)")
+    ap.add_argument("--profile-name", default="NEW", help="プロファイル名")
+    ap.add_argument("-o", "--out", default="profile_draft.toml")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+    reader = core.WorkbookReader(args.excel, need_formats=False)
+    sheet = args.sheet or reader.sheet_names[0]
+    index = reader.sheet_index(sheet)
+
+    if args.annotated:
+        sections, rules = infer_annotated(Path(args.annotated),
+                                          args.sheet, index)
+    else:
+        sections, rules = infer_plain(index)
+
+    if not rules:
+        logger.error("ルールを1件も推定できませんでした。"
+                     "--annotated での注釈付けを検討してください。")
+        return 1
+
+    text = emit_toml(args.profile_name, sections, rules)
+    Path(args.out).write_text(text, encoding="utf-8")
+    n_tag = sum(1 for r in rules if r.source.startswith("タグ"))
+    logger.info("生成: %s (セクション%d / ルール%d件: タグ%d・推定%d)",
+                args.out, len(sections), len(rules), n_tag,
+                len(rules) - n_tag)
+    logger.info("次: chozu check %s → chozu preview %s %s --toml %s",
+                args.out, args.excel, args.profile_name, args.out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

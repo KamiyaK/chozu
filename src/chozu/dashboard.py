@@ -1,0 +1,613 @@
+# -*- coding: utf-8 -*-
+"""chozu — NG/UNUSED ダッシュボードと結果差分(Tkinter・依存追加なし)
+
+グラフは tk.Canvas に矩形と文字で直接描く。matplotlib 等は使わない
+(相手先にソフトを要求せず、UI内で完結させるため)。すべての集計は
+core の純関数(summarize_ngs / diff_ngs / load_ng_csv)に委ねる。
+"""
+
+from __future__ import annotations
+
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, ttk
+from typing import Optional
+
+from chozu import core
+from chozu.i18n import t
+
+_CHART_W = 520          # キャンバス幅(px)
+_ROW_H = 22             # 1バーの行高
+_LABEL_W = 150          # ラベル列の幅
+_VAL_W = 46             # 数値表示のための右余白
+
+
+def _ellipsize(s: str, n: int) -> str:
+    s = str(s)
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _draw_bars(canvas: tk.Canvas, pairs, color: str) -> None:
+    """横棒グラフを1枚描く。pairs=[(ラベル, 数値), ...](多い順を想定)。"""
+    canvas.delete("all")
+    if not pairs:
+        canvas.configure(height=24)
+        canvas.create_text(6, 12, anchor="w", text=t("dash.none"),
+                           font=("", 9))
+        return
+    bar_x = 4 + _LABEL_W
+    bar_max = max(20, _CHART_W - bar_x - _VAL_W)
+    max_v = max(v for _, v in pairs) or 1
+    for i, (lab, v) in enumerate(pairs):
+        y = 4 + i * _ROW_H
+        canvas.create_text(4, y + 9, anchor="w",
+                           text=_ellipsize(lab, 20), font=("", 9))
+        w = int(round(bar_max * v / max_v))
+        canvas.create_rectangle(bar_x, y + 2, bar_x + max(w, 1), y + 17,
+                                fill=color, outline="")
+        canvas.create_text(bar_x + max(w, 1) + 4, y + 9, anchor="w",
+                           text=str(v), font=("", 9))
+    canvas.configure(height=8 + _ROW_H * len(pairs))
+
+
+def _chart(parent, title: str, pairs, color: str) -> None:
+    box = ttk.LabelFrame(parent, text=title)
+    box.pack(fill="x", padx=8, pady=4)
+    cv = tk.Canvas(box, width=_CHART_W, height=24, highlightthickness=0,
+                   background="white")
+    cv.pack(fill="x", padx=4, pady=4)
+    _draw_bars(cv, pairs, color)
+
+
+# 種別ごとの色(必須=赤系、任意=橙、UNUSED=灰)
+_TYPE_COLOR = {
+    "NG1": "#c0392b", "NG2": "#e74c3c",
+    "NG11": "#e67e22", "NG12": "#f39c12",
+    "UNUSED": "#7f8c8d",
+}
+_TOP_N = 15
+
+
+class FilterPanel(ttk.LabelFrame):
+    """NGレコードの絞り込みパネル(ダッシュボードと差分ビューで共用)。
+
+    選択肢は与えられたレコードから実際に現れる値だけを出す(空振りする
+    条件を並べない)。変更すると on_change が呼ばれ、呼び出し側が
+    再描画する。
+    """
+
+    def __init__(self, parent, ngs, on_change, *, show_top_n: bool = True):
+        super().__init__(parent, text=t("filter.title"))
+        self._on_change = on_change
+        self._types = core.ng_types_of(ngs)
+        self._type_vars: dict[str, tk.BooleanVar] = {}
+        self.section = tk.StringVar(value=t("filter.all_sections"))
+        self.required = tk.StringVar(value=t("filter.req_all"))
+        self.sheet = tk.StringVar(value="")
+        self.top_n = tk.StringVar(value="15")
+
+        # 1段目: NG種別(チェックボックス)
+        row1 = ttk.Frame(self)
+        row1.pack(fill="x", padx=6, pady=(4, 2))
+        ttk.Label(row1, text=t("filter.ng_types")).pack(side="left")
+        for ty in self._types:
+            v = tk.BooleanVar(value=True)
+            self._type_vars[ty] = v
+            ttk.Checkbutton(row1, text=ty, variable=v,
+                            command=self._changed).pack(side="left", padx=3)
+
+        # 2段目: セクション / 必須任意 / シート名
+        row2 = ttk.Frame(self)
+        row2.pack(fill="x", padx=6, pady=(0, 4))
+        ttk.Label(row2, text=t("filter.section")).pack(side="left")
+        sec_values = [t("filter.all_sections")] + core.sections_of(ngs)
+        cb = ttk.Combobox(row2, textvariable=self.section, state="readonly",
+                          width=14, values=sec_values)
+        cb.pack(side="left", padx=(2, 8))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._changed())
+
+        ttk.Label(row2, text=t("filter.required")).pack(side="left")
+        req_values = [t("filter.req_all"), t("filter.req_required"),
+                      t("filter.req_optional")]
+        cb2 = ttk.Combobox(row2, textvariable=self.required, state="readonly",
+                           width=10, values=req_values)
+        cb2.pack(side="left", padx=(2, 8))
+        cb2.bind("<<ComboboxSelected>>", lambda _e: self._changed())
+
+        ttk.Label(row2, text=t("filter.sheet")).pack(side="left")
+        ent = ttk.Entry(row2, textvariable=self.sheet, width=14)
+        ent.pack(side="left", padx=2)
+        ent.bind("<Return>", lambda _e: self._changed())
+        ttk.Button(row2, text=t("filter.apply"),
+                   command=self._changed).pack(side="left", padx=3)
+        ttk.Button(row2, text=t("filter.reset"),
+                   command=self._reset).pack(side="left")
+
+        if show_top_n:
+            ttk.Label(row2, text=t("filter.top_n")).pack(side="left",
+                                                         padx=(8, 2))
+            cb3 = ttk.Combobox(row2, textvariable=self.top_n, state="readonly",
+                               width=5, values=["10", "15", "30", "50"])
+            cb3.pack(side="left")
+            cb3.bind("<<ComboboxSelected>>", lambda _e: self._changed())
+
+    def _changed(self) -> None:
+        self._on_change()
+
+    def _reset(self) -> None:
+        for v in self._type_vars.values():
+            v.set(True)
+        self.section.set(t("filter.all_sections"))
+        self.required.set(t("filter.req_all"))
+        self.sheet.set("")
+        self._changed()
+
+    def filter(self) -> "core.NgFilter":
+        """現在の選択を core.NgFilter に変換する。"""
+        chosen = {ty for ty, v in self._type_vars.items() if v.get()}
+        types = None if chosen == set(self._types) else chosen
+        sec = (None if self.section.get() == t("filter.all_sections")
+               else self.section.get())
+        req = {t("filter.req_required"): True,
+               t("filter.req_optional"): False}.get(self.required.get())
+        return core.NgFilter(ng_types=types, section=sec, required=req,
+                             sheet_contains=self.sheet.get().strip() or None)
+
+    def top(self) -> int:
+        try:
+            return int(self.top_n.get())
+        except ValueError:
+            return 15
+
+
+class _Dashboard(tk.Toplevel):
+    """NG/UNUSEDダッシュボード。coverage は直近実行時のみ(None可)。"""
+
+    def __init__(self, parent, ngs, coverage, source_label: str,
+                 stats=None):
+        super().__init__(parent)
+        self.title(t("dash.title"))
+        self.geometry("760x800")
+        self.ngs = list(ngs)
+        self.coverage = coverage        # 別ファイルを開くと None になる
+        self.stats = stats              # RunStats(直近実行時のみ)
+        self.source_label = source_label
+        self.include_opt = tk.BooleanVar(value=False)
+
+        top = ttk.Frame(self)
+        top.pack(fill="x", padx=8, pady=6)
+        self.lbl_source = ttk.Label(top, text=source_label)
+        self.lbl_source.pack(side="left")
+        ttk.Button(top, text=t("dash.open_ngcsv"),
+                   command=self._open_other).pack(side="right")
+
+        # 絞り込みパネル(全グラフに一括で効く)
+        self.filters = FilterPanel(self, self.ngs, self._render)
+        self.filters.pack(fill="x", padx=8, pady=(0, 4))
+        opts = self._opts = ttk.Frame(self)
+        opts.pack(fill="x", padx=12)
+        self.by_section = tk.BooleanVar(value=False)
+        ttk.Checkbutton(opts, text=t("dash2.by_section"),
+                        variable=self.by_section,
+                        command=self._render).pack(side="left")
+        self.lbl_shown = ttk.Label(opts, text="")
+        self.lbl_shown.pack(side="left", padx=12)
+
+        # タブ構成。指標が増えても縦に伸び続けないよう、性質で分ける。
+        #   概要   … カバレッジ・条件・NGのグラフ(絞り込みが効く)
+        #   ルール … ルール別の成績(並べ替え可能な表)
+        #   穴     … 取りこぼしの位置・外れシート
+        self._nb = ttk.Notebook(self)
+        self._nb.pack(fill="both", expand=True, padx=4, pady=4)
+        tab_overview = ttk.Frame(self._nb)
+        self._tab_rules = ttk.Frame(self._nb)
+        self._tab_holes = ttk.Frame(self._nb)
+        self._nb.add(tab_overview, text=t("dash3.tab_overview"))
+        self._nb.add(self._tab_rules, text=t("dash3.tab_rules"))
+        self._nb.add(self._tab_holes, text=t("dash3.tab_holes"))
+
+        # スクロール可能な本体(グラフが縦に伸びるため)
+        outer = ttk.Frame(tab_overview)
+        outer.pack(fill="both", expand=True)
+        self._canvas = tk.Canvas(outer, highlightthickness=0)
+        sb = ttk.Scrollbar(outer, orient="vertical",
+                           command=self._canvas.yview)
+        self._body = ttk.Frame(self._canvas)
+        self._body.bind(
+            "<Configure>",
+            lambda e: self._canvas.configure(
+                scrollregion=self._canvas.bbox("all")))
+        self._canvas.create_window((0, 0), window=self._body, anchor="nw")
+        self._canvas.configure(yscrollcommand=sb.set)
+        self._canvas.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        self._render()
+        self._render_rules_tab()
+        self._render_holes_tab()
+
+    def _clear_body(self) -> None:
+        for w in self._body.winfo_children():
+            w.destroy()
+
+    def _render(self) -> None:
+        self._clear_body()
+        if not self.ngs and self.coverage is None:
+            ttk.Label(self._body, text=t("dash.no_data")).pack(
+                padx=12, pady=12)
+            return
+        # 絞り込みは集計の前にかける。全グラフが同じ枠で揃う。
+        shown = self.filters.filter().apply(self.ngs)
+        top_n = self.filters.top()
+        self.lbl_shown.config(text=t("filter.shown", n=len(shown), total=len(self.ngs)))
+        self._render_coverage()
+        self._render_conditions()
+        if self.by_section.get():
+            self._render_by_section(shown, top_n)
+        else:
+            self._render_charts(self._body, shown, top_n)
+
+    # ------------------------------------------------------ ルール別の成績
+    def _render_rules_tab(self) -> None:
+        """ルール別の成績を、並べ替え可能な表で出す。
+
+        ルールが100を超えるとグラフでは読めなくなるため、この規模では
+        1行1ルールの表の方が分析に向く。上部に「効いていないルール」を
+        先に出し、埋もれないようにしている。
+        """
+        for w in self._tab_rules.winfo_children():
+            w.destroy()
+        st = self.stats
+        if st is None or not st.rules:
+            # 未実行なのか、実行はしたが集計を切っていたのかで対処が違う。
+            key = ("dash3.stats_off" if self._ran_without_stats()
+                   else "dash3.needs_run")
+            ttk.Label(self._tab_rules, text=t(key), wraplength=520).pack(
+                padx=12, pady=12, anchor="w")
+            return
+
+        # --- 要注意のルールを先に(件数グラフでは埋もれるもの) ---
+        # 概要タブと同じ「見出し付きの箱」に揃える(_chart と同じ余白)。
+        warn = ttk.LabelFrame(self._tab_rules, text=t("dash3.warn_box"))
+        warn.pack(fill="x", padx=8, pady=4)
+        dead = st.dead_rules()
+        amb = st.ambiguous_rules()
+        const = st.constant_rules()
+        if dead:
+            ttk.Label(warn, foreground="#c0392b", font=("", 10, "bold"),
+                      text=t("dash3.dead_head", n=len(dead))).pack(anchor="w")
+            ttk.Label(warn, foreground="#c0392b", text=t("dash3.dead_hint"),
+                      wraplength=700).pack(anchor="w", padx=12)
+            for r in dead[:8]:
+                ttk.Label(warn, text=t("dash3.dead_line",
+                                       name=r.name, pattern=r.pattern)).pack(
+                    anchor="w", padx=24)
+        if amb:
+            ttk.Label(warn, foreground="#e67e22", font=("", 10, "bold"),
+                      text=t("dash3.amb_head", n=len(amb))).pack(
+                anchor="w", pady=(6, 0))
+            ttk.Label(warn, foreground="#e67e22", text=t("dash3.amb_hint"),
+                      wraplength=700).pack(anchor="w", padx=12)
+            for r in amb[:8]:
+                ttk.Label(warn, text=t("dash3.amb_line",
+                                       name=r.name, many=r.cand_many,
+                                       sheets=r.sheets, mx=r.cand_max,
+                                       ex=", ".join(r.multi_sheets[:3]))).pack(
+                    anchor="w", padx=24)
+        if const:
+            ttk.Label(warn, foreground="#8a6d3b", font=("", 10, "bold"),
+                      text=t("dash3.const_head", n=len(const))).pack(
+                anchor="w", pady=(6, 0))
+            ttk.Label(warn, foreground="#8a6d3b", text=t("dash3.const_hint"),
+                      wraplength=700).pack(anchor="w", padx=12)
+            for r in const[:8]:
+                v = r.top_values(1)[0][0] if r.top_values(1) else ""
+                ttk.Label(warn, text=t("dash3.const_line",
+                                       name=r.name, value=_ellipsize(v, 30))
+                          ).pack(anchor="w", padx=24)
+
+        if not (dead or amb or const):
+            # 問題が無ければ箱ごと畳む(空の箱は概要タブに無い見た目)
+            ttk.Label(warn, text=t("dash3.warn_none"),
+                      foreground="#2d7d46").pack(anchor="w", padx=8, pady=4)
+
+        # --- 全ルールの表(列見出しクリックで並べ替え) ---
+        cols = ("section", "name", "hit", "fill", "candmax", "values",
+                "pattern")
+        box = ttk.LabelFrame(self._tab_rules, text=t("dash3.table_box"))
+        box.pack(fill="both", expand=True, padx=8, pady=4)
+        ttk.Label(box, text=t("dash3.table_note"),
+                  foreground="#666").pack(anchor="w", padx=4, pady=(2, 0))
+        tv = self._rules_tv = ttk.Treeview(box, columns=cols, show="headings",
+                                          height=18)
+        widths = {"section": 100, "name": 140, "hit": 70, "fill": 70,
+                  "candmax": 60, "values": 60, "pattern": 200}
+        for c in cols:
+            tv.heading(c, text=t(f"dash3.col_{c}"),
+                       command=lambda cc=c: self._sort_rules(cc))
+            tv.column(c, width=widths[c],
+                      anchor="e" if c in ("hit", "fill", "candmax", "values")
+                      else "w")
+        sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y", pady=4)
+        tv.pack(fill="both", expand=True, padx=4, pady=4)
+        tv.tag_configure("dead", background="#f8d7da")
+        tv.tag_configure("amb", background="#fde9d5")
+        self._rules_sort = ("hit", False)
+        self._fill_rules_table()
+
+    def _fill_rules_table(self) -> None:
+        tv = self._rules_tv
+        tv.delete(*tv.get_children())
+        key, reverse = self._rules_sort
+        rows = self.stats.rule_list()
+
+        def sort_key(r):
+            return {
+                "section": (r.section, r.name),
+                "name": r.name,
+                "hit": r.hit_rate(),
+                "fill": r.fill_rate(),
+                "candmax": r.cand_max,
+                "values": r.distinct_values(),
+                "pattern": r.pattern,
+            }[key]
+
+        rows.sort(key=sort_key, reverse=reverse)
+        for r in rows:
+            tags = ("dead",) if r.is_dead() else (
+                ("amb",) if r.is_ambiguous() else ())
+            tv.insert("", "end", tags=tags, values=(
+                r.section_name, r.name,
+                f"{r.hit_rate() * 100:.0f}%", f"{r.fill_rate() * 100:.0f}%",
+                r.cand_max, r.distinct_values(), _ellipsize(r.pattern, 40)))
+
+    def _sort_rules(self, col: str) -> None:
+        key, reverse = self._rules_sort
+        # 同じ列を再クリックしたら昇降を反転。数値列は多い順から見たいので
+        # 初回は降順、文字列列は昇順で始める。
+        if key == col:
+            reverse = not reverse
+        else:
+            reverse = col in ("hit", "fill", "candmax", "values")
+        self._rules_sort = (col, reverse)
+        self._fill_rules_table()
+
+    # ------------------------------------------------------ 取りこぼしの穴
+    def _ran_without_stats(self) -> bool:
+        """実行はされたが分析用の集計が無かったか。
+
+        NG/カバレッジは届いているのに集計だけ無い場合、原因は「未実行」では
+        なく集計を切って実行したこと ―― 案内を分けないと原因が分からない。
+        """
+        return self.stats is None and (bool(self.ngs)
+                                       or self.coverage is not None)
+
+    def _render_holes_tab(self) -> None:
+        """同じ位置で繰り返し取りこぼされているセルと、外れシート。"""
+        for w in self._tab_holes.winfo_children():
+            w.destroy()
+        st = self.stats
+        if st is None:
+            key = ("dash3.stats_off" if self._ran_without_stats()
+                   else "dash3.needs_run")
+            ttk.Label(self._tab_holes, text=t(key), wraplength=520).pack(
+                padx=12, pady=12, anchor="w")
+            return
+
+        # 概要タブと同じ「見出し付きの箱」に揃える。
+        box = ttk.LabelFrame(self._tab_holes, text=t("dash3.spots_head"))
+        box.pack(fill="both", expand=True, padx=8, pady=4)
+        ttk.Label(box, text=t("dash3.spots_hint"),
+                  foreground="#666", wraplength=700).pack(anchor="w",
+                                                          padx=4, pady=(2, 0))
+        cols = ("cell", "count", "label", "samples")
+        tv = ttk.Treeview(box, columns=cols, show="headings", height=10)
+        for c, w in (("cell", 70), ("count", 70), ("label", 160),
+                     ("samples", 320)):
+            tv.heading(c, text=t(f"dash3.col_{c}"))
+            tv.column(c, width=w, anchor="e" if c == "count" else "w")
+        sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y", pady=4)
+        tv.pack(fill="both", expand=True, padx=4, pady=4)
+        for sp in st.top_unused_spots(100):
+            tv.insert("", "end", values=(
+                sp.a1, sp.count, _ellipsize(sp.label_hint, 24),
+                _ellipsize(" / ".join(sp.samples), 60)))
+        self._spots_tv = tv
+
+        obox = ttk.LabelFrame(self._tab_holes, text=t("dash3.outlier_head"))
+        obox.pack(fill="both", expand=True, padx=8, pady=4)
+        ttk.Label(obox, text=t("dash3.outlier_hint"),
+                  foreground="#666", wraplength=700).pack(anchor="w",
+                                                          padx=4, pady=(2, 0))
+        ocols = ("sheets", "n", "share", "missing")
+        otv = ttk.Treeview(obox, columns=ocols, show="headings", height=8)
+        for c, w in (("sheets", 180), ("n", 60), ("share", 70),
+                     ("missing", 380)):
+            otv.heading(c, text=t(f"dash3.col_{c}"))
+            otv.column(c, width=w, anchor="e" if c in ("n", "share") else "w")
+        osb = ttk.Scrollbar(obox, orient="vertical", command=otv.yview)
+        otv.configure(yscrollcommand=osb.set)
+        osb.pack(side="right", fill="y", pady=4)
+        otv.pack(fill="both", expand=True, padx=4, pady=4)
+        for sheets, sig, n, share in st.outlier_sheets()[:50]:
+            otv.insert("", "end", values=(
+                _ellipsize(", ".join(sheets), 28), n,
+                f"{share * 100:.1f}%",
+                _ellipsize(", ".join(sig), 70) or t("dash.none")))
+        self._outlier_tv = otv
+
+    def _render_conditions(self) -> None:
+        """条件(when)ごとの成立状況。設定が実態に合っているかの点検用。
+
+        「一度も成立していない」条件は、条件式が実データと合っていないか、
+        引き金ルールが読めていない可能性が高い。どちらなのかを分けて出す。
+        """
+        cov = self.coverage
+        conds = getattr(cov, "conditions", ()) if cov is not None else ()
+        if not conds:
+            return
+        box = ttk.LabelFrame(self._body, text=t("dash2.conditions"))
+        box.pack(fill="x", padx=8, pady=4)
+        for c in conds:
+            line = t("dash2.cond_line").format(
+                name=c.name, rate=f"{c.hold_rate() * 100:.0f}",
+                holds=c.holds, fails=c.fails, missing=c.missing)
+            lbl = ttk.Label(box, text=line)
+            lbl.pack(anchor="w", padx=8, pady=1)
+            if c.holds == 0:
+                # 一度も成立していない = 設定が効いていない疑い
+                lbl.configure(foreground="#c0392b")
+            elif c.missing:
+                lbl.configure(foreground="#e67e22")
+
+    def _render_charts(self, parent, records, top_n: int) -> None:
+        """1まとまり分のグラフ4枚を描く。"""
+        s = core.summarize_ngs(records)
+        _chart(parent, t("dash.by_type"), s.type_counts(), "#34495e")
+        _chart(parent, t("dash.by_item"), s.top_items(top_n), "#c0392b")
+        _chart(parent, t("dash.by_sheet"), s.top_sheets(top_n), "#e67e22")
+        _chart(parent, t("dash.unused"), s.top_unused(top_n), "#7f8c8d")
+
+    def _render_by_section(self, records, top_n: int) -> None:
+        """セクション(区画)ごとにグラフ一式を分けて描く。
+
+        帳票の区画ごとに弱いところが違うため、まとめて見るより
+        「どの区画が崩れているか」が分かりやすい。区画の並びは
+        セクション名の昇順で決定論的。
+        """
+        groups: dict[str, list] = {}
+        for n in records:
+            groups.setdefault(str(n.section), []).append(n)
+        if not groups:
+            ttk.Label(self._body, text=t("dash.none")).pack(padx=12, pady=8)
+            return
+        for sec in sorted(groups):
+            recs = groups[sec]
+            box = ttk.LabelFrame(
+                self._body,
+                text=f"{t('dash2.section_head', name=sec)} "
+                     f"{t('dash2.section_count', n=len(recs))}")
+            box.pack(fill="x", padx=6, pady=6)
+            self._render_charts(box, recs, top_n)
+
+    def _render_coverage(self) -> None:
+        box = ttk.LabelFrame(self._body, text=t("dash.coverage"))
+        box.pack(fill="x", padx=8, pady=6)
+        cov = self.coverage
+        if cov is None:
+            ttk.Label(box, text=t("dash.na")).pack(anchor="w", padx=8, pady=4)
+            return
+
+        def pct(x: float) -> str:
+            return f"{x * 100:.1f}%"
+
+        ttk.Label(box, text=f"{t('dash.clean_rate')}: {pct(cov.clean_rate())}",
+                  font=("", 11, "bold")).pack(anchor="w", padx=8, pady=(4, 0))
+        ttk.Label(box, text=t("dash.sheets_line").format(
+            clean=cov.sheets_clean, total=cov.sheets_total)).pack(
+            anchor="w", padx=8)
+
+        self.lbl_fill = ttk.Label(box, font=("", 11, "bold"))
+        self.lbl_fill.pack(anchor="w", padx=8, pady=(6, 0))
+        self.lbl_fill_detail = ttk.Label(box)
+        self.lbl_fill_detail.pack(anchor="w", padx=8)
+        ttk.Checkbutton(box, text=t("dash.include_optional"),
+                        variable=self.include_opt,
+                        command=self._update_fill).pack(anchor="w", padx=8,
+                                                        pady=(2, 6))
+        self._update_fill()
+
+    def _update_fill(self) -> None:
+        cov = self.coverage
+        if cov is None:
+            return
+        inc = self.include_opt.get()
+        rate = cov.fill_rate(include_optional=inc)
+        filled = cov.req_filled + (cov.opt_filled if inc else 0)
+        total = cov.req_total + (cov.opt_total if inc else 0)
+        self.lbl_fill.config(text=f"{t('dash.fill_rate')}: {rate * 100:.1f}%")
+        self.lbl_fill_detail.config(text=t("dash.fields_line").format(
+            filled=filled, total=total))
+
+    def _open_other(self) -> None:
+        p = filedialog.askopenfilename(
+            parent=self, title=t("dash.open_ngcsv"),
+            filetypes=[("CSV", "*.csv"), (t("dialog.filter_all"), "*.*")])
+        if not p:
+            return
+        self.ngs = core.load_ng_csv(p)
+        self.coverage = None            # ファイルからは充足率を出せない
+        self.lbl_source.config(text=t("dash.source_file", name=Path(p).name))
+        # 種別・セクションの選択肢は読み込んだ内容で作り直す
+        new_panel = FilterPanel(self, self.ngs, self._render)
+        new_panel.pack(fill="x", padx=8, pady=(0, 4), before=self._opts)
+        self.filters.destroy()
+        self.filters = new_panel
+        self._render()
+
+
+def open_dashboard(parent, ngs, coverage=None,
+                   source_label: Optional[str] = None,
+                   stats=None) -> "_Dashboard":
+    return _Dashboard(parent, ngs, coverage,
+                      source_label or t("dash.source_run"), stats=stats)
+
+
+class _DiffView(tk.Toplevel):
+    def __init__(self, parent, diff: "core.NgDiff"):
+        super().__init__(parent)
+        self.title(t("diff.title"))
+        self.geometry("680x620")
+        self.diff = diff
+
+        self.lbl_summary = ttk.Label(self, font=("", 11, "bold"))
+        self.lbl_summary.pack(anchor="w", padx=10, pady=(8, 2))
+        ttk.Label(self, text=t("diff.same_set_note"),
+                  foreground="#666").pack(anchor="w", padx=10)
+
+        # 絞り込みは悪化/改善の両リストに効く。件数(サマリー)も連動する。
+        both = list(diff.regressions) + list(diff.fixes)
+        self.filters = FilterPanel(self, both, self._render, show_top_n=False)
+        self.filters.pack(fill="x", padx=10, pady=6)
+
+        self._body = ttk.Frame(self)
+        self._body.pack(fill="both", expand=True)
+        self._render()
+
+    def _render(self) -> None:
+        for w in self._body.winfo_children():
+            w.destroy()
+        f = self.filters.filter()
+        regs = f.apply(self.diff.regressions)
+        fixes = f.apply(self.diff.fixes)
+        # 継続(common)は明細を持たないため、絞り込み対象外として総数を出す
+        self.lbl_summary.config(text=t("diff.summary").format(
+            reg=len(regs), fix=len(fixes), common=self.diff.common_count))
+        self._list(t("diff.regressions"), regs, "#c0392b")
+        self._list(t("diff.fixes"), fixes, "#27ae60")
+
+    def _list(self, title, records, color) -> None:
+        box = ttk.LabelFrame(self._body, text=f"{title}  ({len(records)})")
+        box.pack(fill="both", expand=True, padx=10, pady=6)
+        lb = tk.Text(box, height=8, wrap="none", font=("Consolas", 9))
+        sb = ttk.Scrollbar(box, command=lb.yview)
+        lb.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        lb.pack(fill="both", expand=True)
+        if not records:
+            lb.insert("end", t("diff.none") + "\n")
+        for n in records:
+            lb.insert("end", t("diff.row").format(
+                sheet=n.sheet, name=n.name or "-", ng=n.ng_type,
+                pattern=n.pattern) + "\n")
+        lb.configure(state="disabled")
+
+
+def open_diff(parent, current_ngs, other_path) -> "_DiffView":
+    other = core.load_ng_csv(other_path)
+    diff = core.diff_ngs(other, current_ngs)   # other(過去)→current(今)
+    return _DiffView(parent, diff)

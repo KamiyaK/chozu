@@ -1,0 +1,100 @@
+# -*- coding: utf-8 -*-
+"""pytest フィクスチャ: 合成ワークブックと設定TOMLを生成する。
+
+実データ(社内情報)を一切含まず、openpyxl(テスト時のみの開発依存)で
+帳票風のシートを組み立ててテストする。
+
+実行方法:
+    pip install pytest openpyxl python-calamine
+    pytest
+"""
+
+import textwrap
+
+import pytest
+
+openpyxl = pytest.importorskip("openpyxl")
+
+
+TEST_TOML = textwrap.dedent("""\
+    [ini]
+    schema_version = 4
+
+    [TEST]
+    section_headers = [["1.部品", 1], ["2.検査", 2]]
+    output_columns = [
+      ["0.概要", ["発行日", "品番", "特記事項[]"]],
+      ["1.部品", ["図番", "幅(mm)", "径(mm)", "材料[]"]],
+      ["2.検査", ["試験時間"]],
+    ]
+    rules = [
+      [ # 0.概要
+        { mark = "発.*行", at = [0, 1], name = "issue_date", mode = "date" },
+        { mark = "品\\\\s*番", at = [0, 1], name = "part_no" },
+        { mark = "特記事項*", at = [0, 0, "F", 1], name = "notes", mode = "range", sep = "\\n", required = false },
+      ],
+      [ # 1.部品
+        { mark = ".*図番.*", at = [0, 0], name = "drawing_no" },
+        { mark = "幅", at = [0, 2], name = "width" },
+        { mark = "径", at = [0, 2], name = "dia", mode = "format" },
+        { mark = "上見出し", at = [-1, -1], name = "above_left" },
+        { mark = "材料", at = [0, 2], name = "material", occ = 2 },
+      ],
+      [ # 2.検査
+        { mark = "試験時間", at = [0, 2], name = "test_time" },
+      ],
+    ]
+    ignore_words = [["備考"], [], []]
+    skip_sheets = ["SKIP_ME"]
+    value_replacements = [["^図\\\\s*番\\\\s*[::：]?\\\\s*", ""]]
+    """)
+
+
+def _build_sheet(ws, *, missing_section2=False, no_part_no=False):
+    import datetime as dt
+    ws["A1"] = "発 行"
+    ws["B1"] = dt.datetime(2026, 7, 1)
+    ws["A2"] = "品 番"
+    if not no_part_no:
+        ws["B2"] = "ZZ-100"
+    ws["A3"] = "特記事項"
+    ws["B4"] = "水濡れ厳禁"
+    ws["A5"] = "備考"
+
+    ws["A7"] = "1.部品"
+    ws["A8"] = "(図番:F0012)"
+    ws["A9"] = "幅"
+    ws["C9"] = 8.5
+    ws["B10"] = "上見出し"           # [-1,-1] → A9セルではなくA9? → A9=幅…
+    ws["A11"] = "径"
+    c = ws.cell(row=11, column=3, value=12)
+    c.number_format = '"φ"0'         # 前置リテラル → φ12
+    ws["A12"] = "材料"
+    ws["C12"] = "SUS304,SUS304"      # 1本目(重複表記)
+    ws["A13"] = "材料"
+    ws["C13"] = "C1100"              # 2本目(occurrence=-2 の対象)
+
+    if not missing_section2:
+        ws["A15"] = "2.検査"
+        ws["A16"] = "試験時間"
+        ws["C16"] = 30
+
+
+@pytest.fixture(scope="session")
+def dataset(tmp_path_factory):
+    """(xlsxパス, tomlパス) を返す。"""
+    root = tmp_path_factory.mktemp("chozu")
+    toml_path = root / "test_config.toml"
+    toml_path.write_text(TEST_TOML, encoding="utf-8")
+
+    wb = openpyxl.Workbook()
+    ws1 = wb.active
+    ws1.title = "OK_SHEET"
+    _build_sheet(ws1)
+    ws2 = wb.create_sheet("NG_SHEET")
+    _build_sheet(ws2, missing_section2=True, no_part_no=True)
+    ws3 = wb.create_sheet("SKIP_ME")
+    _build_sheet(ws3)
+    xlsx_path = root / "test_book.xlsx"
+    wb.save(xlsx_path)
+    return xlsx_path, toml_path
