@@ -204,6 +204,12 @@ _FMT_LITERAL_RE = re.compile(r'"([^"]*)"')
 #: 「そのまま出る文字」= 引用リテラル "..." またはエスケープ \x
 _FMT_TEXT_RE = re.compile(r'"[^"]*"|\\.')
 
+#: リテラルを除いた残りにこれらがあれば、数値として整形すると値が壊れる:
+#: 指数(E+ / E-)、分数(/)、条件([>100] など)。リテラルの有無に関係なく
+#: 再現対象から外す。色指定 [Red] や配置指定(_x / *x)は値を変えないので
+#: ここには含めない。
+_FMT_UNSAFE_RE = re.compile(r"[Ee][+-]|/|\[[<>=]")
+
 #: format_number / _render_number_token が解釈できる数値トークンの文字。
 #: これ以外を含む書式は整形すると誤変換になりうるので再現対象にしない。
 _FMT_SAFE_NUMBER_CHARS = frozenset("0#?.,% ")
@@ -232,9 +238,14 @@ def should_apply_format(fmt: Optional[str]) -> bool:
     if is_date_format(fmt):
         return False
     section = fmt.split(";")[0]
+    body = _FMT_TEXT_RE.sub("", section)
+    if _FMT_UNSAFE_RE.search(body):
+        # リテラルが付いていても、数値部分が解釈できない書式は再現しない。
+        # 以前はリテラルがあるだけで適用しており、分数 # ?/?"インチ" の
+        # 0.5 が「0インチ」に、指数 0.00E+00"N" が桁の崩れた値になっていた。
+        return False
     if _FMT_TEXT_RE.search(section):
         return True                      # リテラル/エスケープを含む
-    body = _FMT_TEXT_RE.sub("", section)
     if not re.search(r"[0#?]", body):
         return False                     # 数値プレースホルダが無い
     if set(body) - _FMT_SAFE_NUMBER_CHARS:
@@ -324,6 +335,12 @@ def _to_decimal(raw) -> "Optional[Decimal]":
     return num if num.is_finite() else None
 
 
+def _trailing_commas(part: str) -> int:
+    """数値トークン末尾の "," の個数(千単位スケーリングの段数)。"""
+    part = part.rstrip()
+    return len(part) - len(part.rstrip(","))
+
+
 def _render_number_token(raw, token: str) -> str:
     """数値プレースホルダ(0 / # / ? / . / , / %)に従って raw を整形する。
 
@@ -331,6 +348,7 @@ def _render_number_token(raw, token: str) -> str:
         小数桁    小数点以降の 0/#/? の個数で固定・丸め("0.00" → 8.5→"8.50")
                   丸めは Excel と同じ10進の四捨五入(10.25 → "10.3")
         桁区切り  整数部に "," があれば3桁区切り("#,##0" → 1234567→"1,234,567")
+        千単位    末尾の "," 1つにつき1/1000("#,##0," → 1234567→"1,235")
         パーセント "%" があれば100倍して "%" を付す("0%" → 0.85→"85%")
     数値化できない値(文字列など)はそのまま文字列化して返す(防御的)。
     指数・分数・エスケープ等の高度な書式は解釈しない(該当時は素の数値)。
@@ -344,13 +362,21 @@ def _render_number_token(raw, token: str) -> str:
     else:
         decimals = 0
 
-    # 整数部に "," があれば3桁区切り(先頭のスケーリング用途は扱わない)
-    grouping = "," in token.split(".", 1)[0]
+    # "," には2つの意味がある:
+    #   桁の間にある "," … 3桁区切り            #,##0   → 1,234,567
+    #   桁の後ろに付く "," … 1つにつき1/1000    #,##0,  → 1,235(千単位)
+    # 後者を3桁区切りと取り違えると、千円単位の欄が1000倍の値で出る。
+    int_part = token.split(".", 1)[0]
+    grouping = re.search(r"[0#?]\s*,+\s*[0#?]", int_part) is not None
+    scale = _trailing_commas(token)
+    if "." in token:
+        scale += _trailing_commas(int_part)
 
     # 整数値で、小数もパーセントも不要なら float を経由しない。
     # float(大きな整数) は 2^53 超で精度が落ちるため(例: ...993→...992)、
     # 整数のまま整形して桁欠けを防ぐ。桁区切りだけは文字列側で付ける。
-    if isinstance(raw, int) and not is_percent and decimals == 0:
+    if (isinstance(raw, int) and not isinstance(raw, bool)
+            and not is_percent and decimals == 0 and scale == 0):
         return f"{raw:,d}" if grouping else str(raw)
 
     # 丸めは Excel と同じ「10進の四捨五入」で行う。float の書式化
@@ -363,6 +389,8 @@ def _render_number_token(raw, token: str) -> str:
         return to_text(raw)
     if is_percent:
         num *= 100
+    if scale:
+        num = num.scaleb(-3 * scale)
     try:
         num = num.quantize(Decimal(1).scaleb(-decimals),
                            rounding=ROUND_HALF_UP)

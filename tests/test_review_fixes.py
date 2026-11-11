@@ -200,3 +200,38 @@ def test_format_number_keeps_big_integers_and_non_numbers():
         == "9,007,199,254,740,993個"
     assert core.format_number("abc", '0.0"mm"') == "abcmm"
     assert core.format_number(float("inf"), '0.0"mm"') == "infmm"
+
+
+# ---------------------------------------------------------------------------
+# リテラル付きでも、解釈できない数値書式は再現しない
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("raw, fmt", [
+    (0.5, '# ?/?"インチ"'),            # 分数: 以前は「0インチ」
+    (12345.678, '0.00E+00"N"'),       # 指数: 以前は「12345.6780N」
+    (1234.5, '[>1000]0.0,"k";0"x"'),  # 条件付き
+])
+def test_literal_with_uninterpretable_number_stays_raw(raw, fmt):
+    assert core.should_apply_format(fmt) is False
+    assert core.format_number(raw, fmt) == core.to_text(raw)
+
+
+@pytest.mark.parametrize("raw, fmt, want", [
+    (35, '[Red]0"mm"', "35mm"),          # 色指定は値を変えない
+    (35.5, '0.0"mm"_ ', "35.5mm"),       # 配置指定も値を変えない
+    (590, '0"±"\\1', "590±1"),
+    (26.5, '"φ1.0"\\×0.0', "φ1.0×26.5"),
+])
+def test_harmless_decorations_still_applied(raw, fmt, want):
+    assert core.format_number(raw, fmt) == want
+
+
+@pytest.mark.parametrize("raw, fmt, want", [
+    (1234567, '#,##0,"千円"', "1,235千円"),   # 以前は 1,234,567千円
+    (1234567, '0,', "1235"),
+    (1234567, '#,##0', "1,234,567"),
+    (12345678, '0.0,,"百万"', "12.3百万"),
+    (1500, '#,##0.0,', "1.5"),
+])
+def test_thousands_scaling_comma(raw, fmt, want):
+    assert core.format_number(float(raw), fmt) == want
