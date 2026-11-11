@@ -676,9 +676,13 @@ KNOWN_PROFILE_KEYS = frozenset({
 
 def read_schema_version(params: dict) -> Optional[int]:
     """[ini] / [meta] テーブルから schema_version を取得。無ければ None。"""
-    for t in RESERVED_TABLES:
-        if t in params and isinstance(params[t], dict):
-            return params[t].get("schema_version")
+    # 見る順番を固定する。RESERVED_TABLES(frozenset)を回すと走査順が
+    # 実行ごとに変わり、[rule_groups] を先に引いて「無し」と誤判定する
+    # ことがあった(= 同じ設定で結果が変わる)。版を持つのは ini / meta だけ。
+    for t in ("ini", "meta"):
+        table = params.get(t)
+        if isinstance(table, dict) and "schema_version" in table:
+            return table["schema_version"]
     return None
 
 
