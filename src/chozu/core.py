@@ -2421,22 +2421,31 @@ def extract_workbook(
         done = 0
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max_workers=workers) as ex:
-            for c_rows, c_ngs, c_stats, c_run in ex.map(_extract_chunk_star,
-                                                        args):
-                if should_cancel is not None and should_cancel():
-                    # 実行中のチャンクは走り切るが、次のチャンクへは進まない
-                    raise Cancelled(f"中止しました({done}/{len(sheet_names)}シート処理済み)")
-                if run_stats is not None and c_run is not None:
-                    run_stats.merge(c_run)
-                ngs_by_sheet: dict[str, list] = {}
-                for n in c_ngs:
-                    ngs_by_sheet.setdefault(n.sheet, []).append(n)
-                for row, stat in zip(c_rows, c_stats):
-                    name = row[0]
-                    _account(name, row, ngs_by_sheet.get(name, []), stat)
-                    done += 1
-                    if progress:
-                        progress(done, len(sheet_names), name)
+            try:
+                for c_rows, c_ngs, c_stats, c_run in ex.map(_extract_chunk_star,
+                                                            args):
+                    if should_cancel is not None and should_cancel():
+                        # 実行中のチャンクは走り切るが、未着手のチャンクは
+                    # 下の except で取り消す
+                        raise Cancelled(f"中止しました({done}/{len(sheet_names)}シート処理済み)")
+                    if run_stats is not None and c_run is not None:
+                        run_stats.merge(c_run)
+                    ngs_by_sheet: dict[str, list] = {}
+                    for n in c_ngs:
+                        ngs_by_sheet.setdefault(n.sheet, []).append(n)
+                    for row, stat in zip(c_rows, c_stats):
+                        name = row[0]
+                        _account(name, row, ngs_by_sheet.get(name, []), stat)
+                        done += 1
+                        if progress:
+                            progress(done, len(sheet_names), name)
+            except BaseException:
+                # 中止・失敗時は、まだ着手していないチャンクを取り消す。
+                # これが無いと、with を抜けるときに投入済みの全チャンクが
+                # 終わるまで待たされ、中止しても完走と同じ時間がかかる。
+                # (実行中のチャンクは走り切る ―― 途中で殺すことはしない)
+                ex.shutdown(wait=False, cancel_futures=True)
+                raise
 
     coverage = Coverage.from_stats(
         stats, sheets_total=len(rows), sheets_clean=len(rows) - len(ng_sheets))
