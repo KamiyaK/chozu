@@ -369,7 +369,9 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
         name = (profile.section_names[sec]
                 if sec < len(profile.section_names) else str(sec))
         r0, r1 = trace.ranges[sec]
-        detected = r0 <= r1
+        # 救済されたセクション(scan_missing_sections)は範囲を持つが、
+        # 見出しは見つかっていない。「取れている」ように見せない。
+        detected = r0 <= r1 and sec not in trace.rescued
         # セクション色は「状態」ではなく、サイドバーと表の行帯を対応づける
         # ための識別色。見出しが取れなかったセクションは対応する行帯が表に
         # 無いので、識別色を使うと意味が無いうえ「正常そうな色」に見えて

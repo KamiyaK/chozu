@@ -107,7 +107,9 @@ def sheet_to_dict(trace: "core.SheetTrace",
                                   if profile and i < len(profile.section_names)
                                   else str(i)),
              "start_row": r0, "end_row": r1,
-             "detected": r0 <= r1}
+             # 救済されたセクションは範囲を持つが、見出しは見つかっていない
+             "detected": r0 <= r1 and i not in trace.rescued,
+             "rescued": i in trace.rescued}
             for i, (r0, r1) in enumerate(trace.ranges)
         ],
         "rules": [rule_to_dict(rt) for rt in trace.rule_traces],

@@ -353,3 +353,82 @@ def test_ng_csv_roundtrip_keeps_hash_sheet_names(tmp_path, with_stamp):
     back = core.load_ng_csv(path)
     assert [(n.sheet, n.ng_type) for n in back] \
         == [(n.sheet, n.ng_type) for n in ngs]
+
+
+# ---------------------------------------------------------------------------
+# scan_missing_sections: 救済されたセクションが隣の値を取らないこと
+# ---------------------------------------------------------------------------
+
+_RESCUE_TOML = '''
+    [ini]
+    schema_version = 4
+    [P]
+    scan_missing_sections = true
+    section_headers = [["1.部品", 1], ["2.検査", 2]]
+    rules = [
+      [ { mark = "品番", at = [0, 1], name = "pn" } ],
+      [ { mark = "幅", at = [0, 1], name = "w" } ],
+      [ { mark = "試験時間", at = [0, 1], name = "t" },
+        { mark = "幅", at = [0, 1], name = "w2" } ],
+    ]
+    '''
+
+
+def _rescue_book(wb):
+    ws = wb.active
+    ws["A1"] = "品番"; ws["B1"] = "X1"
+    ws["A3"] = "1.部品"
+    ws["A4"] = "幅"; ws["B4"] = 5
+    ws["A6"] = "2.検査(改)"            # 表記ゆれで見出しが取れない
+    ws["A7"] = "試験時間"; ws["B7"] = 30
+    ws["A8"] = "幅"; ws["B8"] = 99     # セクション2の「幅」
+
+
+def test_rescued_section_does_not_take_neighbours_cells(tmp_path):
+    """以前は w2 が隣のセクションの 5 を取っていた(正しくは 99)。"""
+    xlsx, toml = _write(tmp_path, _RESCUE_TOML, _rescue_book)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    got = _rows(res)
+    assert (got["w"], got["t"], got["w2"]) == ("5", "30", "99")
+
+
+def test_rescued_section_unused_is_reported_once(tmp_path):
+    """以前は同じ余りセルが両方のセクションで報告され、救済側が使った
+    セルまで元のセクションの余りに出ていた。"""
+    xlsx, toml = _write(tmp_path, _RESCUE_TOML, _rescue_book)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    unused = [(n.section, n.pattern) for n in res.ngs if n.ng_type == "UNUSED"]
+    assert unused == [("1.部品", "2.検査(改)")]
+
+
+def test_rescued_section_trace_matches_extract(tmp_path):
+    """プレビュー(トレース)と抽出が同じ結果になること。"""
+    from chozu import preview, trace_json
+    xlsx, toml = _write(tmp_path, _RESCUE_TOML, _rescue_book)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    prof = core.load_profile(toml, "P")
+    reader = core.WorkbookReader(xlsx, need_formats=prof.uses_format_mode,
+                                 normalizer=prof.normalizer)
+    trace = core.SheetTrace()
+    row, _ngs, _stat = core.extract_sheet(
+        "Sheet", reader.sheet_index("Sheet"), prof, core.ExtractOptions(),
+        trace=trace)
+    assert row == res.rows[0]
+    assert [t.rule.name for t in trace.rule_traces] == ["pn", "w", "t", "w2"]
+    rec = trace_json.sheet_to_dict(trace, prof)
+    assert [(s["detected"], s["rescued"]) for s in rec["sections"]] \
+        == [(True, False), (True, False), (False, True)]
+    w2 = next(r for r in rec["rules"] if r["name"] == "w2")
+    assert w2["chosen"]["a1"] == "A8" and w2["candidate_count"] == 1
+    assert rec["unused"] == [{"section": 1, "row": 6, "col": 1, "a1": "A6",
+                              "text": "2.検査(改)"}]
+
+
+def test_no_rescue_keeps_per_section_behaviour(tmp_path):
+    """救済が無いシートでは、結果が従来と変わらないこと。"""
+    toml_text = _RESCUE_TOML.replace("scan_missing_sections = true",
+                                     "scan_missing_sections = false")
+    xlsx, toml = _write(tmp_path, toml_text, _rescue_book)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    got = _rows(res)
+    assert (got["w"], got["t"], got["w2"]) == ("5", "NG1", "NG1")

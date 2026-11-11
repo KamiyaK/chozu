@@ -1397,6 +1397,18 @@ def compute_section_ranges(index: SheetIndex,
     る ―― 見出しの表記ゆれで区画が取れなかっただけで、中身はそこに在ること
     が多いため。
     """
+    return _section_layout(index, profile)[0]
+
+
+def _section_layout(index: SheetIndex, profile: Profile,
+                    ) -> tuple[list[tuple[int, int]], frozenset]:
+    """(各セクションの行範囲, 救済されたセクション番号の集合) を返す。
+
+    「救済された」= 見出しが見つからず、scan_missing_sections によって
+    隣のセクションと重なる範囲を割り当てられたセクション。重なっている
+    以上、他セクションが使ったセルを取らない・余りセルを二重に数えない
+    といった扱いが要るので、抽出側が区別できるように返す。
+    """
     found: dict[int, int] = {}
     for r in sorted(index.rows):
         cell = index.first_cell_of_row(r)
@@ -1407,6 +1419,7 @@ def compute_section_ranges(index: SheetIndex,
             found.setdefault(sec, r)
 
     last_row = index.last_row
+    rescued: set[int] = set()
 
     def next_found_row(after_sec: int) -> int:
         for n in range(after_sec + 1, profile.max_section + 1):
@@ -1428,12 +1441,14 @@ def compute_section_ranges(index: SheetIndex,
         elif profile.scan_missing_sections:
             # 未検出セクションの中身は「直前の確定見出し〜次の確定見出しの
             # 手前」に在るはず。その範囲を丸ごと探索対象にする。前後の
-            # セクションと範囲が重なるが、値セルの二重取りは used 判定が防ぐ。
+            # セクションと範囲が重なるので、他セクションが使ったセルを
+            # 取らないよう extract_sheet 側で排他する(rescued で伝える)。
             ranges.append((prev_found_row(n), next_found_row(n) - 1))
+            rescued.add(n)
         else:
             nxt = next_found_row(n)
             ranges.append((nxt, nxt - 1))
-    return ranges
+    return ranges, frozenset(rescued)
 
 
 # ---------------------------------------------------------------------------
@@ -1585,6 +1600,9 @@ class SheetTrace:
         # [CondOutcome] — when の判定結果。プレビューで「条件が成立したか」
         # 「引き金が読めていたか」を示すために使う。
     ignored: dict = field(default_factory=dict)    # sec -> [(r,c,値)]
+    rescued: frozenset = frozenset()
+        # 見出しが見つからず、scan_missing_sections で範囲を割り当てられた
+        # セクション番号。範囲が空でなくても「見出しは未検出」である。
 
     @property
     def has_ng(self) -> bool:
@@ -1883,11 +1901,12 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
     Returns:
         (本体CSV1行分の値リスト, NGレコード, カバレッジ集計)
     """
-    ranges = compute_section_ranges(index, profile)
+    ranges, rescued = _section_layout(index, profile)
     n_sections = min(len(ranges), len(profile.rules))
     if trace is not None:
         trace.sheet = sheet_name
         trace.ranges = ranges
+        trace.rescued = rescued
 
     # 集計先をシートごとに1度だけ解決しておく(毎ルールの辞書引きを避ける)
     slots = stats.slots_for(profile) if stats is not None else None
@@ -1897,12 +1916,33 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
     unused_by_section: dict[int, list[str]] = {}
     missing_names: list[str] = []           # 値が取れなかったルール(類型判定用)
 
-    for sec in range(n_sections):
+    # 見出しが取れたセクションを先に、救済されたセクション
+    # (scan_missing_sections で隣と重なる範囲を割り当てたもの)を後に評価
+    # する。救済側は「他セクションが既に使ったセル」を候補からも値からも
+    # 外す ―― 範囲が重なる以上、これをしないと隣のセクションの値を取って
+    # しまう(同じ見出しが両方にあると、先に出てくる隣の値が採用される)。
+    # 救済が無いシートでは順序も結果も従来と変わらない。
+    sec_order = ([s for s in range(n_sections) if s not in rescued]
+                 + [s for s in range(n_sections) if s in rescued])
+    used_by_sec: dict[int, set] = {}
+    taken: set[tuple[int, int]] = set()     # 評価済みセクションが使ったセル
+
+    for sec in sec_order:
         r0, r1 = ranges[sec]
         sec_name = (profile.section_names[sec]
                     if sec < len(profile.section_names) else str(sec))
         used: set[str] = set()
         used_cells: set[tuple[int, int]] = set()  # 採用したセル座標
+        used_by_sec[sec] = used_cells
+        # 救済されたセクションだけ、他セクションが使ったセルを避ける
+        avoid = frozenset(taken) if sec in rescued else frozenset()
+
+        def _cells(r0=r0, r1=r1, avoid=avoid):
+            """このセクションで候補になりうるセル。"""
+            if not avoid:
+                return index.iter_range(r0, r1)
+            return ((r, c, v) for r, c, v in index.iter_range(r0, r1)
+                    if (r, c) not in avoid)
 
         # 各ルールのランドマークが存在する行(開放範囲の打ち切り判定用)。
         # ルールごとに「自分以外のルール」の行集合を使う。
@@ -1911,7 +1951,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
         # ここは境界行の判定のため元々「全セル × 全ルール」で正規表現を
         # 回している場所なので、整数を増やすだけで済み走査は増えない。
         cand_n = [0] * len(profile.rules[sec])
-        for r, c, v in index.iter_range(r0, r1):
+        for r, c, v in _cells():
             for j, rl in enumerate(profile.rules[sec]):
                 if rl.regex.match(v):
                     lm_rows_by_rule[j].add(r)
@@ -1942,6 +1982,9 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                 got, tcells = apply_rule_at(index, rule, r, c, r1,
                                             opt.debug, used,
                                             boundary_rows=boundary_rows)
+                if got is not None and avoid and any(tc in avoid
+                                                     for tc in tcells):
+                    got = None      # 他セクションが使った値セルは取らない
                 if got is not None:
                     value = got
                     used.add(v)
@@ -1961,7 +2004,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                 # occ が負のときは末尾から数える(-1=最後の一致)。
                 # 何個あるか分からないと末尾から数えられないので、候補を
                 # 一旦すべて集めてから、指定位置→手前へと試す。
-                cands = [(r, c, v) for r, c, v in index.iter_range(r0, r1)
+                cands = [(r, c, v) for r, c, v in _cells()
                          if rule.regex.match(v)]
                 if rt is not None:
                     rt.matches.extend(cands)
@@ -1976,7 +2019,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                     r, c, v = cands[i]
                     _try(r, c, v)
             else:
-                for r, c, v in index.iter_range(r0, r1):
+                for r, c, v in _cells():
                     if not rule.regex.match(v):
                         continue
                     if rt is not None:
@@ -2017,14 +2060,39 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
             outcomes.append(_Outcome(
                 section=sec, sec_name=sec_name, rule=rule, value=value,
                 landmark_hit=landmark_hit, trace=rt))
-            if value is not None:
-                values_by_name.setdefault(rule.name, value)
-            else:
-                missing_names.append(rule.name)
             if slots is not None:
                 slots[sec][rule_i].observe(sheet_name, cand_n[rule_i],
                                            landmark_hit, value)
 
+        taken |= used_cells
+
+    # 評価順を変えても、以降はセクション番号順で扱う(出力・条件判定・
+    # トレースの並びを従来と同じに保つ)。sort は安定なので、セクション内の
+    # ルール順は変わらない。
+    outcomes.sort(key=lambda oc: oc.section)
+    if trace is not None:
+        trace.rule_traces.sort(key=lambda t: t.section)
+    for oc in outcomes:
+        if oc.value is not None:
+            values_by_name.setdefault(oc.rule.name, oc.value)
+        else:
+            missing_names.append(oc.rule.name)
+
+    # --- 余りセル(UNUSED)の判定 -----------------------------------------
+    # 全セクションの評価が済んでから行う。救済されたセクションがあるときは
+    # 範囲が重なるので、(1) 使用済みかどうかはシート全体で見る ―― 救済側が
+    # 使ったセルを、元のセクションが余りとして報告しないように。(2) 救済
+    # されたセクション自身は余りを数えない ―― その範囲の行は必ず見出しの
+    # 取れたセクション(または先頭の0番)に属しており、そちらで1度だけ数える。
+    for sec in range(n_sections):
+        r0, r1 = ranges[sec]
+        if sec in rescued:
+            unused_by_section[sec] = []
+            if trace is not None:
+                trace.unused[sec] = []
+                trace.ignored[sec] = []
+            continue
+        used_cells = taken if rescued else used_by_sec[sec]
         ignore = (profile.ignore_words[sec]
                   if sec < len(profile.ignore_words) else set())
         # 未使用判定は座標ベースで行う。値の文字列一致で判定すると、
