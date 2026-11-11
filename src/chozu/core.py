@@ -939,11 +939,31 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
                 f"[{profile}] value_replacements[{ri}] 正規表現エラー: {e}"
             ) from e
 
+    # 見出し文字列は、セル値と同じ正規化をかけてから持つ。セル側だけを
+    # 正規化していたため、設定に全角で「１．部品」とシートどおりに書くと
+    # (セルは "1.部品" に正規化されるので)決して一致せず、そのセクションの
+    # 必須項目が全てNG1になっていた。前後の空白も照合の対象外にする。
+    _norm = text_normalize.get(text_normalize_name)
+
+    def _norm_key(text) -> str:
+        return _norm(str(text)).strip()
+
+    if not section_headers:
+        raise ProfileError(
+            f"[{profile}] section_headers が空です。見出しを1つ以上"
+            f'指定してください(例: [["1.部品", 1]])')
     header_to_section: dict[str, int] = {}
     for row in section_headers:
         if len(row) != 2 or not isinstance(row[1], int):
             raise ProfileError(f"[{profile}] section_headers 行が不正: {row!r}")
-        header_to_section[str(row[0])] = row[1]
+        key = _norm_key(row[0])
+        if header_to_section.get(key, row[1]) != row[1]:
+            raise ProfileError(
+                f"[{profile}] section_headers: 見出し {str(row[0])!r} が"
+                f"正規化後に別の見出しと同じ文字列 {key!r} になり、"
+                f"セクション番号が食い違っています"
+                f"({header_to_section[key]} と {row[1]})")
+        header_to_section[key] = row[1]
     max_section = max(header_to_section.values())
 
     # --- include(合成)の解決 -------------------------------------------
@@ -1153,7 +1173,7 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
         header_to_section=header_to_section,
         max_section=max_section,
         rules=rules,
-        ignore_words=[set(w) for w in ignore_words],
+        ignore_words=[{_norm_key(x) for x in w} for w in ignore_words],
         skip_sheets=skip_sheets,
         value_replacements=tuple(reps),
         cleanup_steps=cleanup_steps,
@@ -1380,8 +1400,11 @@ def compute_section_ranges(index: SheetIndex,
     found: dict[int, int] = {}
     for r in sorted(index.rows):
         cell = index.first_cell_of_row(r)
-        if cell and cell[1] in profile.header_to_section:
-            found.setdefault(profile.header_to_section[cell[1]], r)
+        if cell is None:
+            continue
+        sec = profile.header_to_section.get(cell[1].strip())
+        if sec is not None:
+            found.setdefault(sec, r)
 
     last_row = index.last_row
 
@@ -2009,9 +2032,10 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
         # セルが未使用と誤判定される(プレビューで値セルが黄色くなる不具合)。
         def _is_unused(r, c, v):
             # セクション見出しセルは構造上のマーカーなので未使用に数えない
-            if v in profile.header_to_section:
+            key = v.strip()
+            if key in profile.header_to_section:
                 return False
-            return (r, c) not in used_cells and v not in ignore
+            return (r, c) not in used_cells and key not in ignore
         # 余りセルは1度の内包表記で座標つきに集める。明示ループより速く、
         # かつ集計・トレースの双方でこの結果を使い回せる(以前はトレース時に
         # 同じ走査を2回余分に回していた)。座標のタプルを作るのは「余った
@@ -2026,7 +2050,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
             trace.unused[sec] = unused_cells
             trace.ignored[sec] = [(r, c, v)
                                   for r, c, v in index.iter_range(r0, r1)
-                                  if v in ignore]
+                                  if v.strip() in ignore]
 
         unused_by_section[sec] = list(dict.fromkeys(unused))
 

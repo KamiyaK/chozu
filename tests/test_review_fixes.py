@@ -235,3 +235,102 @@ def test_harmless_decorations_still_applied(raw, fmt, want):
 ])
 def test_thousands_scaling_comma(raw, fmt, want):
     assert core.format_number(float(raw), fmt) == want
+
+
+# ---------------------------------------------------------------------------
+# 設定側の見出し・除外語にも、セル値と同じ正規化をかける
+# ---------------------------------------------------------------------------
+
+def _rows(res):
+    return dict(zip(core._csv_header(res.header_rows), res.rows[0]))
+
+
+def test_fullwidth_section_header_in_toml_matches(tmp_path):
+    """設定に全角でシートどおりに書いた見出しが、一致しなかった。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A3"] = "１．部品"
+        ws["A4"] = "幅"; ws["B4"] = 5
+    xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["１．部品", 1]]
+        rules = [
+          [ { mark = "品番", at = [0, 1], name = "pn" } ],
+          [ { mark = "幅", at = [0, 1], name = "w" } ],
+        ]
+        ''', build)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    assert _rows(res)["w"] == "5"
+    assert not res.ngs
+
+
+@pytest.mark.parametrize("cell", ["1.部品 ", " 1.部品", "1.部品　"])
+def test_section_header_ignores_surrounding_spaces(tmp_path, cell):
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A3"] = cell
+        ws["A4"] = "幅"; ws["B4"] = 5
+    xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1]]
+        rules = [
+          [ { mark = "品番", at = [0, 1], name = "pn" } ],
+          [ { mark = "幅", at = [0, 1], name = "w" } ],
+        ]
+        ''', build)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    assert _rows(res)["w"] == "5"
+    assert not res.ngs                    # 見出しセル自身も UNUSED にならない
+
+
+def test_ignore_words_are_normalized(tmp_path):
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A2"] = "備考（参考）"          # 全角括弧。セルは半角に正規化される
+        ws["A3"] = "1.部品"
+        ws["A4"] = "幅"; ws["B4"] = 5
+    xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1]]
+        ignore_words = [["備考（参考）"], []]
+        rules = [
+          [ { mark = "品番", at = [0, 1], name = "pn" } ],
+          [ { mark = "幅", at = [0, 1], name = "w" } ],
+        ]
+        ''', build)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    assert [n for n in res.ngs if n.ng_type == "UNUSED"] == []
+
+
+def test_conflicting_headers_after_normalization_is_error(tmp_path):
+    _xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1], ["１．部品", 2]]
+        rules = [ [], [], [] ]
+        ''', _simple_book)
+    with pytest.raises(core.ProfileError, match="正規化後"):
+        core.load_profile(toml, "P")
+
+
+def test_empty_section_headers_is_profile_error(tmp_path):
+    """以前は max() の素の ValueError で落ちていた。"""
+    _xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = []
+        rules = [ [ { mark = "品番", at = [0, 1], name = "pn" } ] ]
+        ''', _simple_book)
+    with pytest.raises(core.ProfileError, match="section_headers"):
+        core.load_profile(toml, "P")
