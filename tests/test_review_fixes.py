@@ -334,3 +334,22 @@ def test_empty_section_headers_is_profile_error(tmp_path):
         ''', _simple_book)
     with pytest.raises(core.ProfileError, match="section_headers"):
         core.load_profile(toml, "P")
+
+
+# ---------------------------------------------------------------------------
+# _ng.csv の読み戻しで "#" 始まりのシート名が消えないこと
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("with_stamp", [True, False])
+def test_ng_csv_roundtrip_keeps_hash_sheet_names(tmp_path, with_stamp):
+    ngs = [core.NgRecord("#001", "0.概要", "pn", "NG1", "品番", True),
+           core.NgRecord("# chozu: x", "0.概要", "", "UNUSED", "余り", False),
+           core.NgRecord("S2", "1.部品", "w", "NG12", "幅", False)]
+    toml = tmp_path / "c.toml"
+    toml.write_text("[ini]\nschema_version = 4\n", encoding="utf-8")
+    stamp = core.ConfigStamp.of(toml) if with_stamp else None
+    path = tmp_path / "ng.csv"
+    core.save_ng_csv(path, ngs, stamp=stamp)
+    back = core.load_ng_csv(path)
+    assert [(n.sheet, n.ng_type) for n in back] \
+        == [(n.sheet, n.ng_type) for n in ngs]

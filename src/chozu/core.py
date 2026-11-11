@@ -2594,6 +2594,9 @@ def save_csv(path: Path, header, rows) -> None:
 # NGレポートの集計・読み込み・差分(ダッシュボード/検証UIから使う純関数)
 # ---------------------------------------------------------------------------
 
+#: _ng.csv の1行目に刻む素性行の接頭辞(save_ng_csv / load_ng_csv 共通)
+_STAMP_PREFIX = "# chozu:"
+
 _REQUIRED_NG = ("NG1", "NG2")           # 必須項目の非検出
 _FAIL_NG = ("NG1", "NG2", "NG11", "NG12")  # 非検出(UNUSED以外)
 
@@ -2661,7 +2664,11 @@ def load_ng_csv(path: "str | Path") -> "list[NgRecord]":
         rows = list(reader)
     # 先頭には素性行(# chozu: ...)と見出し行が来る。どちらも読み飛ばす。
     # 素性行は後から足したので、無い古いCSVもそのまま読める。
-    body = [r for r in rows if not (r and str(r[0]).startswith("#"))]
+    # 読み飛ばすのは **先頭の** 素性行だけ。全行から "#" 始まりを除くと、
+    # シート名が "#001" のようなシートのNGが丸ごと消えてしまう。
+    body = rows
+    while body and body[0] and str(body[0][0]).startswith(_STAMP_PREFIX):
+        body = body[1:]
     for row in body[1:]:                 # 残りの先頭は見出し行
         if len(row) < 5:
             continue
@@ -2780,7 +2787,7 @@ def save_ng_csv(path: Path, ngs: list[NgRecord],
         if stamp is not None:
             # 素性行: CSVの1行目に「どの設定で出したか」を残す。
             # 先頭を # にして、表計算ソフトでも一目で注記と分かるようにする。
-            w.writerow([f"# chozu: {stamp.oneline()}"])
+            w.writerow([f"{_STAMP_PREFIX} {stamp.oneline()}"])
         w.writerow([_t("report.sheet_name", lang=lang),
                     _t("report.section", lang=lang),
                     _t("report.item_name", lang=lang),
