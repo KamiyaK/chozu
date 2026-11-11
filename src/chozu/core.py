@@ -65,6 +65,8 @@ import zipfile
 import warnings
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from decimal import (ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal,
+                     InvalidOperation)
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple, Optional
@@ -302,11 +304,32 @@ def clean_value(value: str, replacements: tuple = (),
     return s if s else value
 
 
+#: Excel は数値を有効15桁の10進数として扱う。float の最短表現(repr)を
+#: 15桁へ丸めてから使うと、計算結果の端数(8.345000000000001 など)も
+#: Excel が表示に使う値(8.345)と揃う。
+_EXCEL_DIGITS = Context(prec=15, rounding=ROUND_HALF_EVEN)
+
+
+def _to_decimal(raw) -> "Optional[Decimal]":
+    """セル値を、Excel が表示に使うのと同じ10進数にする。数値でなければ None。"""
+    if isinstance(raw, bool):
+        return None
+    try:
+        if isinstance(raw, int):
+            return Decimal(raw)
+        text = repr(raw) if isinstance(raw, float) else str(raw)
+        num = _EXCEL_DIGITS.create_decimal(text.strip())
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    return num if num.is_finite() else None
+
+
 def _render_number_token(raw, token: str) -> str:
     """数値プレースホルダ(0 / # / ? / . / , / %)に従って raw を整形する。
 
     Excel書式のうち、実務の帳票で使う範囲を再現する:
         小数桁    小数点以降の 0/#/? の個数で固定・丸め("0.00" → 8.5→"8.50")
+                  丸めは Excel と同じ10進の四捨五入(10.25 → "10.3")
         桁区切り  整数部に "," があれば3桁区切り("#,##0" → 1234567→"1,234,567")
         パーセント "%" があれば100倍して "%" を付す("0%" → 0.85→"85%")
     数値化できない値(文字列など)はそのまま文字列化して返す(防御的)。
@@ -330,14 +353,23 @@ def _render_number_token(raw, token: str) -> str:
     if isinstance(raw, int) and not is_percent and decimals == 0:
         return f"{raw:,d}" if grouping else str(raw)
 
-    try:
-        num = float(raw)
-    except (TypeError, ValueError):
+    # 丸めは Excel と同じ「10進の四捨五入」で行う。float の書式化
+    # (f"{x:.1f}")は2進表現に対する偶数丸めなので、ちょうど半分の値で
+    # Excel の表示と食い違う(10.25 を 0.0 で → Excel 10.3 / float 10.2、
+    # 2.5 を 0 で → Excel 3 / float 2)。表示文字列を正とする以上、
+    # ここがずれると公差や寸法が黙って1目盛り違う値になる。
+    num = _to_decimal(raw)
+    if num is None:
         return to_text(raw)
     if is_percent:
         num *= 100
+    try:
+        num = num.quantize(Decimal(1).scaleb(-decimals),
+                           rounding=ROUND_HALF_UP)
+    except InvalidOperation:          # 桁が大きすぎる等。素の値で返す
+        return to_text(raw)
 
-    body = (f"{num:,.{decimals}f}" if grouping else f"{num:.{decimals}f}")
+    body = f"{num:,f}" if grouping else f"{num:f}"
     if is_percent:
         body += "%"
     return body

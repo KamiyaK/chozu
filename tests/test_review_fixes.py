@@ -145,3 +145,58 @@ def test_header_and_rows_have_same_width(tmp_path, columns):
     header = core._csv_header(res.header_rows)
     assert all(len(row) == len(header) for row in res.rows)
     assert dict(zip(header, res.rows[0]))["w" if not columns else "幅"] == "5"
+
+
+# ---------------------------------------------------------------------------
+# 表示形式の丸めが Excel の表示と一致すること
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("raw, fmt, want", [
+    # ちょうど半分の値。Excel は四捨五入、float の書式化は偶数丸め。
+    (10.25, '0.0', "10.3"),
+    (0.125, '0.00', "0.13"),
+    (2.5, '0"mm"', "3mm"),
+    (3.5, '0"mm"', "4mm"),
+    (1.005, '0.00', "1.01"),          # 2進では 1.00499… になる値
+    (0.285, '0.00', "0.29"),
+    (8.345, '0.00"mm"', "8.35mm"),
+    (-10.25, '0.0', "-10.3"),         # 負数は絶対値で四捨五入
+    (0.125, '0.0%', "12.5%"),
+    (0.0005, '0.0%', "0.1%"),
+    (1234.5, '#,##0', "1,235"),
+    # 計算結果の端数は Excel と同じく有効15桁で見る
+    (8.345000000000001, '0.00', "8.35"),
+    # 既存の挙動は変わらない
+    (8.5, '0.00"mm"', "8.50mm"),
+    (1234567, '#,##0"個"', "1,234,567個"),
+    (0.85, '0%', "85%"),
+    (35, '0"mm"', "35mm"),
+])
+def test_format_rounding_matches_excel(raw, fmt, want):
+    assert core.format_number(raw, fmt) == want
+
+
+def test_format_rounding_reaches_extraction(tmp_path):
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "外径"
+        ws.cell(row=1, column=2, value=10.25).number_format = '0.0"mm"'
+    xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["ZZZ", 1]]
+        rules = [
+          [ { mark = "外径", at = [0, 1], name = "od", mode = "format" } ],
+          [],
+        ]
+        ''', build)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    assert res.rows[0][1] == "10.3mm"
+
+
+def test_format_number_keeps_big_integers_and_non_numbers():
+    assert core.format_number(9007199254740993, '#,##0"個"') \
+        == "9,007,199,254,740,993個"
+    assert core.format_number("abc", '0.0"mm"') == "abcmm"
+    assert core.format_number(float("inf"), '0.0"mm"') == "infmm"
