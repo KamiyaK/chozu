@@ -44,7 +44,10 @@ def _is_dangling_reference(msg: str) -> bool:
     条件定義だけ・ルールだけを抜き出した例では、参照先が同じブロックに
     無いのが当然。これは例の誤りではないので、断片では許容する。
     """
-    return ("参照先ルール" in msg) or ("がありません(定義済み" in msg)
+    # output_columns だけを抜き出した断片は、相方の rules が別ブロックに
+    # あるため列数が合わない(テスト側が足すダミーのルールとは対応しない)。
+    return (("参照先ルール" in msg) or ("がありません(定義済み" in msg)
+            or ("output_columns" in msg and "一致しません" in msg))
 
 
 def _blocks(path: Path):

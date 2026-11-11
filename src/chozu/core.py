@@ -930,10 +930,21 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
                       for g in rules for r in g)
 
     n_sections = max_section + 1
-    if len(rules) != n_sections:
+    if len(rules) > n_sections:
+        # 余ったグループは評価されない(対応するセクションが無い)のに、
+        # 見出しだけは全グループ分できてしまい、ヘッダとデータの列数が
+        # 食い違う。値が別の見出しの下に入るCSVを黙って出すより止める。
+        raise ProfileError(
+            f"[{profile}] rules のグループ数({len(rules)})が セクション数"
+            f"({n_sections} = section_headers の最大番号 + 1)より多いです。"
+            f"余ったグループは評価されず、CSVの列がずれます。"
+            f"section_headers に見出しを足すか、rules のグループを減らして"
+            f"ください")
+    if len(rules) < n_sections:
         logger.warning(
-            "[%s] rules グループ数(%d) と セクション数(%d) が不一致です。"
-            "少ない方に合わせます。", profile, len(rules), n_sections)
+            "[%s] rules グループ数(%d) が セクション数(%d) より少ないです。"
+            "ルールの無いセクションは抽出されません。",
+            profile, len(rules), n_sections)
     if len(ignore_words) < n_sections:
         ignore_words = list(ignore_words) + [[]] * (n_sections
                                                     - len(ignore_words))
@@ -947,6 +958,24 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
         # 明示指定(v3互換): output_columns をそのまま使う
         col_source = [(sec_name, list(cols))
                       for sec_name, cols in output_columns]
+        # 列見出しは「1ルール=1列」の並びにそのまま被せるので、数が合わ
+        # ないと値が隣の見出しの下へずれる(しかも何も警告されない)。
+        # セクション数と、セクションごとの列数の両方を読み込み時に確かめる。
+        if len(col_source) != len(rules):
+            raise ProfileError(
+                f"[{profile}] output_columns のセクション数"
+                f"({len(col_source)})が rules のグループ数({len(rules)})と"
+                f"一致しません。CSVの列がずれます")
+        for si, ((sec_name, cols), group) in enumerate(zip(col_source,
+                                                           rules)):
+            n_out = sum(1 for r in group if r.output)
+            if len(cols) != n_out:
+                raise ProfileError(
+                    f"[{profile}] output_columns[{si}]({sec_name!r})の列数"
+                    f"({len(cols)})が、rules[{si}] の出力ルール数({n_out})と"
+                    f"一致しません。CSVの列がずれます。列見出しを直すか、"
+                    f"output_columns を省略してルールの column / name から"
+                    f"自動生成させてください")
         # 消化専用ルールの列名が書かれていると、ヘッダに在るのに値が
         # 出ない列ができて桁がずれる。読み込み時に弾く。
         listed = {str(c) for _sec, cols in output_columns for c in cols}

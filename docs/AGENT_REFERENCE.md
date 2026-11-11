@@ -102,7 +102,7 @@ equals = "a"
 |---|---|---|---|
 | `section_headers` | `[[str, int], ...]` | — | header text → section index |
 | `rules` | `[[table, ...], ...]` | — | outer index = section |
-| `output_columns` | `[[str, [str,...]], ...]` | auto | auto-derived from `column`/`name`. Listing an `output=false` rule's column → ProfileError |
+| `output_columns` | `[[str, [str,...]], ...]` | auto | auto-derived from `column`/`name`. If given: section count must equal the number of `rules` groups, and each section's column count must equal its rules with `output=true` — otherwise ProfileError (columns would shift). Listing an `output=false` rule's column → ProfileError |
 | `ignore_words` | `[[str,...], ...]` | `[]` per section | values excluded from UNUSED |
 | `skip_sheets` | `[str, ...]` | `[]` | sheet names to skip entirely |
 | `value_replacements` | `[[regex, repl], ...]` | `[]` | applied to extracted values |

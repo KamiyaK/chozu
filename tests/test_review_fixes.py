@@ -54,3 +54,94 @@ def test_schema_version_is_stable_across_hash_seeds(seed):
     out = subprocess.run([sys.executable, "-c", code], env=env,
                          capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "4"
+
+
+# ---------------------------------------------------------------------------
+# ヘッダとデータの列数が食い違う設定は読み込み時に止める
+# ---------------------------------------------------------------------------
+
+def _simple_book(wb):
+    ws = wb.active
+    ws["A1"] = "品番"
+    ws["B1"] = "X1"
+    ws["A3"] = "1.部品"
+    ws["A4"] = "幅"
+    ws["B4"] = 5
+
+
+def test_output_columns_count_mismatch_is_error(tmp_path):
+    """列見出しがルールより少ないと、値が隣の見出しの下へずれていた。"""
+    _xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1]]
+        output_columns = [["0.概要", ["品番"]], ["1.部品", ["幅"]]]
+        rules = [
+          [ { mark = "品番", at = [0, 1], name = "pn" },
+            { mark = "発行", at = [0, 1], name = "dt", required = false } ],
+          [ { mark = "幅", at = [0, 1], name = "w" } ],
+        ]
+        ''', _simple_book)
+    with pytest.raises(core.ProfileError, match="output_columns"):
+        core.load_profile(toml, "P")
+    # check でも同じ指摘がエラーとして出ること
+    assert any(level == "ERROR" and "output_columns" in text
+               for level, _where, text in check_messages(toml))
+
+
+def test_output_columns_ignores_consume_only_rules(tmp_path):
+    """output = false のルールは列を作らないので、数に含めない。"""
+    xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1]]
+        output_columns = [["0.概要", ["品番"]], ["1.部品", ["幅"]]]
+        rules = [
+          [ { mark = "品番", at = [0, 1], name = "pn" },
+            { mark = "承認", at = [0, 1], name = "ap", output = false } ],
+          [ { mark = "幅", at = [0, 1], name = "w" } ],
+        ]
+        ''', _simple_book)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    assert len(core._csv_header(res.header_rows)) == len(res.rows[0])
+
+
+def test_more_rule_groups_than_sections_is_error(tmp_path):
+    """余ったグループは評価されないのに見出しだけ出来て、列がずれていた。"""
+    _xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1]]
+        rules = [
+          [ { mark = "品番", at = [0, 1], name = "pn" } ],
+          [ { mark = "幅", at = [0, 1], name = "w" } ],
+          [ { mark = "径", at = [0, 1], name = "d" } ],
+        ]
+        ''', _simple_book)
+    with pytest.raises(core.ProfileError, match="グループ数"):
+        core.load_profile(toml, "P")
+
+
+@pytest.mark.parametrize("columns", [
+    '',                                                       # 自動生成
+    'output_columns = [["0.概要", ["品番"]], ["1.部品", ["幅"]]]',  # 明示
+])
+def test_header_and_rows_have_same_width(tmp_path, columns):
+    xlsx, toml = _write(tmp_path, f'''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1]]
+        {columns}
+        rules = [
+          [ {{ mark = "品番", at = [0, 1], name = "pn" }} ],
+          [ {{ mark = "幅", at = [0, 1], name = "w" }} ],
+        ]
+        ''', _simple_book)
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    header = core._csv_header(res.header_rows)
+    assert all(len(row) == len(header) for row in res.rows)
+    assert dict(zip(header, res.rows[0]))["w" if not columns else "幅"] == "5"
