@@ -6,18 +6,18 @@
 
 抽出の挙動は一切変えない。読むだけ。
 
-現在の実装は、書式に引用リテラル("...")を含むものだけを再現対象にしている
-(`0"mm"` → `35mm`)。桁区切りやパーセントだけの書式は素の値のまま出る。
-この絞り込みを外すべきかを決めるには、次の3点が要る:
+どの書式を再現するかは core.should_apply_format が決める(引用リテラル・
+エスケープ・小数/桁区切り/パーセントの数値書式は再現し、日付・指数・分数・
+条件付きなど解釈できない書式は素の値のまま出す)。その線引きを見直すには、
+次の3点が要る:
 
   1. 実帳票にどの書式が何件あるか
-  2. 絞り込みを外したら、どのセルの出力が変わるか
-  3. そのうち **誤変換になるもの** はどれか(指数・分数・和暦など、
-     数値トークンとして解釈できない書式)
+  2. そのうち、いま再現されているもの・素の値のまま出ているものはどれか
+  3. 素の値のまま出ている書式は、なぜ再現できないのか(指数・分数・和暦など)
 
-このモジュールはその3点を出す。判定は保守的で、少しでも解釈できない
-トークンを含む書式は「危険(risky)」に分類する ―― 未知の書式を
-「たぶん大丈夫」と扱わないため。
+このモジュールはその3点を出す。「再現されるかどうか」は必ず core の判断を
+そのまま使う ―― 調査側で判定を書き直すと実装とずれ、判断材料のはずの
+調査結果が実際の挙動と食い違う(過去に2度起きた)。
 """
 
 from __future__ import annotations
@@ -98,6 +98,11 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
         # 引用リテラルの中身は文字としてそのまま出るので判定から除く
         stripped = re.sub(r'"[^"]*"', "", section)
         if rx.search(stripped):
+            if _reproduced(fmt):
+                # 配置指定(_ *)やロケール指定([$-411])は値を変えないので、
+                # リテラル付きの書式なら core はそのまま再現している。
+                # ここを「非適用」と表示すると実際の挙動と食い違う。
+                return "literal", f"リテラル + 数値トークン({label}は無視)"
             return "risky", f"{label}({harm})"
 
     # 引用リテラルとエスケープ(\x)はどちらも「そのまま出る文字」。
@@ -110,6 +115,9 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
     unknown_chars = {ch for ch in body if not ch.isspace()
                      and ch not in _SAFE_NUMBER_CHARS}
     if unknown_chars:
+        if _reproduced(fmt):
+            # [Red] のような色指定など。値は変えないので core は再現している。
+            return "literal", "リテラル + 数値トークン(色などの指定は無視)"
         return "risky", f"未知の記号 {''.join(sorted(unknown_chars))}"
     if has_literal:
         return "literal", "リテラル + 数値トークン"
@@ -200,12 +208,15 @@ def survey_workbook(path: "str | Path",
                                 vs = sv.samples.setdefault(fmt, [])
                                 v = el.find(f"{_NS}v")
                                 if len(vs) < max_samples and v is not None:
+                                    # "5E-05" のように小数点の無い指数表記も
+                                    # あるので、整数として読めなければ実数で読む
                                     try:
-                                        vs.append(float(v.text)
-                                                  if "." in (v.text or "")
-                                                  else int(v.text))
+                                        vs.append(int(v.text))
                                     except (TypeError, ValueError):
-                                        pass
+                                        try:
+                                            vs.append(float(v.text))
+                                        except (TypeError, ValueError):
+                                            pass
                         el.clear()
                 for fmt in seen_here:
                     sv.sheets[fmt] += 1

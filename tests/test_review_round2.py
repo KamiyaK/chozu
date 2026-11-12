@@ -446,3 +446,39 @@ def test_preview_band_colour_ignores_rescued_section(tmp_path):
     # 見出し行(3行目)は、セクション1の色。以前はセクション2の色だった。
     assert bands == {preview.SECTION_COLORS[0]: "1",
                      preview.SECTION_COLORS[1]: "3"}
+
+
+# ---------------------------------------------------------------------------
+# B3: chozu formats の種別表示が、実際の適用判定と食い違わない
+# ---------------------------------------------------------------------------
+
+_FORMAT_SAMPLES = [
+    '0"mm"', '0.0"mm"_ ', '[$-411]0"個"', '[Red]0"mm"', '"個"', '0.00', '0',
+    '#,##0', '#,##0,"千円"', '0%', '0.0%', 'General', '@',
+    '_ * #,##0_ ;_ * -#,##0_ ', '0.00E+00', '0.00E+00"N"', '# ?/?',
+    '# ?/?"インチ"', 'yyyy"年"m"月"d"日"', '[$-411]ggge"年"m"月"d"日"',
+    'h:mm', '[>1000]0.0,"k";0"x"', '0"±"\\1', '"φ"0.00\\×0.0',
+]
+
+
+def test_formats_kind_agrees_with_what_core_applies():
+    """種別が「再現済み」なら実際に適用され、「非適用」なら適用されない。
+    以前は 0.0"mm"_ が「非適用(解釈できない)」と表示されつつ適用されていた。"""
+    from chozu import formats
+    samples = _FORMAT_SAMPLES + list(formats.BUILTIN_FORMATS.values())
+    for fmt in samples:
+        kind, _why = formats.classify(fmt)
+        applied = core.should_apply_format(fmt)
+        assert (kind in ("literal", "numeric")) == applied, (fmt, kind, applied)
+
+
+@pytest.mark.parametrize("fmt, kind", [
+    ('0.0"mm"_ ', "literal"),
+    ('[$-411]0"個"', "literal"),
+    ('_ * #,##0_ ;_ * -#,##0_ ', "risky"),
+    ('0.00E+00"N"', "risky"),
+    ('yyyy"年"m"月"d"日"', "risky"),
+])
+def test_formats_classify_examples(fmt, kind):
+    from chozu import formats
+    assert formats.classify(fmt)[0] == kind
