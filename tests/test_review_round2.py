@@ -109,3 +109,57 @@ def test_no_shadow_warning_for_same_mark_with_occ(tmp_path):
         ]
         ''', _shadow_book)
     assert [t for lv, _w, t in check_messages(toml) if "前方一致" in t] == []
+
+
+# ---------------------------------------------------------------------------
+# A3: 並列実行でも、抽出中の警告が親のログに届く
+# ---------------------------------------------------------------------------
+
+class _Catch(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append((record.levelno, record.getMessage()))
+
+
+def _date_format_book(n_sheets):
+    def build(wb):
+        wb.remove(wb.active)
+        for i in range(n_sheets):
+            ws = wb.create_sheet(f"S{i:03d}")
+            ws["A1"] = "発行"
+            ws.cell(1, 2, 46241).number_format = 'yyyy"年"m"月"d"日"'
+    return build
+
+
+_DATE_TOML = '''
+    [ini]
+    schema_version = 4
+    [P]
+    section_headers = [["ZZZ", 1]]
+    rules = [
+      [ { mark = "発行", at = [0, 1], name = "dt", mode = "format" } ],
+      [],
+    ]
+    '''
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_extraction_warnings_reach_parent_logger(tmp_path, workers):
+    """以前は並列(workers>=2)のときだけ、警告が0件になっていた。"""
+    xlsx, toml = _write(tmp_path, _DATE_TOML, _date_format_book(80))
+    core._warned_date_formats.clear()
+    catch = _Catch()
+    log = logging.getLogger("chozu")
+    log.addHandler(catch)
+    try:
+        res = core.extract_workbook(xlsx, "P", toml_path=toml, workers=workers)
+    finally:
+        log.removeHandler(catch)
+    assert len(res.rows) == 80
+    warns = [m for lv, m in catch.messages
+             if lv >= logging.WARNING and 'mode="format"' in m]
+    # ワーカーが複数でも、同じ警告は1回だけ出る
+    assert len(warns) == 1, catch.messages
