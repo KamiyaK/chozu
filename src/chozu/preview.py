@@ -232,6 +232,11 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
     sec_of_row: dict[int, int] = {}
     band_rows = set()
     for sec, (r0, r1) in enumerate(trace.ranges):
+        if sec in trace.rescued:
+            # 救済されたセクションは見出しが無く、範囲も隣のセクションと
+            # 重なっている。行帯に入れると、隣の見出し行に救済側の色が
+            # 付いてしまう(サイドバーではグレー表示なのに食い違う)。
+            continue
         if r0 <= r1:
             band_rows.add(r0)
         for r in range(r0, r1 + 1):

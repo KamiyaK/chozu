@@ -407,3 +407,42 @@ def test_stats_same_name_rules_merge_identically_in_parallel(tmp_path):
                 for r in st.rule_list()]
     assert view(seq) == view(par)
     assert [r.sheets for r in seq.rule_list()] == [80, 80, 80, 80]
+
+
+# ---------------------------------------------------------------------------
+# B2: 救済されたセクションが、隣の見出し行の帯色を塗り替えない
+# ---------------------------------------------------------------------------
+
+def test_preview_band_colour_ignores_rescued_section(tmp_path):
+    from chozu import preview
+
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A3"] = "1.部品"
+        ws["A4"] = "幅"; ws["B4"] = 5
+        ws["A6"] = "2.検査(改)"                 # 見出しが取れない
+        ws["A7"] = "試験時間"; ws["B7"] = 30
+    xlsx, toml = _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [P]
+        scan_missing_sections = true
+        section_headers = [["1.部品", 1], ["2.検査", 2]]
+        rules = [
+          [ { mark = "品番", at = [0, 1], name = "pn" } ],
+          [ { mark = "幅", at = [0, 1], name = "w" } ],
+          [ { mark = "試験時間", at = [0, 1], name = "t" } ],
+        ]
+        ''', build)
+    prof = core.load_profile(toml, "P")
+    reader = core.WorkbookReader(xlsx, need_formats=False,
+                                 normalizer=prof.normalizer)
+    index, trace = preview.trace_sheet(reader, prof, "Sheet")
+    assert trace.rescued == frozenset({2})
+    html = preview.render_preview(index, trace, prof)
+    bands = dict(re.findall(
+        r'<tr class="bd"><th style="background:(#\w+)">(\d+)</th>', html))
+    # 見出し行(3行目)は、セクション1の色。以前はセクション2の色だった。
+    assert bands == {preview.SECTION_COLORS[0]: "1",
+                     preview.SECTION_COLORS[1]: "3"}
