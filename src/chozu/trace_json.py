@@ -96,10 +96,49 @@ def condition_to_dict(co: "core.CondOutcome") -> dict:
     }
 
 
+def suggestion_to_dict(item: dict) -> dict:
+    """NG1 のニアミス候補1件(preview.compute_suggestions の要素)。"""
+    rc = (item["row"], item["col"])
+    return {
+        "row": rc[0], "col": rc[1], "a1": _a1(rc), "text": item["value"],
+        "score": item["score"],
+        # 元の目印に、このセルの文字列を選択肢として足したもの
+        "proposed_mark": item["proposed"],
+        # 提案した目印にすると、このセクションで新たに当たるセル
+        "impact_count": item["impact_n"],
+        "impact": [{"row": r, "col": c, "a1": _a1((r, c)), "text": v}
+                   for r, c, v in item["impact"]],
+    }
+
+
+def header_suggestion_to_dict(item: dict) -> dict:
+    """見出しのニアミス候補1件(preview.compute_header_suggestions の要素)。"""
+    rc = (item["row"], item["col"])
+    return {
+        "row": rc[0], "col": rc[1], "a1": _a1(rc), "text": item["value"],
+        "similar_to": item["header"], "score": item["score"],
+        # section_headers に足す1行(TOML)
+        "proposed_header": item["proposed"],
+    }
+
+
 def sheet_to_dict(trace: "core.SheetTrace",
                   profile: "Optional[core.Profile]" = None,
-                  source: "Optional[str]" = None) -> dict:
-    """1シート分のトレースを辞書にする(JSONL の1行に相当)。"""
+                  source: "Optional[str]" = None,
+                  suggestions: "Optional[dict]" = None,
+                  header_suggestions: "Optional[dict]" = None) -> dict:
+    """1シート分のトレースを辞書にする(JSONL の1行に相当)。
+
+    suggestions / header_suggestions を渡すと(--suggest)、NG1 のルールと
+    見出しが取れなかったセクションに、ニアミス候補を suggestions として
+    付ける。**これだけは事実ではなく推定** ―― 文字列の類似で拾うので、
+    無関係なセルを挙げることがある。他のキーと混ざらないよう、渡された
+    ときだけ、該当する要素にだけ付ける。
+    """
+    rules = [rule_to_dict(rt) for rt in trace.rule_traces]
+    if suggestions is not None:
+        for i, items in suggestions.items():
+            rules[i]["suggestions"] = [suggestion_to_dict(x) for x in items]
     out: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
         "sheet": trace.sheet,
@@ -113,7 +152,7 @@ def sheet_to_dict(trace: "core.SheetTrace",
              "rescued": i in trace.rescued}
             for i, (r0, r1) in enumerate(trace.ranges)
         ],
-        "rules": [rule_to_dict(rt) for rt in trace.rule_traces],
+        "rules": rules,
         "conditions": [condition_to_dict(c) for c in trace.conditions],
         "unused": [
             {"section": sec, "row": r, "col": c, "a1": _a1((r, c)), "text": v}
@@ -126,6 +165,12 @@ def sheet_to_dict(trace: "core.SheetTrace",
             for r, c, v in cells
         ],
     }
+    if header_suggestions is not None:
+        for sec, items in header_suggestions.items():
+            out["sections"][sec]["suggestions"] = [
+                header_suggestion_to_dict(x) for x in items]
+    if suggestions is not None or header_suggestions is not None:
+        out["suggest"] = True       # 候補0件でも「計算はした」と分かる
     if source:
         out["source"] = source
     if profile is not None:

@@ -2159,6 +2159,7 @@ class RunResult:
     ngs: list = field(default_factory=list)        # NG明細(ダッシュボード用)
     coverage: "Optional[Coverage]" = None          # カバレッジ指標
     stats: "Optional[RunStats]" = None             # 分析用集計
+    profile: "Optional[Profile]" = None            # 使ったプロファイル
 
 
 class CondStat(NamedTuple):
@@ -2554,7 +2555,7 @@ def run_extraction(
     return RunResult(csv_path, ng_path, res.sheets_done,
                      res.sheets_skipped, len(res.ngs), res.elapsed_sec,
                      res.ng_sheets, ngs=res.ngs, coverage=res.coverage,
-                     stats=res.stats)
+                     stats=res.stats, profile=res.profile)
 
 
 @dataclass
@@ -2562,6 +2563,9 @@ class BatchResult:
     succeeded: list                 # [(入力Path, RunResult|WorkbookResult)]
     failed: list                    # [(入力Path, エラーメッセージ)]
     merged_csv: Optional[Path] = None
+    merged_ng: Optional[Path] = None
+    outputs: dict = field(default_factory=dict)
+        # 入力Path -> (本体CSV, NG CSV)。結合時は空(merged_csv/merged_ng)。
 
 
 def expand_inputs(patterns: list[str | Path]) -> list[Path]:
@@ -2632,6 +2636,7 @@ def run_batch(
 
     succeeded: list = []
     failed: list = []
+    outputs: dict = {}
     merged_rows: list[list[str]] = []
     merged_ngs: list[NgRecord] = []
     header = None
@@ -2661,12 +2666,14 @@ def run_batch(
             merged_ngs.extend(res.ngs)
         else:
             tag = f"{profile_name}_{f.stem}{stamp_sfx}"
-            save_csv(out_dir / f"output_{tag}.csv",
-                     _csv_header(res.header_rows, lang), res.rows)
-            save_ng_csv(out_dir / f"output_{tag}_ng.csv", res.ngs, lang=lang,
-                        stamp=profile.stamp)
+            csv_path = out_dir / f"output_{tag}.csv"
+            ng_path = out_dir / f"output_{tag}_ng.csv"
+            save_csv(csv_path, _csv_header(res.header_rows, lang), res.rows)
+            save_ng_csv(ng_path, res.ngs, lang=lang, stamp=profile.stamp)
+            outputs[f] = (csv_path, ng_path)
 
     merged_csv = None
+    merged_ng = None
     if merge and header is not None:
         tag = (merge_tag or f"{profile_name}_merged") + stamp_sfx
         merged_csv = out_dir / f"output_{tag}.csv"
@@ -2676,13 +2683,13 @@ def run_batch(
         # その桁に合わせる(大項目行は出さない)。
         merged_header = [src_label, sheet_label] + list(header[1])
         save_csv(merged_csv, merged_header, merged_rows)
-        save_ng_csv(out_dir / f"output_{tag}_ng.csv", merged_ngs, lang=lang,
-                    stamp=profile.stamp)
+        merged_ng = out_dir / f"output_{tag}_ng.csv"
+        save_ng_csv(merged_ng, merged_ngs, lang=lang, stamp=profile.stamp)
 
     logger.info("一括処理: %d成功 / %d失敗", len(succeeded), len(failed))
     for f, msg in failed:
         logger.info("  失敗: %s — %s", f.name, msg)
-    return BatchResult(succeeded, failed, merged_csv)
+    return BatchResult(succeeded, failed, merged_csv, merged_ng, outputs)
 
 
 def _csv_header(header_rows, lang: Optional[str] = None) -> list[str]:
@@ -2926,7 +2933,13 @@ def save_ng_csv(path: Path, ngs: list[NgRecord],
 # CLI
 # ---------------------------------------------------------------------------
 
+#: --fail-on に該当したときの終了コード。1(実行の失敗)・2(引数の誤り)
+#: と区別できるようにしてある ―― 「動いたがNGがある」は失敗ではない。
+EXIT_NG = 3
+
+
 def main(argv=None) -> int:
+    from chozu import summary, trace_json   # 循環importを避けて遅延
     ap = argparse.ArgumentParser(
         description="chozu — 帳票型ExcelからのCSV抽出")
     ap.add_argument("excel", nargs="+",
@@ -2952,6 +2965,14 @@ def main(argv=None) -> int:
     ap.add_argument("--lang", default=None,
                     help="出力CSVの見出し言語(既定: 表示言語と同じ。ja/en)")
     ap.add_argument("--debug", action="store_true", help="デバッグログ出力")
+    ap.add_argument("--format", choices=("text", "json"), default="text",
+                    help="json: 実行結果(カバレッジ・NG件数・要注意ルール・"
+                         "出力先)を1つのJSONで標準出力へ出す。ログは標準"
+                         "エラーに出るので混ざらない")
+    ap.add_argument("--fail-on", choices=("ng", "any"), default=None,
+                    help=f"ng: 必須NG(NG1/NG2)があれば終了コード"
+                         f"{EXIT_NG}。any: 任意NG(NG11/NG12)も含める。"
+                         "既定はNGがあっても0")
     args = ap.parse_args(argv)
 
     logging.basicConfig(
@@ -2960,14 +2981,15 @@ def main(argv=None) -> int:
     try:
         files = expand_inputs(args.excel)
         if len(files) == 1 and not args.merge:
-            run_extraction(files[0], args.profile, args.toml,
-                           out_dir=args.out_dir, out_tag=args.tag,
-                           timestamp=args.timestamp,
-                           collect_stats=not args.no_stats,
-                           debug=args.debug,
-                           ng_placeholders=not args.no_ng_in_csv,
-                           clean_values=not args.no_clean_values,
-                           workers=args.workers, lang=args.lang)
+            run = run_extraction(files[0], args.profile, args.toml,
+                                 out_dir=args.out_dir, out_tag=args.tag,
+                                 timestamp=args.timestamp,
+                                 collect_stats=not args.no_stats,
+                                 debug=args.debug,
+                                 ng_placeholders=not args.no_ng_in_csv,
+                                 clean_values=not args.no_clean_values,
+                                 workers=args.workers, lang=args.lang)
+            report = summary.from_run(files[0], run)
         else:
             res = run_batch(args.excel, args.profile, args.toml,
                             out_dir=args.out_dir, merge=args.merge,
@@ -2977,8 +2999,13 @@ def main(argv=None) -> int:
                             workers=args.workers, lang=args.lang,
                             timestamp=args.timestamp,
                             collect_stats=not args.no_stats)
-            if res.failed:
-                return 1
+            report = summary.from_batch(res)
+        if args.format == "json":
+            trace_json.print_json(report, indent=True)
+        if report["failed"]:
+            return 1
+        if summary.should_fail(report, args.fail_on):
+            return EXIT_NG
     except ChozuError:
         # 設定ミス等の想定内エラー。トレースバックは利用者の役に立たない
         # ので出さず、呼び出し元(cli)がメッセージだけを表示する。

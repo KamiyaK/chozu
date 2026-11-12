@@ -1,0 +1,1025 @@
+# chozu — AGENT REFERENCE
+
+Target reader: an LLM agent operating chozu programmatically.
+Not a tutorial. No motivation, no analogies. Facts, schemas, decision rules.
+For prose explanations aimed at humans, see `USER_GUIDE.md`.
+
+This file ships inside the package. `chozu agent-guide` prints the copy that matches the
+installed version (`--toc` lists sections, `--section 6` prints one section). Prefer it over
+a copy found elsewhere: flags and JSON keys below are only guaranteed for that version.
+
+Version: 0.23.0 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
+
+---
+
+## 1. WHAT IT DOES
+
+Input: `.xlsx`/`.xlsm` where **1 sheet = 1 record** (a form, not a table).
+Output: CSV (1 row per sheet) + an NG report listing everything NOT extracted.
+
+Extraction is **rule-based and deterministic**. Same input + same config → byte-identical
+output, sequential or parallel. No inference, no model calls, no randomness.
+
+A rule = find a **landmark** cell matching a regex, then read a cell at a **relative offset**.
+
+```
+A5: "幅"   C5: 8.5      rule { mark="幅", at=[0,2] }  →  8.5
+```
+
+### Invariants (do not violate when generating configs or patching code)
+
+| # | Invariant |
+|---|---|
+| I1 | Determinism: sequential == parallel, byte-identical |
+| I2 | Rectangularity: 1 rule = 1 column, always; missing → empty cell or NG marker. Exception: `output=false` creates no column at all (a static, all-sheet decision) |
+| I3 | NG taxonomy is fixed: `NG1`/`NG2` (required), `NG11`/`NG12` (optional), `UNUSED` (leftover cell). Codes are **language-independent ASCII** |
+| I4 | Conditional `required` resolves AFTER all rules on the sheet are evaluated |
+| I5 | Three independent language axes: UI language / output language / cell-value normalization |
+| I6 | v4 schema only. v3 positional rules are rejected at load |
+
+---
+
+## 2. NG CODES — THE DIAGNOSTIC PRIMITIVE
+
+| Code | Meaning | Root cause to investigate |
+|---|---|---|
+| `NG1` | required, landmark regex matched **nothing** | regex wrong, or 表記ゆれ (spacing/kana/full-width), or wrong section range |
+| `NG2` | required, landmark found but value cell **empty/invalid** | wrong `at` offset, or value genuinely blank |
+| `NG11` | same as NG1 but rule is optional | usually benign |
+| `NG12` | same as NG2 but rule is optional | usually benign |
+| `UNUSED` | cell matched no rule and no `ignore_words` | a field you forgot to capture, OR noise to suppress |
+
+**`UNUSED` is not a failure.** It is the "you may be missing something" channel.
+
+### Disambiguating NG1 vs NG2 — use `candidate_count`
+
+`candidate_count == 0` ⇒ the **landmark never matched**. The value being empty is not the
+issue. Do not adjust `at`; fix `mark`.
+`candidate_count >= 1` with `ng == "NG2"` ⇒ landmark fine, **offset or emptiness** is the issue.
+
+Get this from the trace JSON (§6). It is the single highest-value field for debugging.
+
+---
+
+## 3. CONFIG SCHEMA (TOML)
+
+Default path: `chozu.toml` in cwd. Override with `--toml`.
+
+```toml
+[ini]
+schema_version = 4        # required; any other value → ProfileError
+
+[SPEC]                    # profile name = table name (reserved: ini, meta, rule_groups)
+section_headers = [["1.部品", 1], ["2.検査", 2]]
+rules = [
+  [ ... ],   # section 0 rules
+  [ ... ],   # section 1 rules
+  [ ... ],   # section 2 rules
+]
+```
+
+`rules` is a list of lists. Index = section number. **Section 0 is implicit** — the region
+before the first detected header. `section_headers` maps header text → section index;
+multiple texts may map to the same index — this is the primary way to absorb 表記ゆれ
+in headers (e.g. both `"2.測定条件"` and `"２．測定条件"` → 1), and is preferable to
+`scan_missing_sections`.
+
+### 3.0 TOML table ordering (frequent generation error)
+
+All top-level keys of `[SPEC]` (`rules`, `section_headers`, …) must appear
+**before** any `[SPEC.when.*]` subtable header. Re-opening `[SPEC]` after a
+subtable is a TOML error (`Cannot declare ('SPEC',) twice`).
+
+```toml
+[SPEC]
+section_headers = [...]
+rules = [...]          # all [SPEC] keys first
+
+[SPEC.when.cond]       # subtables last
+rule = "kind"
+equals = "a"
+```
+
+### 3.1 Profile keys
+
+| Key | Type | Default | Note |
+|---|---|---|---|
+| `section_headers` | `[[str, int], ...]` | — | header text → section index (≥ 1). **Plain text, exact match — not a regex.** See §3.4 |
+| `rules` | `[[table, ...], ...]` | — | outer index = section |
+| `output_columns` | `[[str, [str,...]], ...]` | auto | **Omit it** — see §3.6. Auto-derived from `column`/`name`. If given: section count must equal the number of `rules` groups, and each section's column count must equal its rules with `output=true` — otherwise ProfileError (columns would shift). Listing an `output=false` rule's column → ProfileError |
+| `ignore_words` | `[[str,...], ...]` | `[]` per section | outer index = section. A cell whose whole normalized text equals one of these is not reported as UNUSED. Exact match, not regex. No other effect (a rule can still read the cell) |
+| `skip_sheets` | `[str, ...]` | `[]` | sheet names to skip entirely |
+| `value_replacements` | `[[regex, repl], ...]` | `[]` | `re.sub` on extracted values, after `cleanup`. See §3.7 |
+| `cleanup` | `[str, ...]` | all three | subset of `strip`, `unwrap_brackets`, `dedupe_list`. See §3.7 |
+| `text_normalize` | `str` | `"ja"` | `"ja"` \| `"nfkc"` \| `"casefold"` \| `"none"`. See §3.7 |
+| `scan_missing_sections` | `bool` | `false` | see §3.5 |
+| `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error. See §3.8 |
+| `when` | table | `{}` | conditions, see §4 |
+
+### 3.2 Rule keys (v4 inline table)
+
+Unknown keys → ERROR from `chozu check`. Valid set:
+`mark`, `at`, `name`, `mode`, `occ`, `required`, `column`, `sep`, `allow_empty`, `output`
+
+| Key | Type | Default | Semantics |
+|---|---|---|---|
+| `mark` | regex str | **required** | landmark. Matched with `re.match` (prefix) against the normalized cell text. A mark that prefix-matches another rule's label in the same section (`外径` vs `外径公差`) silently takes that rule's value when the longer label comes first — `check` warns; anchor it as `外径$` |
+| `at` | `[int,int]` or `[int,int,int,int]` | **required** | `[dRow, dCol]` from the landmark cell to the value cell; negative = up/left. For `mode="range"`: `[dRow_start, dCol_start, dRow_end, dCol_end]`, see "`mode = "range"`" below |
+| `name` | str | **required** | identifier; also default column name; referenced by `when.rule` |
+| `mode` | `"text"`\|`"date"`\|`"format"`\|`"range"` | `"text"` | `date`→`YYYY-MM-DD`; `format`→reproduce number format; `range`→join cells |
+
+**`mode = "format"` scope.** Applied: quoted literals (`0"mm"`→`35mm`),
+backslash escapes (`0"±"\1`→`590±1`), decimals / grouping / percent
+(`0.000`→`8.500`, `#,##0`→`1,234,567`, `0%`→`20%`), including Excel built-in
+format IDs. NOT applied — the raw value is returned instead:
+date/time formats (a warning names the rule; use `mode = "date"`),
+unparseable formats (exponent, fraction, conditional, alignment), and bare
+`0` (integer rounding would drop significant digits). Use `chozu formats`
+to survey which formats a real workbook actually contains.
+| `occ` | int != 0 | `1` | which match. **Negative counts from the end**: `-1` = last. Non-adopted duplicate landmarks remain `UNUSED` — suppress with `ignore_words` or a consume-only rule if that is noise |
+| `required` | bool \| condition-name | `true` (`false` if `output=false`) | see §4 |
+| `column` | str | value of `name` | CSV header |
+| `sep` | str | `"/"` | joiner between **rows** for `mode="range"` (NOT inside `at`) |
+| `allow_empty` | bool | `false` | landmark found + value empty ⇒ no NG2/NG12, cell consumed, excluded from coverage. NG1/NG11 still reported |
+| `output` | bool | `true` | `false` ⇒ **no CSV column**, but cells are consumed so they leave UNUSED. Use for approval stamps / boilerplate |
+
+**`mode = "range"`.** `at = [dRow_start, dCol_start, dRow_end, dCol_end]` — two corners,
+each an offset from the landmark cell, **both inclusive**. Not height/width.
+
+```
+landmark at A1, at = [1, 1, 3, 2]  →  rows 2..4, columns B..C
+```
+
+- `"F"` as `dRow_end` = down to the last row of the section; as `dCol_end` = right to the
+  last used column of the sheet. (`"F"` in a start position means 0 and `check` warns.)
+- With `dRow_end = "F"` the range also **stops before the first later row that holds another
+  rule's landmark** (same section). Without this an open range would swallow the following
+  items. A numeric `dRow_end` is taken literally.
+- Join order is **row-major**: within a row, cells are concatenated left to right with
+  **no separator**; rows are joined with `sep`. Rows with no value contribute nothing
+  (no empty segment, no trailing `sep`).
+- Skipped: empty cells, cells whose text is `None`/`none`/`NULL`/blank, and the landmark
+  cell itself. **Not skipped: `ignore_words`** — those only affect UNUSED reporting.
+- No value in the whole range ⇒ NG2/NG12.
+- `cleanup` and `value_replacements` are **not applied** to range values.
+- Values are the original cell text (`mode="text"` rendering), not the normalized text.
+
+```toml
+{ mark = "特記事項", at = [1, 0, "F", 3], name = "notes", mode = "range", sep = "\n" }
+```
+
+### 3.3 Regex ⇄ TOML quoting (frequent generation bug)
+
+Regexes contain `\`. In TOML **basic strings** (`"..."`) `\` is an escape character.
+
+```toml
+mark = "品\s*番"      # ✗ TOML SYNTAX ERROR
+mark = "品\\s*番"     # ○ works, ugly
+mark = '品\s*番'      # ◎ literal string — ALWAYS PREFER THIS
+```
+
+Literal strings cannot contain `'`. Only then fall back to `"..."` with `\\`.
+
+`()` needs no escaping for TOML. It is regex-significant: `(a|b)` = group,
+`\(` = literal paren → `'\(株\)'`.
+
+**Semantic traps that compile but mean the wrong thing** (`chozu check` warns on the first two):
+
+| Written | Actual meaning | Intended |
+|---|---|---|
+| `[図\|品]番` | char class: one of `図`,`\|`,`品` | `(図\|品)番` |
+| `防振クリップ*` | `プ` repeated 0+ times | `防振クリップ.*` |
+| `(株)` | group capturing `株` | `\(株\)` |
+
+### 3.4 Section headers and ranges
+
+**How a header is recognized.** For each row, only its **first non-empty cell** is looked
+at. The row is a header if that cell's normalized, whitespace-trimmed text is **equal** to
+a `section_headers` text (normalized and trimmed the same way). No regex, no prefix or
+substring match.
+
+| Sheet cell (first in row) | `section_headers` text | Header? |
+|---|---|---|
+| `1.部品` | `"1.部品"` | yes |
+| ` １．部品 ` (full-width, padded) | `"1.部品"` | yes — normalization (§3.7) makes them equal |
+| `1.部品表` | `"1.部品"` | **no** — add `["1.部品表", 1]` |
+| `1.部品` in column B, something else in column A | `"1.部品"` | **no** — not the first cell of the row |
+| `1.部品` | `"1\\.部.*"` | **no** — the text is not a regex |
+
+To absorb 表記ゆれ, list every variant with the same index:
+`[["1.部品", 1], ["1.部品表", 1], ["部品", 1]]`. Two texts that normalize to the same string
+but carry different indexes → ProfileError. `preview --suggest` proposes the line to add (§6.1).
+
+**Ranges.** Section _n_ spans from its header row to the row before the next detected header.
+Section 0 (implicit, never listed in `section_headers`) = row 1 to the row before the first
+detected header.
+
+- The same header appearing twice on a sheet: the **first** row starts the section; later
+  occurrences are ordinary rows inside whatever section contains them (not an error, not UNUSED).
+- **Header not found ⇒ empty range ⇒ every rule in it yields NG1/NG11.**
+- Indexes must be contiguous from 1 in practice: `rules` needs exactly
+  `max(index) + 1` groups (more → ProfileError; fewer → the missing sections extract nothing).
+- A sheet with no headers at all is one big section 0. For such forms use one placeholder
+  header that never occurs, e.g. `section_headers = [["__none__", 1]]`, `rules = [[…], []]`.
+
+### 3.5 `scan_missing_sections`
+
+`true` ⇒ an undetected section is assigned the span between the previous and next **found**
+headers instead of an empty range. Rescues content whose heading was lost to 表記ゆれ.
+Ranges overlap neighbours, so rescued sections are evaluated **after** detected ones and skip
+any cell (landmark or value) another section already used; UNUSED is reported once, by the
+detected section that owns the row. In trace JSON a rescued section has `"rescued": true` and
+`"detected": false` even though its range is non-empty.
+Opt-in because it raises the chance of grabbing a neighbouring section's label.
+**Prefer adding the header variant to `section_headers` (§3.4); this is a fallback.**
+
+### 3.6 Section labels and `output_columns`
+
+Each section has a label. It appears as `section` in the NG report and in JSON, never in the
+main CSV. Without `output_columns` it is the first `section_headers` text for that index, and
+`"0.概要"` for section 0. Column headers come from each rule's `column` (default: `name`).
+
+`output_columns = [[label, [header, ...]], ...]` overrides both, **positionally**: entry _i_
+is section _i_ (entry 0 = section 0; give it any label, e.g. `"0.概要"`), and its headers are
+laid over that section's `output = true` rules in rule order.
+
+- It **cannot reorder or drop columns** — column order is always rule order. A header list
+  in a different order silently mislabels the values.
+- It adds nothing `column` cannot do, and every rule edit must be mirrored in it
+  (count mismatch → ProfileError).
+
+**When generating a config: do not emit `output_columns`.** Use `column` for header text.
+Keep it only when editing an existing config that already has it.
+
+### 3.7 Normalization and cleanup
+
+Two different things, applied at different points:
+
+| | Applied to | Purpose |
+|---|---|---|
+| `text_normalize` | every **string cell** as it is read | what `mark`, `section_headers`, `ignore_words` are matched against |
+| `cleanup`, `value_replacements` | the **extracted value** of non-range rules | tidy the output |
+
+**`text_normalize`** (number/date cells are not normalized; they become text as `450`, `8.5`):
+
+| Value | Effect |
+|---|---|
+| `"ja"` (default) | Unicode NFKC, except hiragana/katakana/`ー` in U+3040–U+30FF are left as they are. So: full-width alphanumerics and symbols → half-width (`Ａ１`→`A1`, `（`→`(`, `：`→`:`, `．`→`.`), ideographic space → ASCII space, half-width kana → full-width (`ｶﾞ`→`ガ`), compatibility characters decomposed (`①`→`1`, `㎜`→`mm`) |
+| `"nfkc"` | plain NFKC (differs from `"ja"` only for a few kana compatibility forms) |
+| `"casefold"` | NFKC + case-insensitive (`ABC`→`abc`); write `mark` in lower case |
+| `"none"` | no change |
+
+Consequences for writing `mark`:
+- Write `mark` in **normalized form**: half-width digits/letters/parentheses/colon, full-width
+  kana. `'外径\(mm\)'` matches a cell showing `外径（ｍｍ）`; `'外径（mm）'` never matches.
+  (`section_headers` and `ignore_words` texts are normalized for you; `mark` is a regex and is not.)
+- Whitespace is **not removed or collapsed** — `品 番` stays `品 番`. Use `'品\s*番'`.
+- Leading/trailing whitespace of a cell is kept for `mark` matching (`re.match` anchors at
+  position 0, so a leading space defeats `'品番'`); it is trimmed only for header and
+  `ignore_words` comparison.
+- Do not guess: `chozu dump` prints the normalized `text` of every cell (§6.5).
+
+The extracted **value** keeps the cell's original notation (`mode="text"` returns `ＡＢ-1`
+as written); normalization is for matching only.
+
+**`cleanup`** steps run in this fixed order, then `value_replacements`:
+
+| Step | Effect | Examples |
+|---|---|---|
+| `strip` | trim surrounding whitespace | `" x "`→`x` |
+| `unwrap_brackets` | remove **one** pair of round brackets `()` / `（）` enclosing the **whole** value, only if no other round bracket is inside | `(F0012)`→`F0012`; `(a)(b)`, `[x]`, `F(12)` unchanged |
+| `dedupe_list` | split on `,` `、` `，`; **only if a duplicate exists**, drop duplicates (first kept) and rejoin with `,` | `A,A`→`A`; `A、B，A`→`A,B`; `A,B` unchanged |
+
+`cleanup = []` disables all three. If the result would be empty, the original value is kept.
+`value_replacements = [[regex, repl], ...]` is `re.sub` (anywhere in the value, all
+occurrences), applied in list order. CLI `--no-clean-values` turns off both. The trace
+shows `raw_value` (before) and `value` (after).
+
+### 3.8 `rule_groups` (shared rules)
+
+```toml
+[ini]
+schema_version = 4
+
+[rule_groups.common]
+rules = [
+  [ { mark = '品\s*番', at = [0, 1], name = "part_no" } ],   # section 0
+  [ { mark = "材料", at = [0, 2], name = "material" } ],      # section 1
+]
+
+[SPEC]
+include = ["common"]
+section_headers = [["1.部品", 1]]
+rules = [
+  [ { mark = "発行日", at = [0, 1], name = "issue_date", mode = "date" } ],
+  [ { mark = "幅", at = [0, 2], name = "width" } ],
+]
+```
+
+- A group has **one key: `rules`**, with the same shape as a profile's `rules` (outer index =
+  section). `ignore_words`, `when`, `section_headers` etc. inside a group are ignored — put
+  them in the profile.
+- Result per section: rules of the included groups (in `include` order) **first**, then the
+  profile's own. CSV column order follows. Above: `part_no, issue_date | material, width`.
+- No override: an identical rule in two places → ProfileError. A group may use fewer
+  sections than the profile; it may not use more.
+- A profile must still define `section_headers` and `rules` itself (`rules = [[], []]` is fine).
+- `chozu check <toml> --resolve SPEC` prints the merged rule list with each rule's origin.
+
+---
+
+## 4. CONDITIONAL REQUIRED (`when`)
+
+`required` accepts a **condition name** instead of a bool.
+
+```toml
+[SPEC.when.kind_a]
+rule = "kind"          # a rule `name` — its ADOPTED VALUE is tested
+equals = "a"
+```
+
+Referenced from a rule:
+
+```toml
+{ mark = "a仕様", at = [0,2], name = "a_spec", required = "kind_a" }
+```
+
+Exactly one comparator per condition table: `equals` (str) | `in` (list) | `matches`
+(regex, `re.match` = prefix).
+
+### 4.1 Resolution semantics
+
+| Trigger state | Condition | Effective required |
+|---|---|---|
+| value matches | holds | `true` → NG1/NG2 |
+| value present, no match | fails | `false` → NG11/NG12 |
+| **trigger rule not detected** | **fails** | `false` → NG11/NG12 |
+
+The third row is the most common source of "my config looks right but nothing is required".
+The real defect is upstream: the trigger rule itself is NG. **Fix the trigger first.**
+
+Conditions resolve after all rules are evaluated (I4), so the trigger may live in **any**
+section, including a later one.
+
+### 4.2 Composition (AND / OR / NOT)
+
+```toml
+[SPEC.when.special]      # part
+rule = "model_type"
+matches = '特殊'
+
+[SPEC.when.kind_a]       # part
+rule = "kind"
+equals = "a"
+
+[SPEC.when.needs_base]   # composite
+all_of  = ["kind_a"]
+none_of = ["special"]    # negation lives here
+```
+
+`all_of` (AND) · `any_of` (OR) · `none_of` (NOT). Several in one table ⇒ AND-combined.
+Composites may nest.
+
+**Hard rules:**
+- Own comparator (`rule`/`equals`/`in`/`matches`) and composition keys in the **same table**
+  → ProfileError. Split into named parts.
+- Reference to an undefined condition → ProfileError.
+- Cycles (`a→b→a`, self-reference) → ProfileError at load time, with the path in the message.
+- Nesting depth > 5 → WARNING (not an error).
+
+There is no `!name` negation syntax and no expression syntax. Use `none_of`.
+
+---
+
+## 5. CLI
+
+```
+chozu extract <xlsx|glob> <PROFILE> [--toml PATH] [--out-dir DIR] [--tag NAME]
+              [--merge] [--workers N] [--lang ja|en] [--timestamp]
+              [--no-stats] [--no-ng-in-csv] [--no-clean-values] [--debug]
+              [--format text|json] [--fail-on ng|any]
+chozu preview <xlsx> <PROFILE> [--toml PATH] [--sheet NAME]
+              [--all|--ng|--unused|--ng-unused] [-o OUT] [--out-dir DIR]
+              [--format html|json|jsonl] [--indent] [--suggest] [--workers N]
+chozu check   <toml> [--format text|json] [--indent] [--resolve PROFILE]
+chozu dump    <xlsx> [PROFILE] [--toml PATH] [--sheet NAME]... [--rows A-B]
+              [--list] [--formats] [--normalize NAME] [-o OUT]
+chozu try     <xlsx> [PROFILE] [--toml PATH] --rule '<inline table>'
+              [--section N|NAME] [--replace RULE_NAME] [--sheet NAME]...
+              [--all-sheets] [--limit N] [--format text|json]
+chozu diff    <old_ng.csv> <new_ng.csv> [--format text|json] [--limit N] [--all]
+              [--fail-on regression|any]
+chozu formats <xlsx>... [--format text|json] [--indent]
+chozu init    <xlsx> [--sheet NAME] [--annotated TEACHER] [--profile-name NAME] [-o OUT]
+chozu fmt     <toml> [--diff]
+chozu agent-guide [--toc] [--section N] [--path]
+chozu ui
+```
+
+| Command | Reads | Writes | Use it to |
+|---|---|---|---|
+| `extract` | xlsx + toml | CSV, NG CSV; result JSON on stdout (`--format json`) | run the extraction, get the run summary (§6.4) |
+| `preview --format jsonl` | xlsx + toml | trace file | see why one sheet/rule failed (§6.1) |
+| `check` | toml | stdout | validate a config before running it (§6.2) |
+| `dump` | xlsx (+ toml) | stdout / file | see the sheet **as chozu sees it** before writing rules (§6.5) |
+| `try` | xlsx (+ toml) | stdout | evaluate one rule on every sheet without editing the toml (§6.6) |
+| `diff` | two NG CSVs | stdout | confirm an edit fixed things without breaking others (§6.7) |
+
+`dump`, `try`, `diff`, `check`, `formats`, `agent-guide` never write to the config or to
+the extraction outputs. `try` and `dump` take the profile as an **optional** positional.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | ran to completion. **NG may exist** — NG is a result, not a failure |
+| `1` | failure: config error (`ChozuError`), a workbook could not be read, `check` found ERRORs |
+| `2` | bad command line (argparse) or unknown command |
+| `3` | ran to completion, and the condition given by `--fail-on` was met |
+
+`--fail-on` (opt-in): `extract --fail-on ng` → 3 if any required NG (NG1/NG2);
+`--fail-on any` also counts optional NG (NG11/NG12). UNUSED never triggers it.
+`diff --fail-on regression` → 3 if any required NG is new; `any` also counts optional.
+`check` returns 0 when only warnings exist.
+
+### stdout / stderr
+
+Logs go to **stderr**. With `--format json` stdout carries JSON only, always UTF-8
+(on Japanese Windows the locale default is cp932 — do not decode with it).
+
+`ChozuError` prints a one-line message to stderr, no traceback. If the command line asked
+for `--format json`, the same error is also written to stdout so a JSON reader never sees
+empty output:
+
+```jsonc
+{"schema":1,"kind":"error","error_type":"ProfileError","message":"..."}
+```
+
+Other exceptions propagate with a traceback.
+
+Outputs: `output_<tag>.csv`, `output_<tag>_ng.csv`, `output_<tag>_merged.csv` (with `--merge`).
+`--timestamp` appends `_YYYYmmdd_HHMMSS` (one shared timestamp per run).
+Do not construct these names — read `csv` / `ng_csv` from the result JSON (§6.4).
+
+### Preview selection modes
+
+`all` · `ng` (required NG only) · `unused` · `ng_unused`.
+`unused` is **disjoint from `ng`**: sheets with no NG can still have UNUSED cells.
+
+---
+
+## 6. MACHINE-READABLE OUTPUT
+
+Every JSON document carries `"schema": 1`; all except the trace and the check report also
+carry `"kind"`. Keys may be **added** without changing `schema`; a key is removed or changes
+meaning only together with a `schema` bump. Ignore keys you do not know.
+
+| `kind` | Produced by | § |
+|---|---|---|
+| *(none)* — has `rules` | `preview --format json\|jsonl` (one per sheet) | 6.1 |
+| *(none)* — has `messages` | `check --format json` | 6.2 |
+| `extract_result` | `extract --format json` | 6.4 |
+| `sheet_dump` / `sheet_list` | `dump` / `dump --list` | 6.5 |
+| `try_result` | `try --format json` | 6.6 |
+| `ng_diff` | `diff --format json` | 6.7 |
+| `error` | any command given `--format json`, on `ChozuError` | 5 |
+
+### 6.1 Trace — `--format json|jsonl`
+
+Built from the same `SheetTrace` as the HTML preview, so they cannot drift.
+Prefer `jsonl` (1 line per sheet: greppable, appendable, truncatable).
+Compact + `ensure_ascii=False` by default. JSON written to stdout (`check --format json`,
+`formats --format json`) is **always UTF-8**, whatever the console/locale encoding — read the
+pipe as UTF-8 (on Japanese Windows the locale default is cp932; do not use it here).
+
+```jsonc
+{
+  "schema": 1, "sheet": "S001", "source": "book.xlsx", "profile": "SPEC",
+  "config": {"path": "...", "mtime": "...", "digest": "3de0f104e282"},
+  "sections": [{"index":1,"name":"1.部品","start_row":3,"end_row":9,"detected":true,"rescued":false}],
+  "rules": [{
+    "name":"pn", "section":0, "pattern":"品番", "mode":"text", "offsets":[0,1],
+    "occurrence":1, "required":true, "output":true,
+    "candidates":[{"row":1,"col":1,"a1":"A1","text":"品番"}],
+    "candidate_count":1,
+    "chosen":{"row":1,"col":1,"a1":"A1"},
+    "target_cells":[{"row":1,"col":2,"a1":"B1"}],
+    "raw_value":"X-100", "value":"X-100", "ng":null
+  }],
+  "conditions": [{"name":"needs_base","composite":true,"trigger_rule":null,
+                  "trigger_value":null,"trigger_missing":false,
+                  "test":"all_of ['kind_a'] かつ none_of ['special']",
+                  "members":["kind_a","special"],"holds":false}],
+  "unused":  [{"section":1,"row":9,"col":5,"a1":"E9","text":"余り"}],
+  "ignored": []
+}
+```
+
+Contains only facts — no interpretation, no "possibly". Coordinates are 1-based
+`row`/`col` plus A1 notation. The trace is written to a file (`-o`, or
+`<--out-dir>/trace.jsonl`), not to stdout.
+
+**With `--suggest`** the record gains `"suggest": true`, and near-miss candidates are
+attached where they apply. These are the **only estimated values** in any chozu output —
+they come from string similarity and can name unrelated cells. Verify with `chozu try`
+before editing the config.
+
+```jsonc
+// on a rule whose ng == "NG1"
+"suggestions": [{"row":2,"col":1,"a1":"A2","text":"外径寸法","score":95,
+                 "proposed_mark":"外径$|外径寸法",      // original mark + this cell as an alternative
+                 "impact_count":1,                      // cells newly matched in this section
+                 "impact":[{"row":2,"col":1,"a1":"A2","text":"外径寸法"}]}]
+// on a section with "detected": false (or "rescued": true)
+"suggestions": [{"row":4,"col":1,"a1":"A4","text":"1. 部品表","similar_to":"1.部品",
+                 "score":95,"proposed_header":"[\"1. 部品表\", 1],"}]   // a line for section_headers
+```
+
+Without `--suggest` neither `suggest` nor any `suggestions` key is present.
+
+### 6.2 Check — `--format json`
+
+```jsonc
+{"schema":1,"path":"chozu.toml","ok":false,"errors":1,"warnings":2,
+ "config":{"path":"...","mtime":"...","digest":"..."},
+ "messages":[{"level":"WARN","code":"mark-prefix-shadow",
+              "where":"[SPEC] rules[1][0]","message":"...",
+              "profile":"SPEC","section":1,"rule_index":0,
+              "rule":{"name":"od","mark":"外径","origin":"[SPEC] rules"},
+              "fixes":[{"action":"set_rule_key","key":"mark","old":"外径","new":"外径$"}]}]}
+```
+
+- `code` — stable identifier of the finding. **Branch on `code`, never on `message`**
+  (the wording is for humans and may change).
+- `profile` / `section` / `rule_index` — position **after `include` expansion**. With
+  `include`, this is not the position in the TOML text.
+- `rule` — present for rule-level findings. `origin` tells where the rule is written:
+  `"[SPEC] rules"` or `"[rule_groups.<name>] rules"`. To find the rule in the TOML, search
+  `origin` for the inline table with this `name` and `mark`.
+- `fixes` — always a list; empty when there is nothing mechanical to propose. More than one
+  entry means the right one depends on intent (each then has a `note`). chozu never applies
+  a fix; apply it yourself, then re-run `check`.
+
+| `fixes[].action` | Fields | Meaning |
+|---|---|---|
+| `set_rule_key` | `key`, `old`, `new` | in the rule identified by `rule`, change `key` from `old` to `new` |
+| `rename_key` | `old`, `new` | rename a misspelled profile key |
+| `set_key` | `table`, `key`, `new` | add/set a key in a top-level table (e.g. `[ini] schema_version`) |
+| `remove_rule` | — | delete the rule identified by `rule` |
+| `set_condition_key` | `condition`, `key`, `old`, `new` | change a key of `[<profile>.when.<condition>]` |
+
+| `code` | Level | Meaning |
+|---|---|---|
+| `file-not-found`, `toml-syntax` | ERROR | the file cannot be read / parsed; nothing else is checked |
+| `schema-version-missing` | WARN | no `[ini] schema_version` (fix offered) |
+| `schema-version-unsupported` | ERROR | newer than this chozu supports |
+| `no-profiles`, `profile-not-table` | ERROR | no usable profile table |
+| `unknown-key` | WARN | unknown profile key; fix offered when a known key is close |
+| `profile-load` | ERROR | `load_profile` rejected the profile; `message` is the loader's text (bad regex, unknown rule key, bad `occ`, column-count mismatch, undefined/cyclic condition, duplicate rule, …). No `fixes`, no `rule` |
+| `condition-unused` | WARN | a `when` condition nothing references |
+| `condition-empty-compare` | WARN | comparing with `""` never holds |
+| `name-duplicate` | WARN | same `name` on several rules |
+| `name-duplicate-in-condition` | ERROR | …and a `when` refers to that `name` |
+| `section-count-mismatch` | WARN | `rules` groups ≠ sections |
+| `offset-open-start`, `offset-invalid`, `range-offsets-short` | WARN/ERROR | bad `at` |
+| `rule-duplicate`, `condition-rule-missing` | WARN/ERROR | identical rule twice / `when.rule` names no rule. Normally the loader rejects these first, so they arrive as `profile-load` |
+| `regex-pipe-in-class` | WARN | `[図\|品]` — `\|` inside a character class (fix offered) |
+| `regex-star-after-char` | WARN | `事項*` — `*` repeats one character (two fixes offered) |
+| `mark-prefix-shadow` | WARN | `mark` also prefix-matches another rule's label in the same section → silent wrong value (fix offered: append `$`) |
+
+### 6.3 Output CSVs
+
+**Main CSV** (`output_<tag>.csv`, UTF-8 with BOM) — one header row, one row per sheet:
+
+```
+<sheet>, <section 0 rule columns…>, missing_info0, missing_info1,
+         <section 1 rule columns…>, missing_info0, missing_info1, …
+```
+
+- Column 1 is the sheet name (with `--merge`: source file, then sheet name).
+- One column per `output = true` rule, in section order then rule order.
+- Each section ends with two diagnostic columns, **named identically in every section**
+  (address them by position, not by name): `missing_info0` = `name`s of that section's
+  required rules that got NG1, joined with `/`; `missing_info1` = that section's UNUSED cell
+  texts, joined with `/`.
+- A required rule with no value holds the literal text `NG1` or `NG2` in its cell
+  (`--no-ng-in-csv` leaves it empty). Optional rules with no value are empty.
+  **Filter these markers out before treating the column as data**, or use the NG report.
+
+**NG report** (`output_<tag>_ng.csv`):
+
+
+Columns (positional; header text is localized, **NG codes are not**):
+`sheet, section, name, ng_type, pattern, required`.
+Line 1 may be a `# chozu: <path> (更新 ... / sha256:...)` provenance note —
+`load_ng_csv()` skips it; files without it still load. Encoding: UTF-8 with BOM.
+
+### 6.4 Extract result — `extract --format json`
+
+One JSON document on stdout for the whole run. It is the summary a human gets from the GUI
+dashboard: use it to decide **where to look next**, then use the trace (§6.1) for the detail.
+
+```jsonc
+{
+  "schema": 1, "kind": "extract_result", "chozu_version": "0.23.0",
+  "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
+  "totals": {"files":1,"failed":0,"sheets_done":412,
+             "ng_required":37,"ng_optional":5,"unused":120},
+  "files": [{
+    "source": "book.xlsx",
+    "csv": "out/output_SPEC.csv", "ng_csv": "out/output_SPEC_ng.csv",
+    "sheets_done": 412, "sheets_skipped": 1, "elapsed_sec": 1.234,
+    "coverage": {"sheets_total":412,"sheets_clean":390,"clean_rate":0.9466,
+                 "required_total":8240,"required_filled":8203,"fill_rate":0.9955,
+                 "optional_total":412,"optional_filled":407,"unused":120,
+                 "conditions":[{"name":"kind_a","holds":200,"fails":210,"trigger_missing":2}]},
+    "ng": {"required":37,"optional":5,"unused":120,
+           "by_type":{"NG1":30,"NG2":7,"NG11":5,"NG12":0,"UNUSED":120},
+           "by_item":[{"name":"od","count":22}],
+           "worst_sheets":[{"sheet":"S031","count":6}], "worst_sheets_truncated":false},
+    "stats": {
+      "attention": {"dead":["ghost"],"ambiguous":["material"],"constant":["unit"]},
+      "rules": [{"name":"material","section":"1.部品","pattern":"材料",
+                 "sheets":412,"hits":412,"filled":412,
+                 "candidates":{"zero":0,"one":10,"many":402,"max":3},
+                 "distinct_values":4,"flags":["ambiguous"],
+                 "top_values":[{"value":"SUS304","count":300}],
+                 "multi_sheets":["S001","S002"]}],
+      "unused_spots": [{"a1":"C44","row":44,"col":3,"count":398,
+                        "samples":["AB-1","AB-2"],"row_label":"承認番号"}],
+      "unused_spots_truncated": false,
+      "outlier_sheets": [{"sheets":["S377"],"missing_rules":["od","id"],
+                          "count":1,"share":0.0024}],
+      "outlier_sheets_truncated": false
+    }
+  }],
+  "failed": [{"source":"broken.xlsx","error":"..."}]
+}
+```
+
+- `files[]` has one entry per workbook. With `--merge` every entry points at the same
+  `csv`/`ng_csv`, and the top level also has `merged_csv` / `merged_ng_csv`.
+- `failed[]` non-empty ⇒ exit code 1; the other workbooks were still processed.
+- `stats` is `null` with `--no-stats`.
+- `stats.rules[].flags` — mechanical facts, not judgements:
+
+| Flag | Condition | What it usually means |
+|---|---|---|
+| `dead` | `hits == 0` on every sheet | the `mark` is wrong (or the section is never detected) |
+| `ambiguous` | 2+ landmark candidates on some sheet | `occ` picked one silently; check `multi_sheets` |
+| `constant` | filled on ≥2 sheets, always the same value | may be reading a fixed neighbouring label — or the value really is constant |
+
+  `top_values`, `missing_sheets`, `multi_sheets` (≤10 examples each) appear only on flagged rules.
+- `unused_spots` — UNUSED grouped by **cell position**. A high `count` means the same cell
+  is left over on many sheets: an uncaptured field. `row_label` is the first cell of that row.
+- `outlier_sheets` — sheets whose set of missing rules differs from the majority: a
+  different form layout mixed in. Rarest first.
+- `hits` counts sheets where the landmark matched; `filled` counts sheets where a value was
+  obtained. `hits > filled` ⇒ NG2-type problem (offset / empty); `hits` low ⇒ NG1-type.
+
+### 6.5 Sheet dump — `chozu dump`
+
+JSONL on stdout (or `-o FILE`), one line per sheet. No extraction is performed; a config is
+optional. This is the ground truth for writing `mark` and `at`: **do not read the workbook
+with another library to decide what a rule will see** — normalization, number rendering and
+date handling will differ.
+
+```jsonc
+{"schema":1,"kind":"sheet_dump","sheet":"S001","source":"book.xlsx",
+ "last_row":44,"last_col":9,
+ "profile":"SPEC",
+ "sections":[{"index":1,"name":"1.部品","start_row":7,"end_row":14,"detected":true,"rescued":false}],
+ "cells":[
+   {"a1":"A1","row":1,"col":1,"text":"品 番 ABC","value":"品 番　ＡＢＣ"},
+   {"a1":"B1","row":1,"col":2,"text":"450","type":"number"},
+   {"a1":"C11","row":11,"col":3,"text":"12","type":"number","fmt":"\"φ\"0","format":"φ12"},
+   {"a1":"B3","row":3,"col":2,"text":"2026-07-01","type":"date","date":"2026-07-01"}
+ ]}
+```
+
+| Cell key | Present | Meaning |
+|---|---|---|
+| `text` | always | normalized string. **`mark` regexes are matched against this** (`re.match`, prefix) |
+| `value` | only if ≠ `text` | what `mode="text"` returns (original notation, not normalized) |
+| `type` | non-string cells | `number` / `date` / `bool` |
+| `fmt` | when formats are read | the cell's Excel number format |
+| `format` | only if ≠ plain value | what `mode="format"` returns |
+| `date` | date cells / date-formatted numbers | what `mode="date"` returns |
+
+Empty cells are omitted. `profile`, `sections` appear only when a profile is given; the
+profile also selects the normalization strategy and applies `skip_sheets` (a sheet named
+with `--sheet` is dumped even if skipped). Formats are read when the profile has a
+`mode="format"` rule or `--formats` is given — without them `fmt`/`format` are absent, which
+does **not** mean the cell has no format.
+
+`chozu dump <xlsx> --list` → `{"schema":1,"kind":"sheet_list","source":"…","sheets":[{"name":"S001","skipped":false}]}`.
+Limit output with `--sheet` (repeatable) and `--rows 1-40` (also `10-`, `-40`, `12`); a full
+dump of a large workbook is large. With `--rows` the record carries
+`"rows": {"from": 1, "to": 40}` and `cells` holds only those rows; `last_row` / `last_col`
+still describe the whole sheet.
+
+### 6.6 Rule trial — `chozu try`
+
+Evaluates **one rule** on every sheet with the real extraction engine, without editing the
+TOML. The result equals what the same rule yields once written into the config.
+
+```
+chozu try book.xlsx SPEC --toml chozu.toml \
+    --rule '{ mark = "外径$", at = [0, 2], name = "od" }' --replace od --format json
+```
+
+`--rule` takes the same inline table as the TOML (`name` optional; all rule keys of §3.2
+allowed). `--mark REGEX --at 0,2 [--mode M] [--occ N]` is an equivalent shorthand.
+
+| Invocation | The rule is evaluated |
+|---|---|
+| no profile | alone, over the whole sheet (no sections) |
+| profile | appended to section `--section` (index or name; default 0), next to the existing rules |
+| profile + `--replace NAME` | in place of the existing rule `NAME`; result is compared with it |
+
+Give the profile whenever the rule is meant for that config: section ranges limit the
+search, and an open range (`"F"`) stops at other rules' landmark rows.
+
+```jsonc
+{"schema":1,"kind":"try_result","source":"book.xlsx","profile":"SPEC","section":"1.部品",
+ "rule":{"name":"od","pattern":"外径$","mode":"text","offsets":[0,2],"occurrence":1},
+ "result":{"sheets":412,"hits":410,"filled":408,
+           "candidates":{"zero":2,"one":405,"many":5,"max":2},
+           "distinct_values":37,"top_values":[{"value":"12","count":40}]},
+ "replaces":{"name":"od","pattern":"外径","mode":"text","offsets":[0,2],"occurrence":1},
+ "before":{"sheets":412,"hits":412,"filled":412,"candidates":{…},"distinct_values":41,"top_values":[…]},
+ "changes":{"gained":0,"lost":4,"changed":22,"same":386},
+ "sheets":[{"sheet":"S031","status":"no_mark","candidate_count":0,"candidates":[],
+            "chosen":null,"target_cells":[],"value":null,
+            "before":"12±0.1","change":"lost"}],
+ "sheets_listed":"notable","sheets_truncated":false}
+```
+
+- `status`: `ok` (value obtained) · `no_mark` (landmark matched nothing → fix `mark`) ·
+  `no_value` (landmark matched, no value → fix `at`/`occ`, or the cell is blank).
+- `replaces` / `before` / `changes` / per-sheet `before`, `change` appear only with `--replace`.
+  `changes`: `gained` (was empty, now a value) · `lost` (had a value, now none) ·
+  `changed` (both have a value, different) · `same`.
+  **`changed` is not automatically good or bad** — inspect the sheets: a fix for a
+  prefix-shadowing rule shows up as `changed`.
+- `sheets` lists only notable sheets by default (status ≠ ok, 2+ candidates, or change ≠ same),
+  capped by `--limit` (default 50). `--all-sheets` lists every sheet.
+- `candidates` per sheet is capped at 5; `candidate_count` is exact.
+
+### 6.7 NG diff — `chozu diff`
+
+Compares two NG reports produced from the **same input**. chozu cannot verify that; if the
+inputs differ the diff describes the data, not the config change.
+
+```jsonc
+{"schema":1,"kind":"ng_diff",
+ "old":{"path":"a_ng.csv","config":"… sha256:aaa","total":{"required":37,"optional":5,"unused":120}},
+ "new":{"path":"b_ng.csv","config":"… sha256:bbb","total":{"required":15,"optional":5,"unused":98}},
+ "same_config": false,
+ "regressions":{"required":2,"optional":0,"unused":0},
+ "fixes":{"required":24,"optional":0,"unused":22},
+ "common": 138,
+ "by_item":[{"name":"width","regressions":2,"fixes":0,"net":2},
+            {"name":"od","regressions":0,"fixes":22,"net":-22}],
+ "regression_records":[{"sheet":"S377","section":"1.部品","name":"width","ng_type":"NG1","pattern":"幅$"}],
+ "fix_records":[…], "truncated": false}
+```
+
+- Identity of a record is `(sheet, section, name, ng_type, pattern)`. Consequences:
+  changing a rule's `mark` turns every NG it still has into one fix + one regression
+  (the pattern differs); NG1 → NG2 on the same item is one fix + one regression.
+  **Read `by_item[].net`** for the per-item change; `net > 0` is a real worsening.
+- `by_item` is sorted worst first. UNUSED is not an item and is excluded from it.
+- `same_config`: `true` (same digest — the diff then reflects input differences),
+  `false`, or `null` when either file lacks the provenance line.
+- `regression_records` / `fix_records` are capped at `--limit` (default 200) each; the
+  counts in `regressions` / `fixes` are always exact. `--all` removes the cap.
+
+---
+
+## 7. PYTHON API
+
+```python
+import chozu
+```
+
+### Core
+
+```python
+extract_workbook(excel_path, profile: Profile|str, toml_path=None, options=None,
+                 progress=None, workers=None, should_cancel=None) -> WorkbookResult
+run_extraction(excel_path, profile_name, toml_path, out_dir="./out", out_tag=None,
+               debug=False, ng_placeholders=True, clean_values=True, progress=None,
+               workers=None, lang=None, timestamp=False, collect_stats=True,
+               should_cancel=None) -> RunResult
+run_batch(patterns, profile_name, toml_path, ..., merge=False, merge_tag=None) -> BatchResult
+load_profile(toml_path, profile) -> Profile
+list_profiles(toml_path) -> list[str]
+```
+
+`extract_workbook` performs **no file I/O for output**. Use it when embedding.
+
+### Result objects
+
+| Type | Fields |
+|---|---|
+| `WorkbookResult` | `profile, header_rows, rows, ngs, sheets_skipped, ng_sheets, elapsed_sec, coverage, stats` + `sheets_done` |
+| `RunResult` | `csv_path, ng_path, sheets_done, sheets_skipped, ng_count, elapsed_sec, ng_sheets, ngs, coverage, stats, profile` |
+| `BatchResult` | `succeeded, failed, merged_csv, merged_ng, outputs` (`outputs[input_path] = (csv, ng_csv)`; empty with `merge`) |
+| `NgRecord` | `sheet, section, name, ng_type, pattern, required` |
+| `Coverage` | `sheets_total, sheets_clean, req_total, req_filled, opt_total, opt_filled, unused, conditions` + `clean_rate()`, `fill_rate(include_optional=False)` |
+| `ConfigStamp` | `path, mtime, digest, size` + `oneline()`, `ConfigStamp.of(path)` |
+
+`rows[i][0]` is the sheet name (with `--merge`: `[0]`=file, `[1]`=sheet).
+`header_rows` is `(section-name row, column-name row)`; **only the column row is written to CSV**.
+
+### Analysis
+
+```python
+summarize_ngs(ngs) -> NgSummary          # .type_counts() .top_items(n) .top_sheets(n) .top_unused(n)
+NgFilter(ng_types=None, section=None, required=None, sheet_contains=None).apply(ngs)
+load_ng_csv(path) -> list[NgRecord]
+diff_ngs(old, new) -> NgDiff             # .regressions .fixes .common_count
+sections_of(ngs) / ng_types_of(ngs)
+```
+
+`RunStats` (`result.stats`, `None` if `collect_stats=False`) — whole-run analytics:
+
+| Method | Finds |
+|---|---|
+| `dead_rules()` | hit rate 0% across all sheets ⇒ rule never matched anywhere |
+| `ambiguous_rules()` | 2+ candidates on some sheet ⇒ `occ=1` silently took the first |
+| `constant_rules()` | same value on every sheet ⇒ probably grabbing a fixed neighbouring label |
+| `top_unused_spots(n)` | UNUSED clustered by **cell position** (`UnusedSpot.row/col/count/samples/label_hint`) |
+| `outlier_sheets()` | sheets whose missing-rule signature differs from the majority |
+| `rule_list()` | per-rule `hit_rate()`, fill rate, candidate distribution |
+
+`RunStats` is mergeable (`.merge(other)`); parallel workers merge automatically.
+Overhead measured: +4.5% (400 sheets × 40 rules) to +8.9% worst case.
+
+### Trace / check
+
+```python
+from chozu import preview, trace_json
+recs = preview.collect_traces(xlsx, profile, toml, which="ng", sheets=None, suggest=False)
+trace_json.write_traces("trace.jsonl", recs, jsonl=True, indent=False)
+trace_json.sheet_to_dict(sheet_trace, profile, source=None,
+                         suggestions=None, header_suggestions=None) -> dict
+trace_json.dumps(obj, indent=False) -> str      # ensure_ascii=False, compact
+trace_json.print_json(obj, indent=False)        # stdout, UTF-8 regardless of locale
+
+from chozu.check import check_messages, check_report
+check_messages(toml) -> list[Message]           # each unpacks as (level, where, text);
+                                                # also .code, .fixes, .rule
+check_report(toml)   -> dict                    # same as --format json
+```
+
+### Agent-facing commands as functions
+
+Each returns the same dict the CLI prints with `--format json`. None writes a file.
+
+```python
+from chozu import summary, dump, trial, ngdiff, guide
+summary.from_run(source_path, run_result) -> dict          # §6.4, from run_extraction
+summary.from_batch(batch_result) -> dict                   # §6.4, from run_batch
+dump.iter_dump(xlsx, profile=None, sheets=None, rows=None,
+               normalize=None, formats=False) -> Iterator[dict]   # §6.5, one per sheet
+dump.list_sheets(xlsx, profile=None) -> dict
+trial.run_trial(xlsx, trial.build_rule({"mark": "外径$", "at": [0, 2]}),
+                profile=None, section=None, replace=None,
+                sheets=None, limit=50) -> dict              # §6.6 (limit=None → all sheets)
+ngdiff.compare(old_ng_csv, new_ng_csv, limit=200) -> dict  # §6.7
+guide.text() -> str                                        # this document
+```
+
+### Exceptions
+
+`ChozuError` ⊃ `ProfileError` (config), `SheetError` (workbook), `Cancelled` (user abort —
+not a failure; no output files are written).
+
+### Cancellation
+
+`should_cancel: Callable[[], bool]`. Checked per sheet (sequential) / per chunk (parallel).
+The in-flight unit finishes; no partial CSV is written. Raises `Cancelled`.
+
+---
+
+## 8. DIAGNOSTIC DECISION TREE
+
+Given a complaint "value X is not extracted":
+
+```
+1. Run: chozu preview <xlsx> <PROFILE> --sheet <S> --format jsonl -o t.jsonl
+   (add --suggest for near-miss candidates; they are estimates)
+2. Locate the rule by "name" in t.jsonl.
+
+   candidate_count == 0
+     → landmark never matched.
+       a. Is the rule's section "detected": false?    → the header text on this sheet
+                                                        differs: add the variant to
+                                                        section_headers (§3.4)
+       b. Compare "pattern" against the actual cell text → 表記ゆれ: spaces,
+          full/half width, kana, brackets, trailing colon. Get the real string from
+          `chozu dump <xlsx> <PROFILE> --sheet <S>` ("text" is what the regex sees),
+          or from the "unused" entries nearby
+       c. Check the semantic traps in §3.3
+     → DO NOT touch `at`.
+
+   candidate_count >= 1, ng == "NG2"
+     → landmark fine, value not read.
+       a. Wrong `at` offset — compare "chosen" (landmark) with where the value
+          actually sits (`chozu dump` gives the coordinates of both)
+       b. Value legitimately blank → set allow_empty = true
+       c. Wrong occurrence — see candidate list; use occ=N or occ=-1
+
+   ng == null but value wrong
+     → occ picked the wrong candidate (check candidates[]), or
+       cleanup/value_replacements altered it (compare raw_value vs value)
+
+   rule required but never enforced
+     → inspect "conditions": trigger_missing==true means the TRIGGER rule is NG.
+       Fix the trigger, not this rule.
+```
+
+Before writing the corrected rule into the TOML, confirm it across all sheets:
+
+```
+chozu try <xlsx> <PROFILE> --rule '{ mark = "...", at = [...], name = "<name>" }' \
+      --replace <name> --format json
+→ changes.lost == 0, and every "changed" sheet is a change you intended
+```
+
+A rule that fixes one sheet and loses ten is the normal failure mode of regex edits.
+
+**`coverage` of 1.00 does not mean nothing was missed.** Coverage only measures rules
+that exist. A field with no rule at all is invisible to it and surfaces only as `UNUSED`.
+Always check `UNUSED` and `RunStats` before declaring a config complete.
+
+For "we are missing fields we didn't notice":
+`stats.unused_spots` in the extract result (§6.4; API: `RunStats.top_unused_spots()`) →
+recurring UNUSED at the same cell position ⇒ an uncaptured field. Add a rule, or `ignore_words`, or an `output=false` consume-only rule.
+
+---
+
+## 9. CONFIG GENERATION LOOP
+
+```
+0. chozu dump <xlsx> --list                        # sheet names
+   chozu dump <xlsx> --sheet <S> [--formats]       # what chozu sees on a representative sheet
+1. chozu init <xlsx> -o chozu.toml                 # optional draft (uses inference)
+2. chozu check chozu.toml --format json            # structural validity + lint
+   → for each message: branch on "code", apply one of "fixes" (or edit by hand using
+     "rule".origin/name/mark); repeat until errors == 0 and no warning is left unexamined
+3. chozu extract <xlsx> <P> --out-dir run1 --format json --fail-on ng
+   → exit 0: no required NG. exit 3: read the JSON:
+     stats.attention.dead        → rules that never match          (fix mark / section)
+     stats.attention.ambiguous   → rules with several candidates   (anchor mark with $, or occ)
+     stats.unused_spots          → fields with no rule             (add rule / ignore_words)
+     stats.outlier_sheets        → another layout mixed in         (separate profile, or accept)
+     ng.worst_sheets             → which sheets to trace
+4. chozu preview <xlsx> <P> --sheet <S> --format jsonl -o t.jsonl [--suggest]
+   → apply §8 to each rule with ng != null
+5. chozu try <xlsx> <P> --rule '{…}' --replace <name> --format json
+   → adopt the rule only if changes.lost == 0 and "changed" is intended
+6. edit the TOML → step 2 → chozu extract … --out-dir run2 --format json
+7. chozu diff run1/output_<P>_ng.csv run2/output_<P>_ng.csv --format json --fail-on regression
+   → exit 3 / by_item[].net > 0: the edit broke something; go to 4 for those sheets
+   → else run2 becomes the new baseline; repeat from 3 until done
+```
+
+Stop conditions: `totals.ng_required == 0`, no `dead` rules, every `ambiguous` rule and
+every high-count `unused_spots` entry examined and either fixed or deliberately accepted.
+Remaining required NG that is **true** (the form really lacks the value) is a correct
+result — do not loosen a rule to make it disappear. Use `required = false`,
+`allow_empty = true` or a `when` condition only when that reflects the form's actual rules.
+
+Step 2 is cheap and catches: unknown keys, bad offsets, duplicate `name`
+(**ERROR when referenced by a `when`**, since the trigger becomes ambiguous),
+undefined condition references, condition cycles, regex traps, prefix-shadowing marks.
+
+`chozu init` and `--suggest` use inference; everything else is deterministic. Treat
+their output as a draft to verify (steps 2–5), never as a result.
+
+---
+
+## 10. GOTCHAS
+
+- `name` duplication across rules is legal but harmful: CSV columns become
+  indistinguishable and `when.rule` cannot resolve. Use distinct `name`, and `column`
+  to control the header.
+- `occ = 0` is rejected. Negative = from the end.
+- `matches` is `re.match` (prefix), **not** `fullmatch` or `search`. Anchor with `.*`
+  when you mean "contains": `'(?!.*X).*'` for "does not contain X" (or better: `none_of`).
+- Adding a `when` condition that no rule references → WARNING (dead config).
+- Config not found / malformed → `ProfileError` with guidance, not a traceback
+  (and `{"kind":"error"}` on stdout when `--format json` was given).
+- `extract` exits 0 even when NG exists. Use `--fail-on ng`, or read `totals` in the
+  result JSON. Do not infer success from the exit code alone.
+- `mark` is a **prefix** match: `外径` also matches `外径公差`. When both labels exist in a
+  section, the shorter one silently takes the other's value on sheets where it comes first.
+  `check` reports this as `mark-prefix-shadow`; anchor with `$`.
+- The config's SHA-256 digest is stamped into the log, ng.csv line 1, preview HTML and
+  trace JSON. **If a change appears to have no effect, compare digests** — the usual
+  cause is editing a different file than the one being run.
+- Locale files: dropping `<code>.toml` into `chozu/i18n/locales/` adds a UI language at
+  startup; missing keys fall back to Japanese; `[meta] language_name` sets the display name.

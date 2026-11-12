@@ -666,7 +666,8 @@ def _chunks(seq, n):
 
 def collect_traces(excel_path, profile_name, toml_path,
                    which="all", sheets: Optional[list] = None,
-                   lang: Optional[str] = None) -> "list[dict]":
+                   lang: Optional[str] = None,
+                   suggest: bool = False) -> "list[dict]":
     """シートのトレースを機械可読な辞書のリストとして集める。
 
     プレビューHTMLと同じ SheetTrace から作るので、色や配置に符号化する
@@ -676,6 +677,9 @@ def collect_traces(excel_path, profile_name, toml_path,
 
     逐次で処理する: 出力が1本のファイルに集まるため並列化の利点が小さく、
     シート順も保ちたいため。
+
+    suggest: True で、NG1 のルールと見出しが取れなかったセクションに
+        ニアミス候補を付ける(HTMLの --suggest と同じ計算。推定)。
     """
     from chozu import trace_json
 
@@ -701,10 +705,15 @@ def collect_traces(excel_path, profile_name, toml_path,
     src = Path(excel_path).name
     out = []
     for name in targets:
-        _index, trace = trace_sheet(reader, profile, name)
+        index, trace = trace_sheet(reader, profile, name)
         if not _wanted(trace, select):
             continue
-        out.append(trace_json.sheet_to_dict(trace, profile, source=src))
+        sug = compute_suggestions(index, trace) if suggest else None
+        hsug = (compute_header_suggestions(index, trace, profile)
+                if suggest else None)
+        out.append(trace_json.sheet_to_dict(
+            trace, profile, source=src, suggestions=sug,
+            header_suggestions=hsug))
     return out
 
 
@@ -835,7 +844,8 @@ def main(argv=None) -> int:
                     help="並列プロセス数(既定: 自動 / 1で逐次)")
     ap.add_argument("--suggest", action="store_true",
                     help="NG1のニアミス提案と、取れなかったセクション見出しの"
-                         "ニアミス提案を表示(推定のため誤検出あり)")
+                         "ニアミス提案を表示(推定のため誤検出あり)。"
+                         "--format json/jsonl ではトレースに含める")
     ap.add_argument("--lang", default=None,
                     help="プレビュー画面文言の言語(既定: 表示言語と同じ。ja/en)")
     ap.add_argument("--format", choices=("html", "json", "jsonl"),
@@ -855,7 +865,8 @@ def main(argv=None) -> int:
                  "ng" if args.ng else "all")
         sheets = [args.sheet] if args.sheet else None
         recs = collect_traces(args.excel, args.profile, args.toml,
-                              which=which, sheets=sheets, lang=args.lang)
+                              which=which, sheets=sheets, lang=args.lang,
+                              suggest=args.suggest)
         # 出力先: -o が最優先。無ければ --out-dir の中、どちらも無ければ
         # カレント。以前は --out-dir を指定しても無視してカレントに書いていた。
         out = args.out

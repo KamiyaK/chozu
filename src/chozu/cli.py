@@ -6,6 +6,9 @@ pip install 後は `chozu` コマンドとして使える:
     chozu extract 基準書.xlsx SPEC --toml 設定.toml
     chozu preview 基準書.xlsx SPEC --ng
     chozu check   設定.toml
+    chozu dump    基準書.xlsx --sheet 1枚目
+    chozu try     基準書.xlsx SPEC --rule '{ mark = "外径$", at = [0, 2] }'
+    chozu diff    旧_ng.csv 新_ng.csv
     chozu fmt     設定.toml --diff
     chozu ui
     chozu --version
@@ -29,7 +32,25 @@ def main(argv: list[str] | None = None) -> int:
         return _dispatch(argv)
     except chozu.ChozuError as e:
         print(f"エラー: {e}", file=sys.stderr)
+        if _wants_json(sys.argv[1:] if argv is None else argv):
+            # JSONを頼んだ呼び出し側は標準出力をJSONとして読む。何も出さ
+            # ないと「空の出力」になり、失敗の理由を取り出せない。
+            from chozu import trace_json
+            trace_json.print_json({
+                "schema": trace_json.SCHEMA_VERSION, "kind": "error",
+                "error_type": type(e).__name__, "message": str(e)})
         return 1
+
+
+def _wants_json(argv) -> bool:
+    """--format json / --format=json が指定されているか。"""
+    argv = list(argv)
+    for i, a in enumerate(argv):
+        if a == "--format=json":
+            return True
+        if a == "--format" and argv[i + 1:i + 2] == ["json"]:
+            return True
+    return False
 
 
 def _dispatch(argv: list[str] | None = None) -> int:
@@ -44,10 +65,14 @@ def _dispatch(argv: list[str] | None = None) -> int:
         "  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n"
         "  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n"
         "  check    設定TOMLを検証\n"
+        "  dump     シートをchozuが見ているとおりに書き出す(JSONL)\n"
+        "  try      ルール1本を設定に入れずに全シートで試す\n"
+        "  diff     2つの _ng.csv を比べる(改善・悪化)\n"
         "  formats  帳票の表示形式を調査(診断)\n"
         "  init     帳票から設定TOMLの雛形を生成\n"
         "  fmt      設定TOMLをtaploで整形\n"
         "  ui       GUIを起動\n"
+        "  agent-guide  エージェント向けリファレンスを表示\n"
         "  --version バージョン表示\n"
         "各コマンドの詳細: chozu <コマンド> --help")
 
@@ -68,6 +93,18 @@ def _dispatch(argv: list[str] | None = None) -> int:
     if cmd == "formats":
         from chozu import formats
         return formats.main(rest)
+    if cmd == "dump":
+        from chozu import dump
+        return dump.main(rest)
+    if cmd == "try":
+        from chozu import trial
+        return trial.main(rest)
+    if cmd == "diff":
+        from chozu import ngdiff
+        return ngdiff.main(rest)
+    if cmd == "agent-guide":
+        from chozu import guide
+        return guide.main(rest)
     if cmd in ("check", "fmt"):
         from chozu import check
         return check.main([cmd] + rest)
