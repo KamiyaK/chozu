@@ -29,7 +29,25 @@ def main(argv: list[str] | None = None) -> int:
         return _dispatch(argv)
     except chozu.ChozuError as e:
         print(f"エラー: {e}", file=sys.stderr)
+        if _wants_json(sys.argv[1:] if argv is None else argv):
+            # JSONを頼んだ呼び出し側は標準出力をJSONとして読む。何も出さ
+            # ないと「空の出力」になり、失敗の理由を取り出せない。
+            from chozu import trace_json
+            trace_json.print_json({
+                "schema": trace_json.SCHEMA_VERSION, "kind": "error",
+                "error_type": type(e).__name__, "message": str(e)})
         return 1
+
+
+def _wants_json(argv) -> bool:
+    """--format json / --format=json が指定されているか。"""
+    argv = list(argv)
+    for i, a in enumerate(argv):
+        if a == "--format=json":
+            return True
+        if a == "--format" and argv[i + 1:i + 2] == ["json"]:
+            return True
+    return False
 
 
 def _dispatch(argv: list[str] | None = None) -> int:
