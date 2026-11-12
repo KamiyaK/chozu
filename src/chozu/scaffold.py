@@ -17,7 +17,8 @@
               (同じ行の最も近い塗りセル→なければ同じ列の直下)。
               左/上がラベル、相手が値。
        方式B: セルコメントに @項目名 と書く(ラベルと値に同じタグ)。
-              対応が明示され、タグ名がそのまま項目名になる。
+              対応が明示され、タグ名がそのまま項目名になる。項目名は
+              英数字でも日本語でもよい(@part_no、@品番)。
               役割の自動判定(非文字列=値、日本語比率が高い方=ラベル)が
               外れる配置では @項目名:L(ラベル)/@項目名:V(値)で明示する。
      AとBは併用可能。曖昧な箇所だけBで補足するのが推奨。
@@ -31,6 +32,7 @@ from __future__ import annotations
 import argparse
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -42,7 +44,12 @@ logger = logging.getLogger("chozu")
 # セクション見出しのヒューリスティック: 「1.」「2、」「〈改正記録〉」等
 _SECTION_RE = re.compile(r"^(\d+)\s*[\.。、]")
 _BRACKET_RE = re.compile(r"^[〈<《].+[〉>》]$")
-_TAG_RE = re.compile(r"@([A-Za-z0-9_]+)(:[LV])?")
+# 項目名には日本語も使える(@品番、@外径:V など)。\w は Unicode の文字・
+# 数字・下線に当たる。全角の ＠ や ： は読む前に半角へ寄せる。
+_TAG_RE = re.compile(r"@([\w\-]+)(:[LV])?")
+
+#: セクション見出しを検出できなかったときに雛形へ置く、仮の見出し。
+NO_SECTION_HEADER = "__セクション見出しなし__"
 
 # 塗りとして無視する色(未設定・白・黒=罫線扱い)
 _IGNORE_FILLS = {None, "00000000", "FFFFFFFF", "FFFFFF", "0"}
@@ -56,6 +63,7 @@ class InferredRule:
     name: str
     source: str          # "タグ@xxx" / "幾何推定" / "推定(右隣)" など
     label_text: str
+    occurrence: int = 1  # 同じ目印がセクション内に複数あるときの何番目か
 
 
 def _detect_sections(index: core.SheetIndex) -> list[tuple[str, int, int]]:
@@ -82,6 +90,32 @@ def _section_of(row: int, sections: list[tuple[str, int, int]]) -> int:
         if row >= r:
             sec = n
     return sec
+
+
+def _occurrence(index: core.SheetIndex, sections: list, row: int, col: int,
+                pattern: str) -> int:
+    """このラベルセルが、セクション内で目印に当たるセルの何番目かを返す。
+
+    同じラベルが1つのセクションに複数ある帳票では、目印だけ書くと全ての
+    ルールが1つ目のセルに当たり、2つ目以降の項目にも1つ目の値が入る
+    (NGにはならない)。抽出エンジンと同じ数え方 ―― セクションの範囲を
+    行→列の順に見て、目印に前方一致するセルを数える ―― で順番を求め、
+    雛形に occ として書き出す。
+    """
+    rx = re.compile(pattern)
+    sec = _section_of(row, sections)
+    n = 0
+    for r in sorted(index.rows):
+        if r > row:
+            break
+        if _section_of(r, sections) != sec:
+            continue
+        for c, v in index.rows[r]:
+            if r == row and c >= col:
+                break
+            if rx.match(v):
+                n += 1
+    return n + 1
 
 
 def _auto_name(counter: dict, label: str) -> str:
@@ -132,7 +166,8 @@ def infer_plain(index: core.SheetIndex) -> tuple[list, list[InferredRule]]:
                 pattern=re.escape(v),
                 offsets=(target[0] - r, target[1] - c),
                 name=_auto_name(counter, v),
-                source=src, label_text=v))
+                source=src, label_text=v,
+                occurrence=_occurrence(index, sections, r, c, re.escape(v))))
     return sections, rules
 
 
@@ -152,7 +187,17 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
             "pip install openpyxl") from e
 
     wb = load_workbook(teacher_path)
-    ws = wb[sheet] if sheet else wb.active
+    # 教師シートは、雛形の元にするシートと同じものを読む。以前は名前を
+    # 省略すると「最後に開いていたシート」を読んでおり、元のブックの
+    # 「先頭シート」とずれることがあった(セクション判定と注釈が別のシート
+    # を見てしまう)。
+    if sheet and sheet in wb.sheetnames:
+        ws = wb[sheet]
+    else:
+        ws = wb.worksheets[0]
+        if sheet:
+            logger.warning("教師ブックにシート %r がありません。先頭の"
+                           "シート %r を読みます。", sheet, ws.title)
     sections = _detect_sections(index)
 
     tags: dict[str, list[tuple[int, int]]] = {}
@@ -160,9 +205,19 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
     for row in ws.iter_rows():
         for cell in row:
             if cell.comment:
-                for tag, role in _TAG_RE.findall(cell.comment.text or ""):
+                text = unicodedata.normalize("NFKC", cell.comment.text or "")
+                found_tags = _TAG_RE.findall(text)
+                for tag, role in found_tags:
                     tags.setdefault(tag, []).append(
                         (cell.row, cell.column, role.lstrip(":")))
+                if "@" in text and not found_tags:
+                    # 黙って無視すると「タグを付けたのに項目が出ない」理由が
+                    # 分からない。読めなかったことを知らせる。
+                    logger.warning(
+                        "セル(%d,%d)のコメントに @ がありますが、タグとして"
+                        "読めません: %r(@項目名 または @項目名:L / :V の形で"
+                        "書いてください)", cell.row, cell.column,
+                        text.strip()[:40])
             fill = cell.fill
             if (fill is not None and fill.patternType == "solid"
                     and getattr(fill.fgColor, "rgb", None)
@@ -184,6 +239,12 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
             logger.warning("タグ @%s はセルが1つだけです(ラベルと値の"
                            "両方に付けてください)。無視します。", tag)
             continue
+        if len(cells) > 2:
+            logger.warning(
+                "タグ @%s が %d個のセルに付いています。左上から2つ %s だけを"
+                "使い、残りは無視します(ラベルと値の2つに付けてください)。",
+                tag, len(cells),
+                ", ".join(f"({r},{c})" for r, c, _ in sorted(cells)[:2]))
         cells = sorted(cells)[:2]
         # ラベル/値の役割決定: ①:L/:V明示 ②非文字列は値
         # ③日本語比率が高い方がラベル ④同点なら左上がラベル
@@ -209,7 +270,9 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
             section=_section_of(lr, sections),
             pattern=re.escape(label) if label else ".*",
             offsets=(vr - lr, vc - lc),
-            name=tag, source=f"タグ@{tag}", label_text=label))
+            name=tag, source=f"タグ@{tag}", label_text=label,
+            occurrence=(_occurrence(index, sections, lr, lc,
+                                    re.escape(label)) if label else 1)))
         paired.update({(lr, lc), (vr, vc)})
 
     # 方式A: 塗りセルを幾何でペアリング
@@ -241,7 +304,9 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
             pattern=re.escape(label) if label else ".*",
             offsets=(partner[0] - r, partner[1] - c),
             name=_auto_name(counter, label),
-            source="幾何推定(塗り)", label_text=label))
+            source="幾何推定(塗り)", label_text=label,
+            occurrence=(_occurrence(index, sections, r, c,
+                                    re.escape(label)) if label else 1)))
         paired.add(rc)
         paired.add(partner)
 
@@ -262,6 +327,13 @@ def _toml_str(text: str) -> str:
 def emit_toml(profile_name: str, sections: list,
               rules: list[InferredRule]) -> str:
     max_sec = max([n for _, n, _ in sections] + [0])
+    no_sections = not sections
+    if no_sections:
+        # chozu はセクション見出しを1つ以上必要とする。見出しの無い帳票でも
+        # そのまま読み込める雛形にするため、どのセルにも一致しない仮の
+        # 見出しを置く(全項目がセクション0 = 先頭からの範囲として扱われる)。
+        sections = [(NO_SECTION_HEADER, 1, 0)]
+        max_sec = 1
     lines = [
         "# chozu init による自動生成。推定を含むため、必ず",
         "#   chozu preview <帳票.xlsx> " + profile_name +
@@ -278,6 +350,13 @@ def emit_toml(profile_name: str, sections: list,
         f"[{profile_name}]",
         "section_headers = [",
     ]
+    if no_sections:
+        lines.append("  # セクション見出し(「1.」などで始まる行)を検出できません"
+                     "でした。")
+        lines.append("  # 見出しは1つ以上必要なので、一致しない仮の見出しを"
+                     "置いています。")
+        lines.append("  # 帳票に区切りがあれば、その見出しの文字列に書き換えて"
+                     "ください。")
     for text, n, _r in sections:
         lines.append(f'  ["{_toml_str(text)}", {n}],')
     lines.append("]")
@@ -291,9 +370,11 @@ def emit_toml(profile_name: str, sections: list,
             dr, dc = ir.offsets
             pat = _toml_str(ir.pattern)
             note = ir.label_text.replace("\n", "⏎")
+            # 同じ目印の2つ目以降は occ で取り分ける(1 は既定なので省略)
+            occ = f", occ = {ir.occurrence}" if ir.occurrence > 1 else ""
             lines.append(
                 f'    {{ mark = "{pat}", at = [{dr}, {dc}], '
-                f'name = "{ir.name}" }},'
+                f'name = "{_toml_str(ir.name)}"{occ} }},'
                 f'  # {ir.source}: {note}')
         lines.append("  ],")
     lines.append("]")
@@ -320,8 +401,7 @@ def main(argv=None) -> int:
     index = reader.sheet_index(sheet)
 
     if args.annotated:
-        sections, rules = infer_annotated(Path(args.annotated),
-                                          args.sheet, index)
+        sections, rules = infer_annotated(Path(args.annotated), sheet, index)
     else:
         sections, rules = infer_plain(index)
 

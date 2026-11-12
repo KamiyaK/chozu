@@ -163,3 +163,140 @@ def test_extraction_warnings_reach_parent_logger(tmp_path, workers):
              if lv >= logging.WARNING and 'mode="format"' in m]
     # ワーカーが複数でも、同じ警告は1回だけ出る
     assert len(warns) == 1, catch.messages
+
+
+# ---------------------------------------------------------------------------
+# A4 / C3: chozu init の雛形
+# ---------------------------------------------------------------------------
+
+def _draft(tmp_path, xlsx, sheet="Sheet", annotated=None):
+    """雛形を生成し、(TOML文字列, それで抽出した1行) を返す。"""
+    from chozu import scaffold
+    reader = core.WorkbookReader(xlsx, need_formats=False)
+    index = reader.sheet_index(sheet)
+    if annotated is None:
+        sections, rules = scaffold.infer_plain(index)
+    else:
+        sections, rules = scaffold.infer_annotated(annotated, sheet, index)
+    text = scaffold.emit_toml("NEW", sections, rules)
+    out = tmp_path / "draft.toml"
+    out.write_text(text, encoding="utf-8")
+    res = core.extract_workbook(xlsx, "NEW", toml_path=out)
+    return text, _row(res), rules
+
+
+def test_scaffold_numbers_repeated_labels(tmp_path):
+    """同じラベルが2つあると、以前は2つ目も1つ目の値(5)を取っていた。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A3"] = "1.部品"
+        ws["A4"] = "幅"; ws["B4"] = 5
+        ws["A5"] = "幅"; ws["B5"] = 7
+        ws["A6"] = "2.検査"
+        ws["A7"] = "幅"; ws["B7"] = 9          # 別セクションは1から数え直す
+    xlsx, _ = _write(tmp_path, "", build)
+    text, got, rules = _draft(tmp_path, xlsx)
+    assert [r.occurrence for r in rules if r.label_text == "幅"] == [1, 2, 1]
+    assert text.count("occ = 2") == 1 and "occ = 1" not in text
+    assert [got[r.name] for r in rules] == ["X1", "5", "7", "9"]
+
+
+def test_scaffold_occurrence_counts_prefix_matches(tmp_path):
+    """目印は前方一致なので、「幅(内)」も「幅」の候補に数えられる。
+    雛形の occ は抽出エンジンと同じ数え方でなければならない。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A3"] = "1.部品"
+        ws["A4"] = "幅(内)"; ws["B4"] = 3
+        ws["A5"] = "幅"; ws["B5"] = 5
+    xlsx, _ = _write(tmp_path, "", build)
+    _text, got, rules = _draft(tmp_path, xlsx)
+    assert [(r.label_text, r.occurrence) for r in rules] \
+        == [("品番", 1), ("幅(内)", 1), ("幅", 2)]
+    assert [got[r.name] for r in rules] == ["X1", "3", "5"]
+
+
+def _teacher(tmp_path, build):
+    wb = openpyxl.Workbook()
+    build(wb)
+    path = tmp_path / "teacher.xlsx"
+    wb.save(path)
+    return path
+
+
+def test_scaffold_accepts_japanese_tags(tmp_path, caplog):
+    from openpyxl.comments import Comment
+
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A1"].comment = Comment("@品番:L", "t")
+        ws["B1"].comment = Comment("＠品番：V", "t")     # 全角の ＠ ：
+        ws["A3"] = "1.部品"
+        ws["A4"] = "外径"; ws["B4"] = 10
+        ws["A4"].comment = Comment("@外径", "t")
+        ws["B4"].comment = Comment("@外径", "t")
+    teacher = _teacher(tmp_path, build)
+    with caplog.at_level(logging.WARNING, logger="chozu"):
+        text, got, rules = _draft(tmp_path, teacher, annotated=teacher)
+    assert sorted(r.name for r in rules) == ["品番", "外径"]
+    assert (got["品番"], got["外径"]) == ("X1", "10")
+    assert 'name = "品番"' in text
+    assert caplog.records == []
+
+
+def test_scaffold_warns_on_unreadable_and_extra_tags(tmp_path, caplog):
+    from openpyxl.comments import Comment
+
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"; ws["C1"] = "予備"
+        for ref in ("A1", "B1", "C1"):
+            ws[ref].comment = Comment("@pn", "t")       # 3つに付いている
+        ws["A2"] = "備考"
+        ws["A2"].comment = Comment("@ ここは後で確認", "t")   # タグではない
+    teacher = _teacher(tmp_path, build)
+    with caplog.at_level(logging.WARNING, logger="chozu"):
+        _text, got, _rules = _draft(tmp_path, teacher, annotated=teacher)
+    assert got["pn"] == "X1"
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("@pn" in m and "3個" in m for m in messages)
+    assert any("タグとして" in m and "(2,1)" in m for m in messages)
+
+
+def test_scaffold_teacher_reads_first_sheet_not_active(tmp_path):
+    """シート名を省略したとき、教師ブックの「開いていたシート」ではなく
+    元のブックと同じ先頭シートを読むこと。"""
+    from openpyxl.comments import Comment
+    from chozu import scaffold
+
+    def build(wb):
+        ws = wb.active
+        ws.title = "FORM"
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A1"].comment = Comment("@pn", "t")
+        ws["B1"].comment = Comment("@pn", "t")
+        other = wb.create_sheet("MEMO")
+        other["A1"] = "無関係"
+        wb.active = 1                          # MEMO を開いた状態で保存
+    teacher = _teacher(tmp_path, build)
+    out = tmp_path / "draft.toml"
+    assert scaffold.main([str(teacher), "--annotated", str(teacher),
+                          "-o", str(out)]) == 0
+    assert 'name = "pn"' in out.read_text(encoding="utf-8")
+
+
+def test_scaffold_without_sections_is_loadable(tmp_path):
+    """見出しの無い帳票の雛形は、以前は読み込めなかった
+    (section_headers が空になり、エラーで落ちていた)。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A2"] = "幅"; ws["B2"] = 5
+    xlsx, _ = _write(tmp_path, "", build)
+    text, got, rules = _draft(tmp_path, xlsx)
+    assert [got[r.name] for r in rules] == ["X1", "5"]
+    assert check_messages(tmp_path / "draft.toml") == []
+    assert "検出できません" in text
