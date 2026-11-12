@@ -260,6 +260,31 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
     return msgs
 
 
+def split_by_profile(msgs: "list[tuple[str, str, str]]", profiles,
+                     ) -> "tuple[list, list]":
+    """検証結果を「今回使う品種に関わるもの」と「それ以外」に分ける。
+
+    1つの設定ファイルに複数の品種が入っているとき、使わない品種の誤りで
+    実行全体を止めると、関係のない作業まで巻き添えになる。実行を止めるか
+    どうかは前者だけで判断し、後者は知らせるだけにするための仕分け。
+
+    ファイル全体に関わるもの(構文エラー、[ini] など品種に属さない指摘)は、
+    どの品種にも影響するので必ず前者に入れる。
+    戻り値: (関わるもの, それ以外)。どちらも元の並び順を保つ。
+    """
+    wanted = set(profiles)
+    mine, others = [], []
+    for msg in msgs:
+        m = _WHERE_RE.match(msg[1])
+        prof = m.group("profile") if m else None
+        if (prof is None or prof in core.RESERVED_TABLES
+                or prof in wanted):
+            mine.append(msg)
+        else:
+            others.append(msg)
+    return mine, others
+
+
 #: JSON出力の形式版。読み手が構造の変化を検知できるようにする。
 SCHEMA_VERSION = 1
 

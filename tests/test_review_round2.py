@@ -640,3 +640,142 @@ def test_single_character_cells_are_not_near_misses(tmp_path):
     sug = preview.compute_suggestions(index, trace)
     values = [it["value"] for items in sug.values() for it in items]
     assert values == ["外径寸法(mm)"]
+
+
+# ---------------------------------------------------------------------------
+# A2: GUIのジョブの出力名が重ならない
+# ---------------------------------------------------------------------------
+
+def test_job_tag_single_file_keeps_plain_name_once():
+    from chozu.uihelpers import job_tag
+    taken: list[str] = []
+    # ファイルを1件ずつ3回追加する。以前は3件とも "P" になり、同じ
+    # output_P.csv を上書きし合っていた。
+    for path in ("C:/a/one.xlsx", "C:/a/two.xlsx", "C:/b/two.xlsx"):
+        taken.append(job_tag("P", path, taken, prefer_plain=True))
+    assert taken == ["P", "P_two", "P_two_2"]
+
+
+def test_job_tag_many_files_and_case_insensitive():
+    from chozu.uihelpers import job_tag
+    taken: list[str] = []
+    for path in ("d1/Book.xlsx", "d2/book.xlsx", "d3/BOOK.xlsm"):
+        taken.append(job_tag("P", path, taken))
+    # Windows はファイル名の大文字小文字を区別しないので、別名にする
+    assert taken == ["P_Book", "P_book_2", "P_BOOK_3"]
+    assert len({t.casefold() for t in taken}) == 3
+
+
+def test_same_tag_really_overwrites_output(tmp_path):
+    """タグが重なると結果が失われること(job_tag が防いでいる事故)の確認。"""
+    def book(value):
+        def build(wb):
+            ws = wb.active
+            ws["A1"] = "品番"; ws["B1"] = value
+            ws["A3"] = "1.部品"
+            ws["A4"] = "幅"; ws["B4"] = 5
+        return build
+    a, toml = _write(tmp_path, _PLAIN_TOML, book("FIRST"), name="a.xlsx")
+    b, _ = _write(tmp_path, _PLAIN_TOML, book("SECOND"), name="b.xlsx")
+    out = tmp_path / "out"
+
+    def run(path, tag):
+        core.run_extraction(str(path), "P", toml, out_dir=out, out_tag=tag)
+
+    run(a, "P"); run(b, "P")                      # 同じタグ
+    assert "FIRST" not in (out / "output_P.csv").read_text(encoding="utf-8-sig")
+
+    from chozu.uihelpers import job_tag
+    taken: list[str] = []
+    for path in (a, b):
+        taken.append(job_tag("P", path, taken, prefer_plain=True))
+        run(path, taken[-1])
+    texts = [(out / f"output_{t}.csv").read_text(encoding="utf-8-sig")
+             for t in taken]
+    assert "FIRST" in texts[0] and "SECOND" in texts[1]
+
+
+# ---------------------------------------------------------------------------
+# C2: 使わない品種のエラーでは実行を止めない
+# ---------------------------------------------------------------------------
+
+def test_split_by_profile(tmp_path):
+    toml = tmp_path / "c.toml"
+    toml.write_text(textwrap.dedent('''
+        [ini]
+        schema_version = 4
+        [GOOD]
+        section_headers = [["1.部品", 1]]
+        rules = [ [ { mark = "品番", at = [0, 1], name = "pn" } ], [] ]
+        [BAD]
+        section_headers = [["1.部品", 1]]
+        rules = [ [ { mark = "品番(", at = [0, 1], name = "pn" } ], [] ]
+        [ODD]
+        section_headers = [["1.部品", 1]]
+        typo_key = 1
+        rules = [ [ { mark = "[図|品]番", at = [0, 1], name = "pn" } ], [] ]
+        '''), encoding="utf-8")
+    msgs = check_messages(toml)
+    assert sum(1 for lv, _, _ in msgs if lv == "ERROR") == 1   # BAD の正規表現
+
+    mine, others = check.split_by_profile(msgs, {"GOOD"})
+    assert [m for m in mine if m[0] == "ERROR"] == []          # 実行を止めない
+    assert {m[1].split("]")[0] + "]" for m in others} == {"[BAD]", "[ODD]"}
+    assert mine + others == sorted(mine + others, key=msgs.index)
+
+    mine, others = check.split_by_profile(msgs, {"BAD", "GOOD"})
+    assert sum(1 for lv, _, _ in mine if lv == "ERROR") == 1   # 使うなら止める
+
+
+def test_split_by_profile_keeps_file_level_errors(tmp_path):
+    """構文エラーなど品種に属さない指摘は、どの品種で実行しても止める。"""
+    toml = tmp_path / "c.toml"
+    toml.write_text("[P\nbroken", encoding="utf-8")
+    msgs = check_messages(toml)
+    mine, others = check.split_by_profile(msgs, {"P"})
+    assert [lv for lv, _, _ in mine] == ["ERROR"] and others == []
+    assert check.split_by_profile(
+        [("WARN", "[ini]", "x")], {"P"}) == ([("WARN", "[ini]", "x")], [])
+
+
+# ---------------------------------------------------------------------------
+# C5: ダッシュボードのラベル幅とマウスホイール
+# ---------------------------------------------------------------------------
+
+def _measure(text):
+    """全角=12px、半角=6px の等幅フォントを模した幅計算。"""
+    return sum(12 if ord(ch) > 0x2E80 else 6 for ch in text)
+
+
+def test_fit_text_uses_pixel_width_not_character_count():
+    from chozu.uihelpers import fit_text
+    long_ja = "外径寸法公差確認項目その一二三四五六七八九十"     # 22文字
+    # 以前の「20文字で切る」だと 19文字+… = 234px で、142px の列をはみ出す
+    assert _measure(long_ja[:19] + "…") > 142
+    fitted = fit_text(long_ja, 142, _measure)
+    assert fitted.endswith("…") and _measure(fitted) <= 142
+    assert _measure(fitted[:-1] + long_ja[len(fitted) - 1] + "…") > 142  # 最長
+    # 半角なら同じ幅により多くの文字が入る
+    assert len(fit_text("a" * 40, 142, _measure)) > len(fitted)
+
+
+@pytest.mark.parametrize("text", ["", "幅", "S001", "外径(mm)"])
+def test_fit_text_leaves_short_text_alone(text):
+    from chozu.uihelpers import fit_text
+    assert fit_text(text, 142, _measure) == text
+
+
+def test_fit_text_handles_tiny_width():
+    from chozu.uihelpers import fit_text
+    assert fit_text("外径寸法", 5, _measure) == "…"
+
+
+@pytest.mark.parametrize("delta, button, want", [
+    (120, 0, -1), (-120, 0, 1), (360, 0, -3), (-240, 0, 2),   # Windows
+    (3, 0, -1), (-1, 0, 1),                                   # macOS
+    (0, 4, -1), (0, 5, 1),                                    # X11
+    (0, 0, 0),
+])
+def test_wheel_steps(delta, button, want):
+    from chozu.uihelpers import wheel_steps
+    assert wheel_steps(delta=delta, button=button) == want

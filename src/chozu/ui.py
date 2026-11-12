@@ -23,10 +23,10 @@ import tomllib
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from chozu import core, i18n
+from chozu import core, i18n, uihelpers
 from chozu import dashboard as chozu_dashboard
 from chozu import preview as chozu_preview
-from chozu.check import check_messages
+from chozu.check import check_messages, split_by_profile
 from chozu.i18n import t
 
 logger = logging.getLogger("chozu")
@@ -119,7 +119,7 @@ class App(tk.Tk):
         ttk.Checkbutton(row2, text=t("options.debug_log"),
                         variable=self.debug_mode).pack(side="left", **pad)
         ttk.Label(row2, text=t("panel.language")).pack(side="left", **pad)
-        cmb_lang = ttk.Combobox(
+        cmb_lang = self.cmb_lang = ttk.Combobox(
             row2, textvariable=self.language, state="readonly", width=8,
             values=[i18n.language_name(c) for c in i18n.available_languages()])
         cmb_lang.pack(side="left", **pad)
@@ -211,6 +211,12 @@ class App(tk.Tk):
         code = i18n.language_code_of(name) or i18n.get_language()
         if code == i18n.get_language():
             return
+        if self.worker is not None and self.worker.is_alive():
+            # 言語の切り替えは画面を作り直す。実行中に行うと中止ボタンが
+            # 消え、ジョブの状態表示も「待機」に戻ってしまうので受け付けない
+            # (実行中は選択欄自体も無効にしてある。これは念のための二重の守り)。
+            self.language.set(i18n.language_name(i18n.get_language()))
+            return
         prev_key = self._preview_key()
         i18n.set_language(code)
         # 文言はウィジェット生成時に確定するため、作り直す
@@ -276,7 +282,11 @@ class App(tk.Tk):
                        (t("dialog.filter_all"), "*.*")])
         for p in paths:
             profile = self.profile.get()
-            tag = f"{profile}_{Path(p).stem}" if len(paths) > 1 else profile
+            # 出力名は他のジョブと重ならないように決める(重なると後のジョブが
+            # 前のジョブの output_<タグ>.csv を上書きする)。1件だけ追加する
+            # ときは従来どおり品種名だけ ―― ただし既に使われていなければ。
+            tag = uihelpers.job_tag(profile, p, self._taken_tags(),
+                                    prefer_plain=len(paths) == 1)
             iid = self.tree.insert("", "end",
                                    values=(p, profile, tag, t("status.waiting")))
             self.jobs.append({"path": p, "profile": profile,
@@ -297,12 +307,16 @@ class App(tk.Tk):
             return
         profile = self.profile.get()
         for p in paths:
-            tag = f"{profile}_{p.stem}"
+            tag = uihelpers.job_tag(profile, p, self._taken_tags())
             iid = self.tree.insert("", "end",
                                    values=(str(p), profile, tag, t("status.waiting")))
             self.jobs.append({"path": str(p), "profile": profile,
                               "tag": tag, "iid": iid})
         self._log(t("log.folder_added", n=len(paths)))
+
+    def _taken_tags(self) -> list[str]:
+        """登録済みジョブの出力名(新しいジョブの名前が重ならないように使う)。"""
+        return [j["tag"] for j in self.jobs]
 
     def _remove_selected(self) -> None:
         for iid in self.tree.selection():
@@ -314,10 +328,14 @@ class App(tk.Tk):
         self.jobs.clear()
 
     # ------------------------------------------------------- validate / view
-    def _validate(self, silent: bool = False) -> int:
+    def _validate(self, silent: bool = False, profiles=None) -> int:
         """設定TOMLを静的検証し、結果をログに出す。戻り値はエラー件数。
 
         silent=True のときはダイアログを出さない(実行前チェック用)。
+        profiles を渡すと(実行前チェック)、その品種に関わるエラーだけを
+        数える。今回使わない品種のエラーは警告としてログに出すだけにし、
+        関係のない品種の誤りで実行を止めない。検証ボタン(profiles=None)は
+        従来どおり全品種を対象にする。
         """
         toml_path = Path(self.toml_path.get())
         try:
@@ -328,8 +346,19 @@ class App(tk.Tk):
             if not silent:
                 messagebox.showerror(t("validate.title"), str(e))
             return 1
+        others: list = []
+        if profiles is not None:
+            msgs, others = split_by_profile(msgs, profiles)
+        skipped = sum(1 for lv, _, _ in others if lv == "ERROR")
+        if skipped:
+            # 止めはしないが、見落とされないよう先頭にまとめて出す
+            self._log(t("validate.other_profiles", n=skipped))
+        for lv, where, text in others:
+            self._log(t("validate.line",
+                        level="WARN" if lv == "ERROR" else lv,
+                        where=where, text=text))
         errors = sum(1 for lv, _, _ in msgs if lv == "ERROR")
-        warns = len(msgs) - errors
+        warns = len(msgs) - errors + len(others)
         for lv, where, text in msgs:
             self._log(t("validate.line", level=lv, where=where, text=text))
         summary = t("validate.summary", e=errors, w=warns)
@@ -353,6 +382,8 @@ class App(tk.Tk):
             self.btn_cancel.pack_forget()
             self.btn_run.pack(**self._run_btn_pack)
             self.btn_run.config(state="normal")
+        # 実行中は言語を切り替えられないようにする(_on_language_change 参照)
+        self.cmb_lang.config(state="disabled" if running else "readonly")
 
     def _cancel(self) -> None:
         """実行の中止を要求する。
@@ -399,7 +430,8 @@ class App(tk.Tk):
         # 実行前の自動検証。設定にエラーがあれば全件実行を止める(無駄防止)。
         if not any(isinstance(h, QueueLogHandler) for h in logger.handlers):
             logger.addHandler(QueueLogHandler(self.q))
-        if self._validate(silent=True) > 0:
+        if self._validate(silent=True,
+                          profiles={j["profile"] for j in self.jobs}) > 0:
             messagebox.showerror(t("validate.blocked_title"),
                                  t("validate.blocked"))
             return
