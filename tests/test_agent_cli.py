@@ -830,3 +830,165 @@ def test_every_json_key_is_documented(dataset, tmp_path, capsys):
     missing = sorted(k for k in keys
                      if f'"{k}"' not in text and f"`{k}`" not in text)
     assert not missing, f"リファレンスに無いキー: {missing}"
+
+
+# ---------------------------------------------------------------------------
+# リファレンス3章に書いた挙動が、実装どおりであること
+# ---------------------------------------------------------------------------
+
+def _extract_one(tmp_path, toml_text, build):
+    xlsx, toml = _write(tmp_path, toml_text, build)
+    res = core.extract_workbook(xlsx, "T", toml, workers=1)
+    return res, dict(zip(core._csv_header(res.header_rows), res.rows[0]))
+
+
+def test_ref_range_is_row_major_and_skips_empty(tmp_path):
+    """range: at=[開始行,開始列,終了行,終了列](両端を含む相対位置)。
+    行の中は区切りなしで連結、行と行の間だけ sep。空セルは飛ばす。
+    ignore_words の語も値に入る。cleanup / value_replacements は掛からない。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "表"
+        ws["B2"], ws["C2"] = "a", "b"
+        ws["C3"] = "(c)"                 # B3 は空。括弧は剥がされない
+        ws["B4"], ws["D4"] = "無視語", "範囲外"
+        ws["B5"] = "次の行"              # 終了行より下
+    _, row = _extract_one(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [T]
+        section_headers = [["__none__", 1]]
+        ignore_words = [["無視語"], []]
+        value_replacements = [["a", "X"]]
+        rules = [[
+          { mark = "表", at = [1, 1, 3, 2], name = "t", mode = "range", sep = "|" },
+          { mark = "表", at = [1, 1, 3, 2], name = "d", mode = "range" },
+        ], []]
+        ''', build)
+    assert row["t"] == "ab|(c)|無視語"
+    assert row["d"] == "ab/(c)/無視語"          # sep の既定は "/"
+
+
+def test_ref_section_header_is_exact_match_of_first_cell(tmp_path):
+    """見出しは正規表現ではなく、行の先頭セルとの完全一致(正規化・前後の
+    空白除去の後)。同じ番号の見出しが複数あれば最初の行から始まる。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"], ws["B1"] = "品番", "P"
+        ws["A3"] = "1.部品表"            # 前方一致では見出しにならない
+        ws["A4"], ws["B4"] = "幅", "先"
+        ws["B5"] = "1.部品"              # 行の先頭セルではない
+        ws["A6"] = " １．部品 "          # 全角・空白つき → 一致する
+        ws["A7"], ws["B7"] = "幅", "中"
+        ws["A8"] = "1.部品"              # 2つ目 → 区切りにならない
+        ws["A9"], ws["B9"] = "長さ", "後"
+    res, row = _extract_one(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [T]
+        section_headers = [["1.部品", 1], ["1\\\\.部.*", 1]]
+        rules = [[
+          { mark = "品番", at = [0, 1], name = "pn" },
+        ], [
+          { mark = "幅", at = [0, 1], name = "w" },
+          { mark = "長さ", at = [0, 1], name = "len" },
+        ]]
+        ''', build)
+    assert row["w"] == "中" and row["len"] == "後"
+    unused = {n.pattern for n in res.ngs if n.ng_type == "UNUSED"}
+    assert {"1.部品表", "幅", "先"} <= unused      # セクション0の余り
+    assert "1.部品" not in unused                  # 見出しのセルは余りにしない
+
+
+def test_ref_rule_groups_and_auto_labels(tmp_path):
+    """rule_groups は rules(セクションごとのリスト)だけを持つ。取り込んだ
+    ルールが先、プロファイル自身のルールが後。セクション名は自動で付く。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"], ws["B1"] = "品番", "P"
+        ws["A2"], ws["B2"] = "日付", "D"
+        ws["A3"] = "1.部品"
+        ws["A4"], ws["B4"] = "幅", "W"
+    res, row = _extract_one(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [rule_groups.common]
+        rules = [[ { mark = "品番", at = [0, 1], name = "pn" } ]]
+        ignore_words = [["日付"]]
+        [T]
+        include = ["common"]
+        section_headers = [["1.部品", 1], ["１．部品表", 1]]
+        rules = [[
+          { mark = "日付", at = [0, 1], name = "date", column = "発行日" },
+        ], [
+          { mark = "幅", at = [0, 1], name = "w" },
+        ]]
+        ''', build)
+    # 各セクションの末尾に診断列が2つ付く
+    head = core._csv_header(res.header_rows)
+    assert head[1:] == ["pn", "発行日", "missing_info0", "missing_info1",
+                             "w", "missing_info0", "missing_info1"]
+    assert res.profile.section_names == ["0.概要", "1.部品"]
+    # rule_groups の ignore_words は読まれない(rules だけ)
+    assert res.profile.ignore_words[0] == set()
+
+
+def test_ref_output_columns_only_renames(tmp_path):
+    """output_columns は見出しを被せるだけ。並べ替えはできない。"""
+    def build(wb):
+        ws = wb.active
+        ws["A1"], ws["B1"] = "品番", "P"
+        ws["A2"], ws["B2"] = "幅", "W"
+    res, row = _extract_one(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [T]
+        section_headers = [["__none__", 1]]
+        output_columns = [["概要", ["幅の列", "品番の列"]], ["他", []]]
+        rules = [[
+          { mark = "品番", at = [0, 1], name = "pn" },
+          { mark = "幅", at = [0, 1], name = "w" },
+        ], []]
+        ''', build)
+    assert row["幅の列"] == "P" and row["品番の列"] == "W"   # ルール順のまま
+    assert res.profile.section_names == ["概要", "他"]
+
+
+@pytest.mark.parametrize("name, src, want", [
+    ("ja", "Ａ１ ｶﾞ　ｶﾅ ひら ①", "A1 ガ カナ ひら 1"),
+    ("nfkc", "Ａ１ ｶﾞ", "A1 ガ"),
+    ("casefold", "ＡBc", "abc"),
+    ("none", "Ａ１　", "Ａ１　"),
+])
+def test_ref_text_normalize_strategies(name, src, want):
+    from chozu import text_normalize
+    assert text_normalize.available() == ["casefold", "ja", "nfkc", "none"]
+    assert text_normalize.get(name)(src) == want
+
+
+@pytest.mark.parametrize("src, want", [
+    ("  x  ", "x"),
+    ("(F0012)", "F0012"), ("（F0012）", "F0012"),
+    ("(a)(b)", "(a)(b)"), ("[x]", "[x]"),
+    ("A,A", "A"), ("A、B，A", "A,B"), ("A,B", "A,B"),
+])
+def test_ref_cleanup_steps(src, want):
+    assert core.clean_value(src) == want
+
+
+def test_ref_main_csv_layout(dataset):
+    """本体CSV: 必須NGは値の欄に種別が入り、診断列に NG1 の項目名と余りセル。"""
+    xlsx, toml = dataset
+    res = core.extract_workbook(xlsx, "TEST", toml, workers=1)
+    head = core._csv_header(res.header_rows)
+    ng = next(r for r in res.rows if r[0] == "NG_SHEET")
+    assert ng[head.index("品番")] == "NG2"
+    assert ng[head.index("試験時間")] == "NG1"
+    last = len(head) - 1 - head[::-1].index("missing_info0")
+    assert ng[last] == "test_time"                 # 2.検査 の NG1 の name
+    ok = next(r for r in res.rows if r[0] == "OK_SHEET")
+    assert "NG1" not in ok and "NG2" not in ok
+    opt = core.ExtractOptions(ng_placeholders=False)
+    res = core.extract_workbook(xlsx, "TEST", toml, options=opt, workers=1)
+    ng = next(r for r in res.rows if r[0] == "NG_SHEET")
+    assert ng[head.index("品番")] == "" and ng[last] == "test_time"

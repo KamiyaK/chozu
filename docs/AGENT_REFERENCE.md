@@ -104,16 +104,16 @@ equals = "a"
 
 | Key | Type | Default | Note |
 |---|---|---|---|
-| `section_headers` | `[[str, int], ...]` | — | header text → section index |
+| `section_headers` | `[[str, int], ...]` | — | header text → section index (≥ 1). **Plain text, exact match — not a regex.** See §3.4 |
 | `rules` | `[[table, ...], ...]` | — | outer index = section |
-| `output_columns` | `[[str, [str,...]], ...]` | auto | auto-derived from `column`/`name`. If given: section count must equal the number of `rules` groups, and each section's column count must equal its rules with `output=true` — otherwise ProfileError (columns would shift). Listing an `output=false` rule's column → ProfileError |
-| `ignore_words` | `[[str,...], ...]` | `[]` per section | values excluded from UNUSED |
+| `output_columns` | `[[str, [str,...]], ...]` | auto | **Omit it** — see §3.6. Auto-derived from `column`/`name`. If given: section count must equal the number of `rules` groups, and each section's column count must equal its rules with `output=true` — otherwise ProfileError (columns would shift). Listing an `output=false` rule's column → ProfileError |
+| `ignore_words` | `[[str,...], ...]` | `[]` per section | outer index = section. A cell whose whole normalized text equals one of these is not reported as UNUSED. Exact match, not regex. No other effect (a rule can still read the cell) |
 | `skip_sheets` | `[str, ...]` | `[]` | sheet names to skip entirely |
-| `value_replacements` | `[[regex, repl], ...]` | `[]` | applied to extracted values |
-| `cleanup` | `[str, ...]` | all | `strip`, `unwrap_brackets`, `dedupe_list` |
-| `text_normalize` | `str` | `"ja"` | cell-value normalization strategy |
+| `value_replacements` | `[[regex, repl], ...]` | `[]` | `re.sub` on extracted values, after `cleanup`. See §3.7 |
+| `cleanup` | `[str, ...]` | all three | subset of `strip`, `unwrap_brackets`, `dedupe_list`. See §3.7 |
+| `text_normalize` | `str` | `"ja"` | `"ja"` \| `"nfkc"` \| `"casefold"` \| `"none"`. See §3.7 |
 | `scan_missing_sections` | `bool` | `false` | see §3.5 |
-| `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error |
+| `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error. See §3.8 |
 | `when` | table | `{}` | conditions, see §4 |
 
 ### 3.2 Rule keys (v4 inline table)
@@ -124,7 +124,7 @@ Unknown keys → ERROR from `chozu check`. Valid set:
 | Key | Type | Default | Semantics |
 |---|---|---|---|
 | `mark` | regex str | **required** | landmark. Matched with `re.match` (prefix) against the normalized cell text. A mark that prefix-matches another rule's label in the same section (`外径` vs `外径公差`) silently takes that rule's value when the longer label comes first — `check` warns; anchor it as `外径$` |
-| `at` | `[int,int]` or `[int,int,int,int]` | **required** | `[dRow, dCol]`; for `mode="range"` 4 elements. `"F"` = to end of section/sheet |
+| `at` | `[int,int]` or `[int,int,int,int]` | **required** | `[dRow, dCol]` from the landmark cell to the value cell; negative = up/left. For `mode="range"`: `[dRow_start, dCol_start, dRow_end, dCol_end]`, see "`mode = "range"`" below |
 | `name` | str | **required** | identifier; also default column name; referenced by `when.rule` |
 | `mode` | `"text"`\|`"date"`\|`"format"`\|`"range"` | `"text"` | `date`→`YYYY-MM-DD`; `format`→reproduce number format; `range`→join cells |
 
@@ -139,9 +139,34 @@ to survey which formats a real workbook actually contains.
 | `occ` | int != 0 | `1` | which match. **Negative counts from the end**: `-1` = last. Non-adopted duplicate landmarks remain `UNUSED` — suppress with `ignore_words` or a consume-only rule if that is noise |
 | `required` | bool \| condition-name | `true` (`false` if `output=false`) | see §4 |
 | `column` | str | value of `name` | CSV header |
-| `sep` | str | — | joiner for `mode="range"` (NOT inside `at`) |
+| `sep` | str | `"/"` | joiner between **rows** for `mode="range"` (NOT inside `at`) |
 | `allow_empty` | bool | `false` | landmark found + value empty ⇒ no NG2/NG12, cell consumed, excluded from coverage. NG1/NG11 still reported |
 | `output` | bool | `true` | `false` ⇒ **no CSV column**, but cells are consumed so they leave UNUSED. Use for approval stamps / boilerplate |
+
+**`mode = "range"`.** `at = [dRow_start, dCol_start, dRow_end, dCol_end]` — two corners,
+each an offset from the landmark cell, **both inclusive**. Not height/width.
+
+```
+landmark at A1, at = [1, 1, 3, 2]  →  rows 2..4, columns B..C
+```
+
+- `"F"` as `dRow_end` = down to the last row of the section; as `dCol_end` = right to the
+  last used column of the sheet. (`"F"` in a start position means 0 and `check` warns.)
+- With `dRow_end = "F"` the range also **stops before the first later row that holds another
+  rule's landmark** (same section). Without this an open range would swallow the following
+  items. A numeric `dRow_end` is taken literally.
+- Join order is **row-major**: within a row, cells are concatenated left to right with
+  **no separator**; rows are joined with `sep`. Rows with no value contribute nothing
+  (no empty segment, no trailing `sep`).
+- Skipped: empty cells, cells whose text is `None`/`none`/`NULL`/blank, and the landmark
+  cell itself. **Not skipped: `ignore_words`** — those only affect UNUSED reporting.
+- No value in the whole range ⇒ NG2/NG12.
+- `cleanup` and `value_replacements` are **not applied** to range values.
+- Values are the original cell text (`mode="text"` rendering), not the normalized text.
+
+```toml
+{ mark = "特記事項", at = [1, 0, "F", 3], name = "notes", mode = "range", sep = "\n" }
+```
 
 ### 3.3 Regex ⇄ TOML quoting (frequent generation bug)
 
@@ -166,11 +191,36 @@ Literal strings cannot contain `'`. Only then fall back to `"..."` with `\\`.
 | `防振クリップ*` | `プ` repeated 0+ times | `防振クリップ.*` |
 | `(株)` | group capturing `株` | `\(株\)` |
 
-### 3.4 Section ranges
+### 3.4 Section headers and ranges
 
-Section _n_ spans from its detected header row to the row before the next detected header.
-Section 0 = row 1 to the row before the first detected header.
-**Header not found ⇒ empty range ⇒ every rule in it yields NG1.**
+**How a header is recognized.** For each row, only its **first non-empty cell** is looked
+at. The row is a header if that cell's normalized, whitespace-trimmed text is **equal** to
+a `section_headers` text (normalized and trimmed the same way). No regex, no prefix or
+substring match.
+
+| Sheet cell (first in row) | `section_headers` text | Header? |
+|---|---|---|
+| `1.部品` | `"1.部品"` | yes |
+| ` １．部品 ` (full-width, padded) | `"1.部品"` | yes — normalization (§3.7) makes them equal |
+| `1.部品表` | `"1.部品"` | **no** — add `["1.部品表", 1]` |
+| `1.部品` in column B, something else in column A | `"1.部品"` | **no** — not the first cell of the row |
+| `1.部品` | `"1\\.部.*"` | **no** — the text is not a regex |
+
+To absorb 表記ゆれ, list every variant with the same index:
+`[["1.部品", 1], ["1.部品表", 1], ["部品", 1]]`. Two texts that normalize to the same string
+but carry different indexes → ProfileError. `preview --suggest` proposes the line to add (§6.1).
+
+**Ranges.** Section _n_ spans from its header row to the row before the next detected header.
+Section 0 (implicit, never listed in `section_headers`) = row 1 to the row before the first
+detected header.
+
+- The same header appearing twice on a sheet: the **first** row starts the section; later
+  occurrences are ordinary rows inside whatever section contains them (not an error, not UNUSED).
+- **Header not found ⇒ empty range ⇒ every rule in it yields NG1/NG11.**
+- Indexes must be contiguous from 1 in practice: `rules` needs exactly
+  `max(index) + 1` groups (more → ProfileError; fewer → the missing sections extract nothing).
+- A sheet with no headers at all is one big section 0. For such forms use one placeholder
+  header that never occurs, e.g. `section_headers = [["__none__", 1]]`, `rules = [[…], []]`.
 
 ### 3.5 `scan_missing_sections`
 
@@ -181,7 +231,100 @@ any cell (landmark or value) another section already used; UNUSED is reported on
 detected section that owns the row. In trace JSON a rescued section has `"rescued": true` and
 `"detected": false` even though its range is non-empty.
 Opt-in because it raises the chance of grabbing a neighbouring section's label.
-**Prefer fixing the header regex; this is a fallback.**
+**Prefer adding the header variant to `section_headers` (§3.4); this is a fallback.**
+
+### 3.6 Section labels and `output_columns`
+
+Each section has a label. It appears as `section` in the NG report and in JSON, never in the
+main CSV. Without `output_columns` it is the first `section_headers` text for that index, and
+`"0.概要"` for section 0. Column headers come from each rule's `column` (default: `name`).
+
+`output_columns = [[label, [header, ...]], ...]` overrides both, **positionally**: entry _i_
+is section _i_ (entry 0 = section 0; give it any label, e.g. `"0.概要"`), and its headers are
+laid over that section's `output = true` rules in rule order.
+
+- It **cannot reorder or drop columns** — column order is always rule order. A header list
+  in a different order silently mislabels the values.
+- It adds nothing `column` cannot do, and every rule edit must be mirrored in it
+  (count mismatch → ProfileError).
+
+**When generating a config: do not emit `output_columns`.** Use `column` for header text.
+Keep it only when editing an existing config that already has it.
+
+### 3.7 Normalization and cleanup
+
+Two different things, applied at different points:
+
+| | Applied to | Purpose |
+|---|---|---|
+| `text_normalize` | every **string cell** as it is read | what `mark`, `section_headers`, `ignore_words` are matched against |
+| `cleanup`, `value_replacements` | the **extracted value** of non-range rules | tidy the output |
+
+**`text_normalize`** (number/date cells are not normalized; they become text as `450`, `8.5`):
+
+| Value | Effect |
+|---|---|
+| `"ja"` (default) | Unicode NFKC, except hiragana/katakana/`ー` in U+3040–U+30FF are left as they are. So: full-width alphanumerics and symbols → half-width (`Ａ１`→`A1`, `（`→`(`, `：`→`:`, `．`→`.`), ideographic space → ASCII space, half-width kana → full-width (`ｶﾞ`→`ガ`), compatibility characters decomposed (`①`→`1`, `㎜`→`mm`) |
+| `"nfkc"` | plain NFKC (differs from `"ja"` only for a few kana compatibility forms) |
+| `"casefold"` | NFKC + case-insensitive (`ABC`→`abc`); write `mark` in lower case |
+| `"none"` | no change |
+
+Consequences for writing `mark`:
+- Write `mark` in **normalized form**: half-width digits/letters/parentheses/colon, full-width
+  kana. `'外径\(mm\)'` matches a cell showing `外径（ｍｍ）`; `'外径（mm）'` never matches.
+  (`section_headers` and `ignore_words` texts are normalized for you; `mark` is a regex and is not.)
+- Whitespace is **not removed or collapsed** — `品 番` stays `品 番`. Use `'品\s*番'`.
+- Leading/trailing whitespace of a cell is kept for `mark` matching (`re.match` anchors at
+  position 0, so a leading space defeats `'品番'`); it is trimmed only for header and
+  `ignore_words` comparison.
+- Do not guess: `chozu dump` prints the normalized `text` of every cell (§6.5).
+
+The extracted **value** keeps the cell's original notation (`mode="text"` returns `ＡＢ-1`
+as written); normalization is for matching only.
+
+**`cleanup`** steps run in this fixed order, then `value_replacements`:
+
+| Step | Effect | Examples |
+|---|---|---|
+| `strip` | trim surrounding whitespace | `" x "`→`x` |
+| `unwrap_brackets` | remove **one** pair of round brackets `()` / `（）` enclosing the **whole** value, only if no other round bracket is inside | `(F0012)`→`F0012`; `(a)(b)`, `[x]`, `F(12)` unchanged |
+| `dedupe_list` | split on `,` `、` `，`; **only if a duplicate exists**, drop duplicates (first kept) and rejoin with `,` | `A,A`→`A`; `A、B，A`→`A,B`; `A,B` unchanged |
+
+`cleanup = []` disables all three. If the result would be empty, the original value is kept.
+`value_replacements = [[regex, repl], ...]` is `re.sub` (anywhere in the value, all
+occurrences), applied in list order. CLI `--no-clean-values` turns off both. The trace
+shows `raw_value` (before) and `value` (after).
+
+### 3.8 `rule_groups` (shared rules)
+
+```toml
+[ini]
+schema_version = 4
+
+[rule_groups.common]
+rules = [
+  [ { mark = '品\s*番', at = [0, 1], name = "part_no" } ],   # section 0
+  [ { mark = "材料", at = [0, 2], name = "material" } ],      # section 1
+]
+
+[SPEC]
+include = ["common"]
+section_headers = [["1.部品", 1]]
+rules = [
+  [ { mark = "発行日", at = [0, 1], name = "issue_date", mode = "date" } ],
+  [ { mark = "幅", at = [0, 2], name = "width" } ],
+]
+```
+
+- A group has **one key: `rules`**, with the same shape as a profile's `rules` (outer index =
+  section). `ignore_words`, `when`, `section_headers` etc. inside a group are ignored — put
+  them in the profile.
+- Result per section: rules of the included groups (in `include` order) **first**, then the
+  profile's own. CSV column order follows. Above: `part_no, issue_date | material, width`.
+- No override: an identical rule in two places → ProfileError. A group may use fewer
+  sections than the profile; it may not use more.
+- A profile must still define `section_headers` and `rules` itself (`rules = [[], []]` is fine).
+- `chozu check <toml> --resolve SPEC` prints the merged rule list with each rule's origin.
 
 ---
 
@@ -444,7 +587,27 @@ Without `--suggest` neither `suggest` nor any `suggestions` key is present.
 | `regex-star-after-char` | WARN | `事項*` — `*` repeats one character (two fixes offered) |
 | `mark-prefix-shadow` | WARN | `mark` also prefix-matches another rule's label in the same section → silent wrong value (fix offered: append `$`) |
 
-### 6.3 NG report CSV
+### 6.3 Output CSVs
+
+**Main CSV** (`output_<tag>.csv`, UTF-8 with BOM) — one header row, one row per sheet:
+
+```
+<sheet>, <section 0 rule columns…>, missing_info0, missing_info1,
+         <section 1 rule columns…>, missing_info0, missing_info1, …
+```
+
+- Column 1 is the sheet name (with `--merge`: source file, then sheet name).
+- One column per `output = true` rule, in section order then rule order.
+- Each section ends with two diagnostic columns, **named identically in every section**
+  (address them by position, not by name): `missing_info0` = `name`s of that section's
+  required rules that got NG1, joined with `/`; `missing_info1` = that section's UNUSED cell
+  texts, joined with `/`.
+- A required rule with no value holds the literal text `NG1` or `NG2` in its cell
+  (`--no-ng-in-csv` leaves it empty). Optional rules with no value are empty.
+  **Filter these markers out before treating the column as data**, or use the NG report.
+
+**NG report** (`output_<tag>_ng.csv`):
+
 
 Columns (positional; header text is localized, **NG codes are not**):
 `sheet, section, name, ng_type, pattern, required`.
@@ -752,8 +915,9 @@ Given a complaint "value X is not extracted":
 
    candidate_count == 0
      → landmark never matched.
-       a. Is the rule's section "detected": false?    → header regex broken,
-                                                        or set scan_missing_sections
+       a. Is the rule's section "detected": false?    → the header text on this sheet
+                                                        differs: add the variant to
+                                                        section_headers (§3.4)
        b. Compare "pattern" against the actual cell text → 表記ゆれ: spaces,
           full/half width, kana, brackets, trailing colon. Get the real string from
           `chozu dump <xlsx> <PROFILE> --sheet <S>` ("text" is what the regex sees),
