@@ -626,6 +626,7 @@ def test_check_rule_origin_points_at_rule_group(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 
 def _suggest_book(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     def build(wb):
         ws = wb.active
         ws.title = "S"
@@ -696,3 +697,136 @@ def test_trace_suggestion_fixes_the_ng(tmp_path, capsys):
     rules = {r["name"]: r for r in d2["rules"]}
     assert rules["od"]["value"] == "12" and rules["od"]["ng"] is None
     assert d2["sections"][1]["detected"] is True
+
+
+# ---------------------------------------------------------------------------
+# D7: リファレンスの同梱と、実装との一致
+# ---------------------------------------------------------------------------
+
+import re
+from pathlib import Path
+
+import chozu
+from chozu import guide
+
+_DOC = Path("docs/AGENT_REFERENCE.md")
+
+
+def test_bundled_reference_is_identical_to_docs():
+    """同梱する写しは原本(docs/)と1バイトも違わない。
+
+    docs/ を直したら、同じ内容を src/chozu/AGENT_REFERENCE.md にも置く。
+    """
+    if not _DOC.exists():
+        pytest.skip("リポジトリの外で実行している")
+    assert guide.path().read_bytes() == _DOC.read_bytes()
+
+
+def test_reference_version_matches_package():
+    m = re.search(r"^Version: (\S+)", guide.text(), re.M)
+    assert m and m.group(1) == chozu.__version__
+
+
+def test_agent_guide_command(capsys):
+    code, out = _run(capsys, "agent-guide")
+    assert code == 0 and out == guide.text()
+    code, out = _run(capsys, "agent-guide", "--toc")
+    assert out.splitlines()[4] == "5. CLI" and len(out.splitlines()) == 10
+    code, out = _run(capsys, "agent-guide", "--section", "5")
+    assert out.startswith("## 5. CLI\n") and "## 6." not in out
+    assert not out.rstrip().endswith("---")
+    code, out = _run(capsys, "agent-guide", "--path")
+    assert Path(out.strip()).is_file()
+    assert cli.main(["agent-guide", "--section", "99"]) == 1
+    capsys.readouterr()
+
+
+def _documented_flags():
+    """5章の使い方から {コマンド: {--flag, ...}} を取り出す。"""
+    block = re.search(r"## 5\. CLI\n\n```\n(.*?)```", guide.text(), re.S)
+    out, cmd = {}, None
+    for line in block.group(1).splitlines():
+        m = re.match(r"chozu (\S+)", line)
+        if m:
+            cmd = m.group(1)
+        out.setdefault(cmd, set()).update(re.findall(r"--[a-z][a-z-]*", line))
+    return out
+
+
+@pytest.mark.parametrize("cmd", ["extract", "preview", "check", "dump", "try",
+                                 "diff", "formats", "init", "fmt",
+                                 "agent-guide"])
+def test_documented_flags_exist(cmd, capsys):
+    """リファレンスに書いたオプションは、実際のコマンドが受け付ける。"""
+    flags = _documented_flags()[cmd]
+    with pytest.raises(SystemExit):
+        cli.main([cmd, "--help"])
+    helptext = capsys.readouterr().out
+    missing = {f for f in flags if not re.search(re.escape(f) + r"\b", helptext)}
+    assert not missing, f"{cmd}: リファレンスにあるが実装に無い: {missing}"
+
+
+def test_every_check_code_is_documented():
+    src = Path(check.__file__).read_text(encoding="utf-8")
+    codes = set(re.findall(r'"([a-z]+(?:-[a-z]+)+)"', src))
+    codes = {c for c in codes if not c.startswith(("utf-", "set-"))}
+    assert "mark-prefix-shadow" in codes and len(codes) >= 15
+    doc = guide.text()
+    assert not {c for c in codes if f"`{c}`" not in doc}
+    for action in set(re.findall(r'"action": "([a-z_]+)"', src)):
+        assert f"`{action}`" in doc, action
+
+
+def _keys(obj, out=None):
+    """入れ子の辞書・リストに現れるキーを全部集める。"""
+    out = set() if out is None else out
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.add(k)
+            _keys(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _keys(v, out)
+    return out
+
+
+def test_every_json_key_is_documented(dataset, tmp_path, capsys):
+    """実際に出力するJSONのキーは、すべてリファレンスに載っている。"""
+    xlsx, toml = dataset
+    other = tmp_path / "copy.xlsx"
+    other.write_bytes(xlsx.read_bytes())
+    docs = []
+    _, d = _json(capsys, "extract", xlsx, other, "TEST", "--toml", toml,
+                 "--out-dir", tmp_path / "m", "--workers", "1", "--merge",
+                 "--format", "json")
+    docs.append(d)
+    _, d = _json(capsys, "extract", xlsx, "TEST", "--toml", toml, "--out-dir",
+                 tmp_path / "a", "--workers", "1", "--format", "json")
+    docs.append(d)
+    old_ng = d["files"][0]["ng_csv"]
+    docs += _dump_lines(capsys, xlsx, "TEST", "--toml", toml, "--rows", "1-12")
+    docs.append(_json(capsys, "dump", xlsx, "--list")[1])
+    docs.append(_json(capsys, "try", xlsx, "TEST", "--toml", toml, "--rule",
+                      '{ mark = "品番$", at = [0, 1], name = "part_no" }',
+                      "--replace", "part_no", "--format", "json")[1])
+    new_ng = _ng_csv(tmp_path, "new", toml, xlsx, lambda t: t.replace(
+        'mark = "幅"', 'mark = "幅は無い"'))
+    docs.append(_json(capsys, "diff", old_ng, new_ng, "--format", "json")[1])
+    docs.append(_json(capsys, "extract", xlsx, "NOPE", "--toml", toml,
+                      "--format", "json")[1])
+    docs.append(_json(capsys, "check", toml, "--format", "json")[1])
+    xs, ts = _suggest_book(tmp_path / "s")
+    docs += _trace(tmp_path, capsys, xs, ts, "--suggest")
+
+    kinds = {d.get("kind") for d in docs}
+    assert {"extract_result", "sheet_dump", "sheet_list", "try_result",
+            "ng_diff", "error"} <= kinds
+    text = guide.text()
+    keys = set()
+    for d in docs:
+        _keys(d, keys)
+    # by_type の中身(NG種別)はキーではなく値の分類
+    keys -= {"NG1", "NG2", "NG11", "NG12", "UNUSED"}
+    missing = sorted(k for k in keys
+                     if f'"{k}"' not in text and f"`{k}`" not in text)
+    assert not missing, f"リファレンスに無いキー: {missing}"
