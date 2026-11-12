@@ -449,3 +449,250 @@ def test_diff_limit_and_missing_file(dataset, tmp_path, capsys):
     assert d["truncated"] is False
     assert cli.main(["diff", str(old), str(tmp_path / "none.csv")]) == 1
     capsys.readouterr()
+
+
+# ---------------------------------------------------------------------------
+# D4: check の指摘に固定のコードと、機械が読める修正案
+# ---------------------------------------------------------------------------
+
+from chozu import check
+
+
+def _check_json(tmp_path, capsys, body):
+    toml = tmp_path / "c.toml"
+    toml.write_text(textwrap.dedent(body), encoding="utf-8")
+    _, d = _json(capsys, "check", toml, "--format", "json")
+    return toml, d
+
+
+_SHADOW = '''
+    [ini]
+    schema_version = 4
+    [T]
+    section_headers = [["__none__", 1]]
+    output_columns = [["0", ["外径", "外径公差"]], ["1", []]]
+    rules = [[
+      { mark = "外径", at = [0, 1], name = "od" },
+      { mark = "外径公差", at = [0, 1], name = "od_tol" },
+    ], []]
+    '''
+
+
+def test_check_prefix_shadow_has_code_and_fix(tmp_path, capsys):
+    toml, d = _check_json(tmp_path, capsys, _SHADOW)
+    (m,) = d["messages"]
+    assert m["level"] == "WARN" and m["code"] == "mark-prefix-shadow"
+    assert (m["profile"], m["section"], m["rule_index"]) == ("T", 0, 0)
+    assert m["rule"] == {"name": "od", "mark": "外径", "origin": "[T] rules"}
+    assert m["fixes"] == [{"action": "set_rule_key", "key": "mark",
+                           "old": "外径", "new": "外径$"}]
+    # 修正案を機械的に当てると、指摘が消える
+    fix = m["fixes"][0]
+    text = toml.read_text(encoding="utf-8").replace(
+        f'mark = "{fix["old"]}",', f'mark = "{fix["new"]}",')
+    toml.write_text(text, encoding="utf-8")
+    assert check.check_messages(toml) == []
+
+
+def test_check_regex_findings_offer_fixes(tmp_path, capsys):
+    _, d = _check_json(tmp_path, capsys, '''
+        [ini]
+        schema_version = 4
+        [T]
+        section_headers = [["__none__", 1]]
+        output_columns = [["0", ["a", "b"]], ["1", []]]
+        rules = [[
+          { mark = "[図|品]番", at = [0, 1], name = "a" },
+          { mark = "特記事項*", at = [0, 1], name = "b" },
+        ], []]
+        ''')
+    by_code = {m["code"]: m for m in d["messages"]}
+    assert by_code["regex-pipe-in-class"]["fixes"] == [
+        {"action": "set_rule_key", "key": "mark", "old": "[図|品]番",
+         "new": "(図|品)番"}]
+    star = by_code["regex-star-after-char"]["fixes"]
+    assert [f["new"] for f in star] == ["特記事項.*", "特記事項\\*"]
+    assert all(f["note"] for f in star)         # 候補が複数 → 違いを説明
+    assert by_code["regex-star-after-char"]["rule"]["name"] == "b"
+
+
+def test_check_typo_fixes_and_codes(tmp_path, capsys):
+    _, d = _check_json(tmp_path, capsys, '''
+        [T]
+        section_headers = [["__none__", 1]]
+        output_columns = [["0", ["a"]], ["1", []]]
+        rules = [[
+          { mark = "品番", at = [0, 1], name = "part_no", required = "c" },
+        ], []]
+        ignore_word = [[], []]
+        zzz = 1
+        [T.when.c]
+        rule = "part_n"
+        equals = "x"
+        ''')
+    by_code = {}
+    for m in d["messages"]:
+        by_code.setdefault(m["code"], []).append(m)
+    assert by_code["schema-version-missing"][0]["fixes"] == [
+        {"action": "set_key", "table": "ini", "key": "schema_version",
+         "new": 4}]
+    unknown = {m["message"]: m["fixes"] for m in by_code["unknown-key"]}
+    assert [{"action": "rename_key", "old": "ignore_word",
+             "new": "ignore_words"}] in unknown.values()
+    assert [] in unknown.values()               # zzz には近い候補が無い
+    # 読み込めない設定は、読み込みエラーの文言をそのまま返す(修正案なし)
+    (load,) = by_code["profile-load"]
+    assert load["level"] == "ERROR" and "part_n" in load["message"]
+    assert load["fixes"] == [] and d["ok"] is False
+
+
+def test_check_every_message_has_a_code(tmp_path, capsys):
+    cases = ['''
+        [ini]
+        schema_version = 99
+        ''', "[T\n", '''
+        [ini]
+        schema_version = 4
+        [T]
+        section_headers = [["h", 1]]
+        output_columns = [["0", ["a", "a2", "a3"]], ["1", []]]
+        rules = [[
+          { mark = "x", at = [0, 1], name = "a" },
+          { mark = "x", at = [0, 2], name = "a" },
+          { mark = "y", at = ["F", 1], name = "a" },
+        ], []]
+        [T.when.unused]
+        rule = "a"
+        equals = ""
+        ''', '''
+        [ini]
+        schema_version = 4
+        [T]
+        section_headers = [["h", 1]]
+        rules = [[ { mark = "(", at = [0, 1], name = "a" } ], []]
+        ''']
+    seen = set()
+    for i, body in enumerate(cases):
+        sub = tmp_path / str(i)
+        sub.mkdir()
+        _, d = _check_json(sub, capsys, body)
+        assert d["messages"], body
+        for m in d["messages"]:
+            assert m["code"], m
+            assert isinstance(m["fixes"], list)
+            seen.add(m["code"])
+    assert {"schema-version-unsupported", "no-profiles", "toml-syntax",
+            "name-duplicate-in-condition",
+            "offset-open-start", "condition-unused",
+            "condition-empty-compare", "profile-load"} <= seen
+    code, d = _json(capsys, "check", tmp_path / "none.toml",
+                    "--format", "json")
+    assert code == 1 and d["messages"][0]["code"] == "file-not-found"
+
+
+def test_check_messages_still_unpack_as_triples(tmp_path):
+    toml = tmp_path / "c.toml"
+    toml.write_text(textwrap.dedent(_SHADOW), encoding="utf-8")
+    msgs = check.check_messages(toml)
+    (level, where, text), = msgs
+    assert level == "WARN" and where == "[T] rules[0][0]" and "外径$" in text
+    assert msgs[0] == ("WARN", where, text) and len(msgs[0]) == 3
+    assert msgs[0].code == "mark-prefix-shadow"
+    mine, others = check.split_by_profile(msgs, ["T"])
+    assert mine[0].code == "mark-prefix-shadow" and others == []
+
+
+def test_check_rule_origin_points_at_rule_group(tmp_path, capsys):
+    """include したルールへの指摘は、出どころ(rule_groups)が分かる。"""
+    _, d = _check_json(tmp_path, capsys, '''
+        [ini]
+        schema_version = 4
+        [rule_groups.common]
+        rules = [[
+          { mark = "外径", at = [0, 1], name = "od" },
+          { mark = "外径公差", at = [0, 1], name = "od_tol" },
+        ]]
+        [T]
+        section_headers = [["__none__", 1]]
+        include = ["common"]
+        rules = [[], []]
+        ''')
+    (m,) = [m for m in d["messages"] if m["code"] == "mark-prefix-shadow"]
+    assert m["rule"]["origin"] == "[rule_groups.common] rules"
+
+
+# ---------------------------------------------------------------------------
+# D6: --suggest のニアミス候補をトレースJSONにも入れる
+# ---------------------------------------------------------------------------
+
+def _suggest_book(tmp_path):
+    def build(wb):
+        ws = wb.active
+        ws.title = "S"
+        ws["A1"], ws["B1"] = "品番", "P-1"
+        ws["A2"], ws["B2"] = "外径寸法", 12    # 設定は "外径$"
+        ws["A4"] = "1. 部品表"                # 設定は "1.部品"
+    return _write(tmp_path, '''
+        [ini]
+        schema_version = 4
+        [T]
+        section_headers = [["1.部品", 1]]
+        output_columns = [["0", ["品番", "外径"]], ["1.部品", ["幅"]]]
+        rules = [[
+          { mark = "品番", at = [0, 1], name = "pn" },
+          { mark = "外径$", at = [0, 1], name = "od" },
+        ], [
+          { mark = "幅", at = [0, 1], name = "w" },
+        ]]
+        ''', build)
+
+
+def _trace(tmp_path, capsys, xlsx, toml, *extra):
+    out = tmp_path / "trace.jsonl"
+    code, _ = _run(capsys, "preview", xlsx, "T", "--toml", toml, "--format",
+                   "jsonl", "-o", out, *extra)
+    assert code == 0
+    return [json.loads(x) for x in
+            out.read_text(encoding="utf-8").splitlines()]
+
+
+def test_trace_json_carries_suggestions_when_asked(tmp_path, capsys):
+    xlsx, toml = _suggest_book(tmp_path)
+    (d,) = _trace(tmp_path, capsys, xlsx, toml, "--suggest")
+    assert d["suggest"] is True
+    rules = {r["name"]: r for r in d["rules"]}
+    (s,) = rules["od"]["suggestions"]
+    assert s["a1"] == "A2" and s["text"] == "外径寸法"
+    assert s["proposed_mark"] == "外径$|外径寸法" and s["impact_count"] == 1
+    assert s["impact"][0]["a1"] == "A2"
+    assert "suggestions" not in rules["pn"]          # NG1 でないルールには無い
+    (h,) = d["sections"][1]["suggestions"]
+    assert h["a1"] == "A4" and h["similar_to"] == "1.部品"
+    assert h["proposed_header"] == '["1. 部品表", 1],'
+    assert "suggestions" not in d["sections"][0]
+
+
+def test_trace_json_has_no_suggestions_by_default(tmp_path, capsys):
+    xlsx, toml = _suggest_book(tmp_path)
+    (d,) = _trace(tmp_path, capsys, xlsx, toml)
+    assert "suggest" not in d
+    assert all("suggestions" not in r for r in d["rules"])
+    assert all("suggestions" not in s for s in d["sections"])
+
+
+def test_trace_suggestion_fixes_the_ng(tmp_path, capsys):
+    """提案された目印・見出しを設定に当てると、そのNGが消える。"""
+    xlsx, toml = _suggest_book(tmp_path)
+    (d,) = _trace(tmp_path, capsys, xlsx, toml, "--suggest")
+    mark = {r["name"]: r for r in d["rules"]}["od"]["suggestions"][0]
+    head = d["sections"][1]["suggestions"][0]
+    text = toml.read_text(encoding="utf-8")
+    text = text.replace('mark = "外径$"', f'mark = "{mark["proposed_mark"]}"')
+    text = text.replace('section_headers = [["1.部品", 1]]',
+                        'section_headers = [["1.部品", 1], '
+                        + head["proposed_header"] + ']')
+    toml.write_text(text, encoding="utf-8")
+    (d2,) = _trace(tmp_path, capsys, xlsx, toml)
+    rules = {r["name"]: r for r in d2["rules"]}
+    assert rules["od"]["value"] == "12" and rules["od"]["ng"] is None
+    assert d2["sections"][1]["detected"] is True
