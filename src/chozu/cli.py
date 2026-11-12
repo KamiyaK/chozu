@@ -6,6 +6,9 @@ pip install 後は `chozu` コマンドとして使える:
     chozu extract 基準書.xlsx SPEC --toml 設定.toml
     chozu preview 基準書.xlsx SPEC --ng
     chozu check   設定.toml
+    chozu dump    基準書.xlsx --sheet 1枚目
+    chozu try     基準書.xlsx SPEC --rule '{ mark = "外径$", at = [0, 2] }'
+    chozu diff    旧_ng.csv 新_ng.csv
     chozu fmt     設定.toml --diff
     chozu ui
     chozu --version
@@ -62,10 +65,14 @@ def _dispatch(argv: list[str] | None = None) -> int:
         "  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n"
         "  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n"
         "  check    設定TOMLを検証\n"
+        "  dump     シートをchozuが見ているとおりに書き出す(JSONL)\n"
+        "  try      ルール1本を設定に入れずに全シートで試す\n"
+        "  diff     2つの _ng.csv を比べる(改善・悪化)\n"
         "  formats  帳票の表示形式を調査(診断)\n"
         "  init     帳票から設定TOMLの雛形を生成\n"
         "  fmt      設定TOMLをtaploで整形\n"
         "  ui       GUIを起動\n"
+        "  agent-guide  エージェント向けリファレンスを表示\n"
         "  --version バージョン表示\n"
         "各コマンドの詳細: chozu <コマンド> --help")
 
@@ -86,6 +93,18 @@ def _dispatch(argv: list[str] | None = None) -> int:
     if cmd == "formats":
         from chozu import formats
         return formats.main(rest)
+    if cmd == "dump":
+        from chozu import dump
+        return dump.main(rest)
+    if cmd == "try":
+        from chozu import trial
+        return trial.main(rest)
+    if cmd == "diff":
+        from chozu import ngdiff
+        return ngdiff.main(rest)
+    if cmd == "agent-guide":
+        from chozu import guide
+        return guide.main(rest)
     if cmd in ("check", "fmt"):
         from chozu import check
         return check.main([cmd] + rest)
