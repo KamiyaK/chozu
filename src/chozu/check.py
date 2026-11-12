@@ -390,7 +390,7 @@ def main(argv=None) -> int:
         if args.format == "json":
             from chozu import trace_json
             rec = check_report(Path(args.toml))
-            print(trace_json.dumps(rec, indent=args.indent))
+            trace_json.print_json(rec, indent=args.indent)
             return 0 if rec["ok"] else 1
         return 1 if check(Path(args.toml)) else 0
     return fmt(Path(args.toml), diff_only=args.diff)

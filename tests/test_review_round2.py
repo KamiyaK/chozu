@@ -300,3 +300,52 @@ def test_scaffold_without_sections_is_loadable(tmp_path):
     assert [got[r.name] for r in rules] == ["X1", "5"]
     assert check_messages(tmp_path / "draft.toml") == []
     assert "検出できません" in text
+
+
+# ---------------------------------------------------------------------------
+# A5: JSON出力は、出力先の文字コードに依らず UTF-8
+# ---------------------------------------------------------------------------
+
+def _run_cli(args, encoding, cwd):
+    """標準出力の文字コードを指定して CLI を実行し、出力のバイト列を返す。
+
+    PYTHONIOENCODING=cp932 は、日本語Windowsでパイプやファイルへ流したときの
+    状態(ロケールの文字コードが使われる)を再現する。
+    """
+    env = dict(os.environ, PYTHONIOENCODING=encoding)
+    proc = subprocess.run([sys.executable, "-m", "chozu.cli", *args],
+                          env=env, cwd=cwd, capture_output=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+@pytest.mark.parametrize("encoding", ["cp932", "utf-8", "ascii"])
+def test_check_json_is_utf8_regardless_of_stdout_encoding(tmp_path, encoding):
+    toml = tmp_path / "c.toml"
+    # ⌀(U+2300)は cp932 に無い文字。以前は出力の途中で落ちていた。
+    toml.write_text(textwrap.dedent('''
+        [ini]
+        schema_version = 4
+        [P]
+        section_headers = [["1.部品", 1]]
+        rules = [ [ { mark = "⌀径|[幅|長]", at = [0, 1], name = "d" } ], [] ]
+        '''), encoding="utf-8")
+    code, out, err = _run_cli(["check", "c.toml", "--format", "json"],
+                              encoding, tmp_path)
+    assert code == 0, err.decode("utf-8", "replace")
+    rec = json.loads(out.decode("utf-8"))
+    assert rec["warnings"] == 1
+    assert "文字クラス [幅|長]" in rec["messages"][0]["message"]
+
+
+def test_formats_json_is_utf8_regardless_of_stdout_encoding(tmp_path):
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "外径"
+        ws.cell(1, 2, 10.25).number_format = '"⌀"0.0"㎜"'
+    _write(tmp_path, "", build)
+    code, out, err = _run_cli(["formats", "b.xlsx", "--format", "json"],
+                              "cp932", tmp_path)
+    assert code == 0, err.decode("utf-8", "replace")
+    rec = json.loads(out.decode("utf-8"))
+    assert rec["formats"][0]["format"] == '"⌀"0.0"㎜"'
+    assert rec["formats"][0]["current"] == ["⌀10.3㎜"]

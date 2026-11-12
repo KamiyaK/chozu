@@ -305,7 +305,7 @@ def main(argv=None) -> int:
     rep = summarize([s for s in surveys if not s.error])
     if args.format == "json":
         from chozu import trace_json
-        print(trace_json.dumps(rep, indent=args.indent))
+        trace_json.print_json(rep, indent=args.indent)
     else:
         print(render_text(rep))
     return 0

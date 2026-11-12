@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, Optional
 
@@ -146,6 +147,25 @@ def dumps(obj: Any, *, indent: bool = False) -> str:
     if indent:
         return json.dumps(obj, ensure_ascii=False, indent=2)
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def print_json(obj: Any, *, indent: bool = False, stream=None) -> None:
+    """JSONを標準出力へ **UTF-8固定で** 書く。
+
+    print() は出力先の文字コードに従うため、Windows でパイプやファイルへ
+    流すと cp932 になる。受け手(エージェントや他のツール)は JSON を UTF-8
+    として読むので、日本語を含む出力が読めなくなる ―― cp932 に無い文字が
+    あれば出力の途中で落ちる。JSON だけは環境に依らず UTF-8 で出す。
+    """
+    stream = sys.stdout if stream is None else stream
+    text = dumps(obj, indent=indent) + "\n"
+    buffer = getattr(stream, "buffer", None)
+    if buffer is None:              # バイト列を書けない出力先(差し替え時など)
+        stream.write(text)
+        return
+    stream.flush()
+    buffer.write(text.encode("utf-8"))
+    buffer.flush()
 
 
 def write_traces(path: "str | Path", records: "list[dict]", *,

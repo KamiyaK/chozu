@@ -278,7 +278,9 @@ Outputs: `output_<tag>.csv`, `output_<tag>_ng.csv`, `output_<tag>_merged.csv` (w
 
 Built from the same `SheetTrace` as the HTML preview, so they cannot drift.
 Prefer `jsonl` (1 line per sheet: greppable, appendable, truncatable).
-Compact + `ensure_ascii=False` by default.
+Compact + `ensure_ascii=False` by default. JSON written to stdout (`check --format json`,
+`formats --format json`) is **always UTF-8**, whatever the console/locale encoding — read the
+pipe as UTF-8 (on Japanese Windows the locale default is cp932; do not use it here).
 
 ```jsonc
 {
