@@ -349,3 +349,61 @@ def test_formats_json_is_utf8_regardless_of_stdout_encoding(tmp_path):
     rec = json.loads(out.decode("utf-8"))
     assert rec["formats"][0]["format"] == '"⌀"0.0"㎜"'
     assert rec["formats"][0]["current"] == ["⌀10.3㎜"]
+
+
+# ---------------------------------------------------------------------------
+# B1: name・目印が同じルールが、集計で1行に合算されない
+# ---------------------------------------------------------------------------
+
+_SAME_NAME_TOML = '''
+    [ini]
+    schema_version = 4
+    [P]
+    section_headers = [["1.部品", 1]]
+    rules = [
+      [ { mark = "品番", at = [0, 1], name = "pn" } ],
+      [ { mark = "形式", at = [0, 1], name = "fmt", occ = 1 },
+        { mark = "形式", at = [0, 1], name = "fmt", occ = 2 },
+        { mark = "形式", at = [0, 1], name = "fmt", occ = 3, required = false } ],
+    ]
+    '''
+
+
+def _same_name_book(n_sheets=1):
+    def build(wb):
+        wb.remove(wb.active)
+        for i in range(n_sheets):
+            ws = wb.create_sheet(f"S{i:03d}")
+            ws["A1"] = "品番"; ws["B1"] = "X1"
+            ws["A3"] = "1.部品"
+            ws["A4"] = "形式"; ws["B4"] = "A型"
+            ws["A5"] = "形式"; ws["B5"] = "B型"
+    return build
+
+
+def test_stats_keep_same_name_rules_apart(tmp_path):
+    """以前は3ルールが1行になり、1シートなのに「3シート」と数えられた。"""
+    xlsx, toml = _write(tmp_path, _SAME_NAME_TOML, _same_name_book())
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    rows = [(r.display_name, r.sheets, r.filled, dict(r.values))
+            for r in res.stats.rule_list()]
+    assert rows == [
+        ("pn", 1, 1, {"X1": 1}),
+        ("fmt", 1, 1, {"A型": 1}),
+        ("fmt #2", 1, 1, {"B型": 1}),
+        ("fmt #3", 1, 0, {}),
+    ]
+    # 3つ目(任意・値なし)が、他の2つの成績に紛れない
+    third = res.stats.rule_list()[3]
+    assert third.fill_rate() == 0.0 and third.hit_rate() == 1.0
+
+
+def test_stats_same_name_rules_merge_identically_in_parallel(tmp_path):
+    xlsx, toml = _write(tmp_path, _SAME_NAME_TOML, _same_name_book(80))
+    seq = core.extract_workbook(xlsx, "P", toml_path=toml, workers=1).stats
+    par = core.extract_workbook(xlsx, "P", toml_path=toml, workers=2).stats
+    def view(st):
+        return [(r.display_name, r.sheets, r.hits, r.filled, dict(r.values))
+                for r in st.rule_list()]
+    assert view(seq) == view(par)
+    assert [r.sheets for r in seq.rule_list()] == [80, 80, 80, 80]

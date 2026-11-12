@@ -280,7 +280,7 @@ class _Dashboard(tk.Toplevel):
                       wraplength=700).pack(anchor="w", padx=12)
             for r in dead[:8]:
                 ttk.Label(warn, text=t("dash3.dead_line",
-                                       name=r.name, pattern=r.pattern)).pack(
+                                       name=r.display_name, pattern=r.pattern)).pack(
                     anchor="w", padx=24)
         if amb:
             ttk.Label(warn, foreground="#e67e22", font=("", 10, "bold"),
@@ -290,7 +290,7 @@ class _Dashboard(tk.Toplevel):
                       wraplength=700).pack(anchor="w", padx=12)
             for r in amb[:8]:
                 ttk.Label(warn, text=t("dash3.amb_line",
-                                       name=r.name, many=r.cand_many,
+                                       name=r.display_name, many=r.cand_many,
                                        sheets=r.sheets, mx=r.cand_max,
                                        ex=", ".join(r.multi_sheets[:3]))).pack(
                     anchor="w", padx=24)
@@ -303,7 +303,7 @@ class _Dashboard(tk.Toplevel):
             for r in const[:8]:
                 v = r.top_values(1)[0][0] if r.top_values(1) else ""
                 ttk.Label(warn, text=t("dash3.const_line",
-                                       name=r.name, value=_ellipsize(v, 30))
+                                       name=r.display_name, value=_ellipsize(v, 30))
                           ).pack(anchor="w", padx=24)
 
         if not (dead or amb or const):
@@ -359,7 +359,7 @@ class _Dashboard(tk.Toplevel):
             tags = ("dead",) if r.is_dead() else (
                 ("amb",) if r.is_ambiguous() else ())
             tv.insert("", "end", tags=tags, values=(
-                r.section_name, r.name,
+                r.section_name, r.display_name,
                 f"{r.hit_rate() * 100:.0f}%", f"{r.fill_rate() * 100:.0f}%",
                 r.cand_max, r.distinct_values(), _ellipsize(r.pattern, 40)))
 
