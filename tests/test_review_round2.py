@@ -534,3 +534,109 @@ def test_preview_html_defaults_unchanged(tmp_path, monkeypatch):
     assert (tmp_path / "preview.html").exists()
     assert preview.main([str(xlsx), "P", "--toml", str(toml), "--all"]) == 0
     assert (tmp_path / "out" / "preview" / "preview_P_Sheet.html").exists()
+
+
+# ---------------------------------------------------------------------------
+# C4: セクション見出しのニアミス提案 / 1文字セルの誤検出
+# ---------------------------------------------------------------------------
+
+_HEADER_TOML = '''
+    [ini]
+    schema_version = 4
+    [P]
+    section_headers = [["1.部品", 1], ["2.検査", 2]]
+    rules = [
+      [ { mark = "品番", at = [0, 1], name = "pn" } ],
+      [ { mark = "幅", at = [0, 1], name = "w" } ],
+      [ { mark = "試験時間", at = [0, 1], name = "t" } ],
+    ]
+    '''
+
+
+def _header_book(wb):
+    ws = wb.active
+    ws["A1"] = "品番"; ws["B1"] = "X1"
+    ws["A3"] = "1.部品"
+    ws["A4"] = "幅"; ws["B4"] = 5
+    ws["A6"] = "2.検査(改)"                 # 表記ゆれで見出しが取れない
+    ws["A7"] = "試験時間"; ws["B7"] = 30
+    ws["A8"] = "備考"; ws["B8"] = "特になし"
+
+
+def _trace(tmp_path, toml_text, build):
+    from chozu import preview
+    xlsx, toml = _write(tmp_path, toml_text, build)
+    prof = core.load_profile(toml, "P")
+    reader = core.WorkbookReader(xlsx, need_formats=False,
+                                 normalizer=prof.normalizer)
+    index, trace = preview.trace_sheet(reader, prof, "Sheet")
+    return xlsx, toml, prof, index, trace
+
+
+def test_header_near_miss_is_suggested(tmp_path):
+    from chozu import preview
+    xlsx, toml, prof, index, trace = _trace(tmp_path, _HEADER_TOML,
+                                            _header_book)
+    assert [rt.ng for rt in trace.rule_traces] == [None, None, "NG1"]
+    sug = preview.compute_header_suggestions(index, trace, prof)
+    assert list(sug) == [2]                      # 取れているセクションには出さない
+    top = sug[2][0]
+    assert (top["row"], top["value"], top["header"]) == (6, "2.検査(改)", "2.検査")
+    assert top["proposed"] == '["2.検査(改)", 2],'
+
+    # 提案どおりに見出しを足すと、そのセクションのNG1が解消する
+    fixed = toml.read_text(encoding="utf-8").replace(
+        '["2.検査", 2]', '["2.検査", 2], ' + top["proposed"].rstrip(","))
+    toml.write_text(fixed, encoding="utf-8")
+    res = core.extract_workbook(xlsx, "P", toml_path=toml)
+    assert _row(res)["t"] == "30"
+    assert [n for n in res.ngs if n.ng_type == "NG1"] == []
+
+
+def test_header_suggestion_is_rendered_only_when_given(tmp_path):
+    from chozu import preview
+    _xlsx, _toml, prof, index, trace = _trace(tmp_path, _HEADER_TOML,
+                                              _header_book)
+    plain = preview.render_preview(index, trace, prof)
+    assert "見出しの候補" not in plain
+    sug = preview.compute_header_suggestions(index, trace, prof)
+    html = preview.render_preview(index, trace, prof, header_suggestions=sug)
+    assert "見出しの候補" in html
+    assert "[&quot;2.検査(改)&quot;, 2]," in html      # コピー用の1行
+    assert "section_headers に追加" in html
+
+
+def test_header_suggestion_for_rescued_section(tmp_path):
+    """救済(scan_missing_sections)されていても、見出しは未検出なので出す。"""
+    from chozu import preview
+    toml_text = _HEADER_TOML.replace(
+        "[P]", "[P]\n    scan_missing_sections = true")
+    _xlsx, _toml, prof, index, trace = _trace(tmp_path, toml_text,
+                                              _header_book)
+    assert trace.rescued == frozenset({2})
+    sug = preview.compute_header_suggestions(index, trace, prof)
+    assert sug[2][0]["value"] == "2.検査(改)"
+
+
+def test_no_header_suggestion_when_all_detected(tmp_path):
+    from chozu import preview
+    _xlsx, _toml, prof, index, trace = _trace(tmp_path, _PLAIN_TOML,
+                                              _plain_book)
+    assert preview.compute_header_suggestions(index, trace, prof) == {}
+
+
+def test_single_character_cells_are_not_near_misses(tmp_path):
+    """目印「外径寸法」に対し、1文字のセル「径」「外」が候補に並んでいた。"""
+    from chozu import preview
+
+    def build(wb):
+        ws = wb.active
+        ws["A1"] = "品番"; ws["B1"] = "X1"
+        ws["A3"] = "1.部品"
+        ws["A4"] = "径"; ws["B4"] = "外"; ws["C4"] = "法"
+        ws["A5"] = "外径寸法(mm)"; ws["B5"] = 10
+    toml_text = _PLAIN_TOML.replace('mark = "幅"', 'mark = "外径寸法$"')
+    _xlsx, _toml, _prof, index, trace = _trace(tmp_path, toml_text, build)
+    sug = preview.compute_suggestions(index, trace)
+    values = [it["value"] for items in sug.values() for it in items]
+    assert values == ["外径寸法(mm)"]

@@ -145,6 +145,11 @@ def compute_suggestions(index: core.SheetIndex, trace: core.SheetTrace,
         for r, c, v in index.iter_range(r0, r1):
             if rt.rule.regex.match(v):
                 continue
+            # 1文字だけのセル("φ" や "1" など)は、たまたま目印に含まれる
+            # だけで高得点になり、無関係な候補として並んでしまう。目印が
+            # 2文字以上あるときは候補にしない。
+            if len(v.strip()) < 2 and len(literal) >= 2:
+                continue
             contains = literal in v or v in literal
             ratio = difflib.SequenceMatcher(None, literal, v).ratio()
             score = 0.95 if contains else ratio
@@ -171,10 +176,70 @@ def compute_suggestions(index: core.SheetIndex, trace: core.SheetTrace,
     return out
 
 
+def compute_header_suggestions(index: core.SheetIndex,
+                               trace: core.SheetTrace,
+                               profile: core.Profile,
+                               max_candidates: int = 3,
+                               ) -> dict[int, list[dict]]:
+    """見出しが取れなかったセクションの「ニアミス候補」を計算する。
+
+    見出しが1つ外れると、そのセクションの項目が全て NG1 になる ―― 個々の
+    ルールのニアミスより影響が大きいのに、原因(見出しの表記ゆれ)は
+    ルール単位の提案からは見えない。見出しは「行の先頭セル」と照合される
+    ので、各行の先頭セルから設定の見出しに似たものを探す。
+
+    戻り値: セクション番号 -> 候補のリスト。各候補は
+        row / col / value … 似ているセルの位置と文字列
+        header            … 似ていた設定側の見出し
+        score             … 類似度(%)
+        proposed          … section_headers に足す1行(TOML)
+    提案は表示のみで、自動適用はしない(compute_suggestions と同じ方針)。
+    推定なので、無関係な行を挙げることがある。
+    """
+    import difflib
+    out: dict[int, list[dict]] = {}
+    known = profile.header_to_section
+    for sec in range(1, len(trace.ranges)):
+        r0, r1 = trace.ranges[sec]
+        if r0 <= r1 and sec not in trace.rescued:
+            continue                                # 見出しは取れている
+        headers = [h for h, n in known.items() if n == sec]
+        if not headers:
+            continue
+        cands = []
+        for r in sorted(index.rows):
+            cell = index.first_cell_of_row(r)
+            if cell is None:
+                continue
+            c, v = cell
+            text = v.strip()
+            if len(text) < 2 or text in known:
+                continue
+            best, best_header = 0.0, ""
+            for h in headers:
+                contains = h in text or text in h
+                score = (0.95 if contains else
+                         difflib.SequenceMatcher(None, h, text).ratio())
+                if score > best:
+                    best, best_header = score, h
+            if best >= 0.6:
+                cands.append((best, r, c, text, best_header))
+        cands.sort(key=lambda t: (-t[0], t[1]))
+        items = [{"row": r, "col": c, "value": text, "header": header,
+                  "score": int(score * 100),
+                  "proposed": f"[{json.dumps(text, ensure_ascii=False)}, {sec}],"}
+                 for score, r, c, text, header in cands[:max_candidates]]
+        if items:
+            out[sec] = items
+    return out
+
+
 def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
                    profile: core.Profile,
                    suggestions: dict[int, list[dict]] | None = None,
-                   lang: Optional[str] = None) -> str:
+                   lang: Optional[str] = None,
+                   header_suggestions: dict[int, list[dict]] | None = None,
+                   ) -> str:
     """SheetTrace からプレビューHTMLを生成する。
 
     lang: 画面文言(凡例・ステータス・ツールチップ等)の言語。省略時は
@@ -200,10 +265,14 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
             mark((r, c), "e")
 
     suggestions = suggestions or {}
+    header_suggestions = header_suggestions or {}
     # ニアミス候補セルに印(橙点線)。ルール連動ハイライトにも参加させる。
     for i, items in suggestions.items():
         for it in items:
             mark((it["row"], it["col"]), "nm", f"{i}n")
+    for items in header_suggestions.values():
+        for it in items:
+            mark((it["row"], it["col"]), "nm")
 
     rule_meta = []
     for i, rt in enumerate(trace.rule_traces):
@@ -404,6 +473,22 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
         side.append(f'<details{" open" if has_ng else ""}>')
         side.append(f'<summary style="background:{color}">'
                     f'<b>{_esc(name)}</b> ({rng}) {badges}</summary>')
+        # 見出しが取れていないセクションには、見出しのニアミス候補を出す。
+        # ここを直せば、このセクションの NG1 がまとめて解消する。
+        for it in header_suggestions.get(sec, []):
+            side.append(
+                f'<div style="margin:3px 0;padding:3px 5px;'
+                f'background:#fff4e6;border:1px dotted #e07000;'
+                f'border-radius:3px">'
+                f'{t("preview.header_near_miss", lang=lang)}: '
+                f'<span class="vt">{_esc(it["value"])}</span> '
+                f'({t("preview.occurrence_label", lang=lang)}: '
+                f'{it["row"]}行, {it["score"]}%)<br>'
+                f'{t("preview.header_proposal", lang=lang)}: '
+                f'<span class="p">{_esc(it["proposed"])}</span> '
+                f'<button data-p="{_esc(it["proposed"])}" '
+                f'onclick="event.stopPropagation();cpy(this)">'
+                f'{t("preview.copy", lang=lang)}</button></div>')
 
         for i, rt in rts:
             st = (f'<span class="n1">{t("preview.ng1_label", lang=lang)}</span>'
@@ -552,8 +637,11 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
             continue
         path = Path(out_dir) / f"preview_{tag}_{sheet}.html"
         sug = compute_suggestions(index, trace) if suggest else None
+        hsug = (compute_header_suggestions(index, trace, profile)
+                if suggest else None)
         path.write_text(
-            render_preview(index, trace, profile, suggestions=sug, lang=lang),
+            render_preview(index, trace, profile, suggestions=sug, lang=lang,
+                           header_suggestions=hsug),
             encoding="utf-8")
         out.append(str(path))
     return out
@@ -746,7 +834,8 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=None,
                     help="並列プロセス数(既定: 自動 / 1で逐次)")
     ap.add_argument("--suggest", action="store_true",
-                    help="NG1のニアミス提案を表示(推定のため誤検出あり)")
+                    help="NG1のニアミス提案と、取れなかったセクション見出しの"
+                         "ニアミス提案を表示(推定のため誤検出あり)")
     ap.add_argument("--lang", default=None,
                     help="プレビュー画面文言の言語(既定: 表示言語と同じ。ja/en)")
     ap.add_argument("--format", choices=("html", "json", "jsonl"),
@@ -797,10 +886,12 @@ def main(argv=None) -> int:
     sheet = args.sheet or candidates[0]
     index, trace = trace_sheet(reader, profile, sheet)
     sug = compute_suggestions(index, trace) if args.suggest else None
+    hsug = (compute_header_suggestions(index, trace, profile)
+            if args.suggest else None)
     out_html = Path(args.out or "preview.html")
     out_html.write_text(
         render_preview(index, trace, profile, suggestions=sug,
-                       lang=args.lang),
+                       lang=args.lang, header_suggestions=hsug),
         encoding="utf-8")
     logger.info("プレビュー生成: %s (シート: %s)", out_html, sheet)
     return 0
