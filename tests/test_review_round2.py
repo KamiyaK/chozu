@@ -482,3 +482,55 @@ def test_formats_kind_agrees_with_what_core_applies():
 def test_formats_classify_examples(fmt, kind):
     from chozu import formats
     assert formats.classify(fmt)[0] == kind
+
+
+# ---------------------------------------------------------------------------
+# C1: preview --format json/jsonl が --out-dir に従う
+# ---------------------------------------------------------------------------
+
+_PLAIN_TOML = '''
+    [ini]
+    schema_version = 4
+    [P]
+    section_headers = [["1.部品", 1]]
+    rules = [
+      [ { mark = "品番", at = [0, 1], name = "pn" } ],
+      [ { mark = "幅", at = [0, 1], name = "w" } ],
+    ]
+    '''
+
+
+def _plain_book(wb):
+    ws = wb.active
+    ws["A1"] = "品番"; ws["B1"] = "X1"
+    ws["A3"] = "1.部品"
+    ws["A4"] = "幅"; ws["B4"] = 5
+
+
+@pytest.mark.parametrize("extra, expected", [
+    (["--out-dir", "traces"], "traces/trace.jsonl"),          # 以前は無視
+    (["-o", "mine.jsonl"], "mine.jsonl"),
+    (["--out-dir", "traces", "-o", "mine.jsonl"], "mine.jsonl"),  # -o が優先
+    ([], "trace.jsonl"),                                       # 従来どおり
+])
+def test_preview_json_output_location(tmp_path, monkeypatch, extra, expected):
+    from chozu import preview
+    xlsx, toml = _write(tmp_path, _PLAIN_TOML, _plain_book)
+    monkeypatch.chdir(tmp_path)
+    assert preview.main([str(xlsx), "P", "--toml", str(toml),
+                         "--format", "jsonl", *extra]) == 0
+    written = sorted(str(p.relative_to(tmp_path)).replace(os.sep, "/")
+                     for p in tmp_path.rglob("*.jsonl"))
+    assert written == [expected]
+    rec = json.loads((tmp_path / expected).read_text(encoding="utf-8"))
+    assert rec["sheet"] == "Sheet"
+
+
+def test_preview_html_defaults_unchanged(tmp_path, monkeypatch):
+    from chozu import preview
+    xlsx, toml = _write(tmp_path, _PLAIN_TOML, _plain_book)
+    monkeypatch.chdir(tmp_path)
+    assert preview.main([str(xlsx), "P", "--toml", str(toml)]) == 0
+    assert (tmp_path / "preview.html").exists()
+    assert preview.main([str(xlsx), "P", "--toml", str(toml), "--all"]) == 0
+    assert (tmp_path / "out" / "preview" / "preview_P_Sheet.html").exists()

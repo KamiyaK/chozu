@@ -735,10 +735,14 @@ def main(argv=None) -> int:
                     help="未使用セル(取りこぼし候補)のあるシートのみ一括生成")
     ap.add_argument("--ng-unused", action="store_true",
                     help="NG または 未使用セルのあるシートを一括生成")
-    ap.add_argument("-o", "--out", default="preview.html",
-                    help="単一シート時の出力ファイル")
-    ap.add_argument("--out-dir", default="./out/preview",
-                    help="一括生成時の出力ディレクトリ")
+    # 既定値は使う場所で補う(None のままなら「指定されなかった」と分かる)
+    ap.add_argument("-o", "--out", default=None,
+                    help="単一シート時の出力ファイル(既定: preview.html)。"
+                         "--format json/jsonl ではトレースの出力ファイル")
+    ap.add_argument("--out-dir", default=None,
+                    help="一括生成時の出力ディレクトリ(既定: ./out/preview)。"
+                         "--format json/jsonl では、-o を省略したときに "
+                         "trace.json(l) を置くディレクトリ")
     ap.add_argument("--workers", type=int, default=None,
                     help="並列プロセス数(既定: 自動 / 1で逐次)")
     ap.add_argument("--suggest", action="store_true",
@@ -763,9 +767,11 @@ def main(argv=None) -> int:
         sheets = [args.sheet] if args.sheet else None
         recs = collect_traces(args.excel, args.profile, args.toml,
                               which=which, sheets=sheets, lang=args.lang)
+        # 出力先: -o が最優先。無ければ --out-dir の中、どちらも無ければ
+        # カレント。以前は --out-dir を指定しても無視してカレントに書いていた。
         out = args.out
-        if out == "preview.html":          # 既定のまま → 形式に合わせる
-            out = f"trace.{args.format}"
+        if out is None:
+            out = Path(args.out_dir or ".") / f"trace.{args.format}"
         trace_json.write_traces(out, recs, jsonl=(args.format == "jsonl"),
                                 indent=args.indent)
         logger.info("トレース出力: %s (%dシート)", out, len(recs))
@@ -777,7 +783,8 @@ def main(argv=None) -> int:
                  "unused" if args.unused else "ng")
         build_previews(args.excel, args.profile, args.toml,
                        which=which,
-                       out_dir=args.out_dir, workers=args.workers,
+                       out_dir=args.out_dir or "./out/preview",
+                       workers=args.workers,
                        suggest=args.suggest, lang=args.lang)
         return 0
 
@@ -790,11 +797,12 @@ def main(argv=None) -> int:
     sheet = args.sheet or candidates[0]
     index, trace = trace_sheet(reader, profile, sheet)
     sug = compute_suggestions(index, trace) if args.suggest else None
-    Path(args.out).write_text(
+    out_html = Path(args.out or "preview.html")
+    out_html.write_text(
         render_preview(index, trace, profile, suggestions=sug,
                        lang=args.lang),
         encoding="utf-8")
-    logger.info("プレビュー生成: %s (シート: %s)", args.out, sheet)
+    logger.info("プレビュー生成: %s (シート: %s)", out_html, sheet)
     return 0
 
 
