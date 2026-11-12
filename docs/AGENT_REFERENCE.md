@@ -102,7 +102,7 @@ equals = "a"
 |---|---|---|---|
 | `section_headers` | `[[str, int], ...]` | — | header text → section index |
 | `rules` | `[[table, ...], ...]` | — | outer index = section |
-| `output_columns` | `[[str, [str,...]], ...]` | auto | auto-derived from `column`/`name`. Listing an `output=false` rule's column → ProfileError |
+| `output_columns` | `[[str, [str,...]], ...]` | auto | auto-derived from `column`/`name`. If given: section count must equal the number of `rules` groups, and each section's column count must equal its rules with `output=true` — otherwise ProfileError (columns would shift). Listing an `output=false` rule's column → ProfileError |
 | `ignore_words` | `[[str,...], ...]` | `[]` per section | values excluded from UNUSED |
 | `skip_sheets` | `[str, ...]` | `[]` | sheet names to skip entirely |
 | `value_replacements` | `[[regex, repl], ...]` | `[]` | applied to extracted values |
@@ -172,7 +172,10 @@ Section 0 = row 1 to the row before the first detected header.
 
 `true` ⇒ an undetected section is assigned the span between the previous and next **found**
 headers instead of an empty range. Rescues content whose heading was lost to 表記ゆれ.
-Ranges overlap neighbours; double-consumption is prevented by the used-cell check.
+Ranges overlap neighbours, so rescued sections are evaluated **after** detected ones and skip
+any cell (landmark or value) another section already used; UNUSED is reported once, by the
+detected section that owns the row. In trace JSON a rescued section has `"rescued": true` and
+`"detected": false` even though its range is non-empty.
 Opt-in because it raises the chance of grabbing a neighbouring section's label.
 **Prefer fixing the header regex; this is a fallback.**
 
@@ -281,7 +284,7 @@ Compact + `ensure_ascii=False` by default.
 {
   "schema": 1, "sheet": "S001", "source": "book.xlsx", "profile": "SPEC",
   "config": {"path": "...", "mtime": "...", "digest": "3de0f104e282"},
-  "sections": [{"index":1,"name":"1.部品","start_row":3,"end_row":9,"detected":true}],
+  "sections": [{"index":1,"name":"1.部品","start_row":3,"end_row":9,"detected":true,"rescued":false}],
   "rules": [{
     "name":"pn", "section":0, "pattern":"品番", "mode":"text", "offsets":[0,1],
     "occurrence":1, "required":true, "output":true,

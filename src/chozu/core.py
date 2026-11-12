@@ -65,6 +65,8 @@ import zipfile
 import warnings
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from decimal import (ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal,
+                     InvalidOperation)
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple, Optional
@@ -202,6 +204,12 @@ _FMT_LITERAL_RE = re.compile(r'"([^"]*)"')
 #: 「そのまま出る文字」= 引用リテラル "..." またはエスケープ \x
 _FMT_TEXT_RE = re.compile(r'"[^"]*"|\\.')
 
+#: リテラルを除いた残りにこれらがあれば、数値として整形すると値が壊れる:
+#: 指数(E+ / E-)、分数(/)、条件([>100] など)。リテラルの有無に関係なく
+#: 再現対象から外す。色指定 [Red] や配置指定(_x / *x)は値を変えないので
+#: ここには含めない。
+_FMT_UNSAFE_RE = re.compile(r"[Ee][+-]|/|\[[<>=]")
+
 #: format_number / _render_number_token が解釈できる数値トークンの文字。
 #: これ以外を含む書式は整形すると誤変換になりうるので再現対象にしない。
 _FMT_SAFE_NUMBER_CHARS = frozenset("0#?.,% ")
@@ -230,9 +238,14 @@ def should_apply_format(fmt: Optional[str]) -> bool:
     if is_date_format(fmt):
         return False
     section = fmt.split(";")[0]
+    body = _FMT_TEXT_RE.sub("", section)
+    if _FMT_UNSAFE_RE.search(body):
+        # リテラルが付いていても、数値部分が解釈できない書式は再現しない。
+        # 以前はリテラルがあるだけで適用しており、分数 # ?/?"インチ" の
+        # 0.5 が「0インチ」に、指数 0.00E+00"N" が桁の崩れた値になっていた。
+        return False
     if _FMT_TEXT_RE.search(section):
         return True                      # リテラル/エスケープを含む
-    body = _FMT_TEXT_RE.sub("", section)
     if not re.search(r"[0#?]", body):
         return False                     # 数値プレースホルダが無い
     if set(body) - _FMT_SAFE_NUMBER_CHARS:
@@ -302,12 +315,40 @@ def clean_value(value: str, replacements: tuple = (),
     return s if s else value
 
 
+#: Excel は数値を有効15桁の10進数として扱う。float の最短表現(repr)を
+#: 15桁へ丸めてから使うと、計算結果の端数(8.345000000000001 など)も
+#: Excel が表示に使う値(8.345)と揃う。
+_EXCEL_DIGITS = Context(prec=15, rounding=ROUND_HALF_EVEN)
+
+
+def _to_decimal(raw) -> "Optional[Decimal]":
+    """セル値を、Excel が表示に使うのと同じ10進数にする。数値でなければ None。"""
+    if isinstance(raw, bool):
+        return None
+    try:
+        if isinstance(raw, int):
+            return Decimal(raw)
+        text = repr(raw) if isinstance(raw, float) else str(raw)
+        num = _EXCEL_DIGITS.create_decimal(text.strip())
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    return num if num.is_finite() else None
+
+
+def _trailing_commas(part: str) -> int:
+    """数値トークン末尾の "," の個数(千単位スケーリングの段数)。"""
+    part = part.rstrip()
+    return len(part) - len(part.rstrip(","))
+
+
 def _render_number_token(raw, token: str) -> str:
     """数値プレースホルダ(0 / # / ? / . / , / %)に従って raw を整形する。
 
     Excel書式のうち、実務の帳票で使う範囲を再現する:
         小数桁    小数点以降の 0/#/? の個数で固定・丸め("0.00" → 8.5→"8.50")
+                  丸めは Excel と同じ10進の四捨五入(10.25 → "10.3")
         桁区切り  整数部に "," があれば3桁区切り("#,##0" → 1234567→"1,234,567")
+        千単位    末尾の "," 1つにつき1/1000("#,##0," → 1234567→"1,235")
         パーセント "%" があれば100倍して "%" を付す("0%" → 0.85→"85%")
     数値化できない値(文字列など)はそのまま文字列化して返す(防御的)。
     指数・分数・エスケープ等の高度な書式は解釈しない(該当時は素の数値)。
@@ -321,23 +362,42 @@ def _render_number_token(raw, token: str) -> str:
     else:
         decimals = 0
 
-    # 整数部に "," があれば3桁区切り(先頭のスケーリング用途は扱わない)
-    grouping = "," in token.split(".", 1)[0]
+    # "," には2つの意味がある:
+    #   桁の間にある "," … 3桁区切り            #,##0   → 1,234,567
+    #   桁の後ろに付く "," … 1つにつき1/1000    #,##0,  → 1,235(千単位)
+    # 後者を3桁区切りと取り違えると、千円単位の欄が1000倍の値で出る。
+    int_part = token.split(".", 1)[0]
+    grouping = re.search(r"[0#?]\s*,+\s*[0#?]", int_part) is not None
+    scale = _trailing_commas(token)
+    if "." in token:
+        scale += _trailing_commas(int_part)
 
     # 整数値で、小数もパーセントも不要なら float を経由しない。
     # float(大きな整数) は 2^53 超で精度が落ちるため(例: ...993→...992)、
     # 整数のまま整形して桁欠けを防ぐ。桁区切りだけは文字列側で付ける。
-    if isinstance(raw, int) and not is_percent and decimals == 0:
+    if (isinstance(raw, int) and not isinstance(raw, bool)
+            and not is_percent and decimals == 0 and scale == 0):
         return f"{raw:,d}" if grouping else str(raw)
 
-    try:
-        num = float(raw)
-    except (TypeError, ValueError):
+    # 丸めは Excel と同じ「10進の四捨五入」で行う。float の書式化
+    # (f"{x:.1f}")は2進表現に対する偶数丸めなので、ちょうど半分の値で
+    # Excel の表示と食い違う(10.25 を 0.0 で → Excel 10.3 / float 10.2、
+    # 2.5 を 0 で → Excel 3 / float 2)。表示文字列を正とする以上、
+    # ここがずれると公差や寸法が黙って1目盛り違う値になる。
+    num = _to_decimal(raw)
+    if num is None:
         return to_text(raw)
     if is_percent:
         num *= 100
+    if scale:
+        num = num.scaleb(-3 * scale)
+    try:
+        num = num.quantize(Decimal(1).scaleb(-decimals),
+                           rounding=ROUND_HALF_UP)
+    except InvalidOperation:          # 桁が大きすぎる等。素の値で返す
+        return to_text(raw)
 
-    body = (f"{num:,.{decimals}f}" if grouping else f"{num:.{decimals}f}")
+    body = f"{num:,f}" if grouping else f"{num:f}"
     if is_percent:
         body += "%"
     return body
@@ -676,9 +736,13 @@ KNOWN_PROFILE_KEYS = frozenset({
 
 def read_schema_version(params: dict) -> Optional[int]:
     """[ini] / [meta] テーブルから schema_version を取得。無ければ None。"""
-    for t in RESERVED_TABLES:
-        if t in params and isinstance(params[t], dict):
-            return params[t].get("schema_version")
+    # 見る順番を固定する。RESERVED_TABLES(frozenset)を回すと走査順が
+    # 実行ごとに変わり、[rule_groups] を先に引いて「無し」と誤判定する
+    # ことがあった(= 同じ設定で結果が変わる)。版を持つのは ini / meta だけ。
+    for t in ("ini", "meta"):
+        table = params.get(t)
+        if isinstance(table, dict) and "schema_version" in table:
+            return table["schema_version"]
     return None
 
 
@@ -875,11 +939,31 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
                 f"[{profile}] value_replacements[{ri}] 正規表現エラー: {e}"
             ) from e
 
+    # 見出し文字列は、セル値と同じ正規化をかけてから持つ。セル側だけを
+    # 正規化していたため、設定に全角で「１．部品」とシートどおりに書くと
+    # (セルは "1.部品" に正規化されるので)決して一致せず、そのセクションの
+    # 必須項目が全てNG1になっていた。前後の空白も照合の対象外にする。
+    _norm = text_normalize.get(text_normalize_name)
+
+    def _norm_key(text) -> str:
+        return _norm(str(text)).strip()
+
+    if not section_headers:
+        raise ProfileError(
+            f"[{profile}] section_headers が空です。見出しを1つ以上"
+            f'指定してください(例: [["1.部品", 1]])')
     header_to_section: dict[str, int] = {}
     for row in section_headers:
         if len(row) != 2 or not isinstance(row[1], int):
             raise ProfileError(f"[{profile}] section_headers 行が不正: {row!r}")
-        header_to_section[str(row[0])] = row[1]
+        key = _norm_key(row[0])
+        if header_to_section.get(key, row[1]) != row[1]:
+            raise ProfileError(
+                f"[{profile}] section_headers: 見出し {str(row[0])!r} が"
+                f"正規化後に別の見出しと同じ文字列 {key!r} になり、"
+                f"セクション番号が食い違っています"
+                f"({header_to_section[key]} と {row[1]})")
+        header_to_section[key] = row[1]
     max_section = max(header_to_section.values())
 
     # --- include(合成)の解決 -------------------------------------------
@@ -926,10 +1010,21 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
                       for g in rules for r in g)
 
     n_sections = max_section + 1
-    if len(rules) != n_sections:
+    if len(rules) > n_sections:
+        # 余ったグループは評価されない(対応するセクションが無い)のに、
+        # 見出しだけは全グループ分できてしまい、ヘッダとデータの列数が
+        # 食い違う。値が別の見出しの下に入るCSVを黙って出すより止める。
+        raise ProfileError(
+            f"[{profile}] rules のグループ数({len(rules)})が セクション数"
+            f"({n_sections} = section_headers の最大番号 + 1)より多いです。"
+            f"余ったグループは評価されず、CSVの列がずれます。"
+            f"section_headers に見出しを足すか、rules のグループを減らして"
+            f"ください")
+    if len(rules) < n_sections:
         logger.warning(
-            "[%s] rules グループ数(%d) と セクション数(%d) が不一致です。"
-            "少ない方に合わせます。", profile, len(rules), n_sections)
+            "[%s] rules グループ数(%d) が セクション数(%d) より少ないです。"
+            "ルールの無いセクションは抽出されません。",
+            profile, len(rules), n_sections)
     if len(ignore_words) < n_sections:
         ignore_words = list(ignore_words) + [[]] * (n_sections
                                                     - len(ignore_words))
@@ -943,6 +1038,24 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
         # 明示指定(v3互換): output_columns をそのまま使う
         col_source = [(sec_name, list(cols))
                       for sec_name, cols in output_columns]
+        # 列見出しは「1ルール=1列」の並びにそのまま被せるので、数が合わ
+        # ないと値が隣の見出しの下へずれる(しかも何も警告されない)。
+        # セクション数と、セクションごとの列数の両方を読み込み時に確かめる。
+        if len(col_source) != len(rules):
+            raise ProfileError(
+                f"[{profile}] output_columns のセクション数"
+                f"({len(col_source)})が rules のグループ数({len(rules)})と"
+                f"一致しません。CSVの列がずれます")
+        for si, ((sec_name, cols), group) in enumerate(zip(col_source,
+                                                           rules)):
+            n_out = sum(1 for r in group if r.output)
+            if len(cols) != n_out:
+                raise ProfileError(
+                    f"[{profile}] output_columns[{si}]({sec_name!r})の列数"
+                    f"({len(cols)})が、rules[{si}] の出力ルール数({n_out})と"
+                    f"一致しません。CSVの列がずれます。列見出しを直すか、"
+                    f"output_columns を省略してルールの column / name から"
+                    f"自動生成させてください")
         # 消化専用ルールの列名が書かれていると、ヘッダに在るのに値が
         # 出ない列ができて桁がずれる。読み込み時に弾く。
         listed = {str(c) for _sec, cols in output_columns for c in cols}
@@ -1060,7 +1173,7 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
         header_to_section=header_to_section,
         max_section=max_section,
         rules=rules,
-        ignore_words=[set(w) for w in ignore_words],
+        ignore_words=[{_norm_key(x) for x in w} for w in ignore_words],
         skip_sheets=skip_sheets,
         value_replacements=tuple(reps),
         cleanup_steps=cleanup_steps,
@@ -1284,13 +1397,29 @@ def compute_section_ranges(index: SheetIndex,
     る ―― 見出しの表記ゆれで区画が取れなかっただけで、中身はそこに在ること
     が多いため。
     """
+    return _section_layout(index, profile)[0]
+
+
+def _section_layout(index: SheetIndex, profile: Profile,
+                    ) -> tuple[list[tuple[int, int]], frozenset]:
+    """(各セクションの行範囲, 救済されたセクション番号の集合) を返す。
+
+    「救済された」= 見出しが見つからず、scan_missing_sections によって
+    隣のセクションと重なる範囲を割り当てられたセクション。重なっている
+    以上、他セクションが使ったセルを取らない・余りセルを二重に数えない
+    といった扱いが要るので、抽出側が区別できるように返す。
+    """
     found: dict[int, int] = {}
     for r in sorted(index.rows):
         cell = index.first_cell_of_row(r)
-        if cell and cell[1] in profile.header_to_section:
-            found.setdefault(profile.header_to_section[cell[1]], r)
+        if cell is None:
+            continue
+        sec = profile.header_to_section.get(cell[1].strip())
+        if sec is not None:
+            found.setdefault(sec, r)
 
     last_row = index.last_row
+    rescued: set[int] = set()
 
     def next_found_row(after_sec: int) -> int:
         for n in range(after_sec + 1, profile.max_section + 1):
@@ -1312,12 +1441,14 @@ def compute_section_ranges(index: SheetIndex,
         elif profile.scan_missing_sections:
             # 未検出セクションの中身は「直前の確定見出し〜次の確定見出しの
             # 手前」に在るはず。その範囲を丸ごと探索対象にする。前後の
-            # セクションと範囲が重なるが、値セルの二重取りは used 判定が防ぐ。
+            # セクションと範囲が重なるので、他セクションが使ったセルを
+            # 取らないよう extract_sheet 側で排他する(rescued で伝える)。
             ranges.append((prev_found_row(n), next_found_row(n) - 1))
+            rescued.add(n)
         else:
             nxt = next_found_row(n)
             ranges.append((nxt, nxt - 1))
-    return ranges
+    return ranges, frozenset(rescued)
 
 
 # ---------------------------------------------------------------------------
@@ -1469,6 +1600,9 @@ class SheetTrace:
         # [CondOutcome] — when の判定結果。プレビューで「条件が成立したか」
         # 「引き金が読めていたか」を示すために使う。
     ignored: dict = field(default_factory=dict)    # sec -> [(r,c,値)]
+    rescued: frozenset = frozenset()
+        # 見出しが見つからず、scan_missing_sections で範囲を割り当てられた
+        # セクション番号。範囲が空でなくても「見出しは未検出」である。
 
     @property
     def has_ng(self) -> bool:
@@ -1767,11 +1901,12 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
     Returns:
         (本体CSV1行分の値リスト, NGレコード, カバレッジ集計)
     """
-    ranges = compute_section_ranges(index, profile)
+    ranges, rescued = _section_layout(index, profile)
     n_sections = min(len(ranges), len(profile.rules))
     if trace is not None:
         trace.sheet = sheet_name
         trace.ranges = ranges
+        trace.rescued = rescued
 
     # 集計先をシートごとに1度だけ解決しておく(毎ルールの辞書引きを避ける)
     slots = stats.slots_for(profile) if stats is not None else None
@@ -1781,12 +1916,33 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
     unused_by_section: dict[int, list[str]] = {}
     missing_names: list[str] = []           # 値が取れなかったルール(類型判定用)
 
-    for sec in range(n_sections):
+    # 見出しが取れたセクションを先に、救済されたセクション
+    # (scan_missing_sections で隣と重なる範囲を割り当てたもの)を後に評価
+    # する。救済側は「他セクションが既に使ったセル」を候補からも値からも
+    # 外す ―― 範囲が重なる以上、これをしないと隣のセクションの値を取って
+    # しまう(同じ見出しが両方にあると、先に出てくる隣の値が採用される)。
+    # 救済が無いシートでは順序も結果も従来と変わらない。
+    sec_order = ([s for s in range(n_sections) if s not in rescued]
+                 + [s for s in range(n_sections) if s in rescued])
+    used_by_sec: dict[int, set] = {}
+    taken: set[tuple[int, int]] = set()     # 評価済みセクションが使ったセル
+
+    for sec in sec_order:
         r0, r1 = ranges[sec]
         sec_name = (profile.section_names[sec]
                     if sec < len(profile.section_names) else str(sec))
         used: set[str] = set()
         used_cells: set[tuple[int, int]] = set()  # 採用したセル座標
+        used_by_sec[sec] = used_cells
+        # 救済されたセクションだけ、他セクションが使ったセルを避ける
+        avoid = frozenset(taken) if sec in rescued else frozenset()
+
+        def _cells(r0=r0, r1=r1, avoid=avoid):
+            """このセクションで候補になりうるセル。"""
+            if not avoid:
+                return index.iter_range(r0, r1)
+            return ((r, c, v) for r, c, v in index.iter_range(r0, r1)
+                    if (r, c) not in avoid)
 
         # 各ルールのランドマークが存在する行(開放範囲の打ち切り判定用)。
         # ルールごとに「自分以外のルール」の行集合を使う。
@@ -1795,7 +1951,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
         # ここは境界行の判定のため元々「全セル × 全ルール」で正規表現を
         # 回している場所なので、整数を増やすだけで済み走査は増えない。
         cand_n = [0] * len(profile.rules[sec])
-        for r, c, v in index.iter_range(r0, r1):
+        for r, c, v in _cells():
             for j, rl in enumerate(profile.rules[sec]):
                 if rl.regex.match(v):
                     lm_rows_by_rule[j].add(r)
@@ -1826,6 +1982,9 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                 got, tcells = apply_rule_at(index, rule, r, c, r1,
                                             opt.debug, used,
                                             boundary_rows=boundary_rows)
+                if got is not None and avoid and any(tc in avoid
+                                                     for tc in tcells):
+                    got = None      # 他セクションが使った値セルは取らない
                 if got is not None:
                     value = got
                     used.add(v)
@@ -1845,7 +2004,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                 # occ が負のときは末尾から数える(-1=最後の一致)。
                 # 何個あるか分からないと末尾から数えられないので、候補を
                 # 一旦すべて集めてから、指定位置→手前へと試す。
-                cands = [(r, c, v) for r, c, v in index.iter_range(r0, r1)
+                cands = [(r, c, v) for r, c, v in _cells()
                          if rule.regex.match(v)]
                 if rt is not None:
                     rt.matches.extend(cands)
@@ -1860,7 +2019,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                     r, c, v = cands[i]
                     _try(r, c, v)
             else:
-                for r, c, v in index.iter_range(r0, r1):
+                for r, c, v in _cells():
                     if not rule.regex.match(v):
                         continue
                     if rt is not None:
@@ -1901,14 +2060,39 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
             outcomes.append(_Outcome(
                 section=sec, sec_name=sec_name, rule=rule, value=value,
                 landmark_hit=landmark_hit, trace=rt))
-            if value is not None:
-                values_by_name.setdefault(rule.name, value)
-            else:
-                missing_names.append(rule.name)
             if slots is not None:
                 slots[sec][rule_i].observe(sheet_name, cand_n[rule_i],
                                            landmark_hit, value)
 
+        taken |= used_cells
+
+    # 評価順を変えても、以降はセクション番号順で扱う(出力・条件判定・
+    # トレースの並びを従来と同じに保つ)。sort は安定なので、セクション内の
+    # ルール順は変わらない。
+    outcomes.sort(key=lambda oc: oc.section)
+    if trace is not None:
+        trace.rule_traces.sort(key=lambda t: t.section)
+    for oc in outcomes:
+        if oc.value is not None:
+            values_by_name.setdefault(oc.rule.name, oc.value)
+        else:
+            missing_names.append(oc.rule.name)
+
+    # --- 余りセル(UNUSED)の判定 -----------------------------------------
+    # 全セクションの評価が済んでから行う。救済されたセクションがあるときは
+    # 範囲が重なるので、(1) 使用済みかどうかはシート全体で見る ―― 救済側が
+    # 使ったセルを、元のセクションが余りとして報告しないように。(2) 救済
+    # されたセクション自身は余りを数えない ―― その範囲の行は必ず見出しの
+    # 取れたセクション(または先頭の0番)に属しており、そちらで1度だけ数える。
+    for sec in range(n_sections):
+        r0, r1 = ranges[sec]
+        if sec in rescued:
+            unused_by_section[sec] = []
+            if trace is not None:
+                trace.unused[sec] = []
+                trace.ignored[sec] = []
+            continue
+        used_cells = taken if rescued else used_by_sec[sec]
         ignore = (profile.ignore_words[sec]
                   if sec < len(profile.ignore_words) else set())
         # 未使用判定は座標ベースで行う。値の文字列一致で判定すると、
@@ -1916,9 +2100,10 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
         # セルが未使用と誤判定される(プレビューで値セルが黄色くなる不具合)。
         def _is_unused(r, c, v):
             # セクション見出しセルは構造上のマーカーなので未使用に数えない
-            if v in profile.header_to_section:
+            key = v.strip()
+            if key in profile.header_to_section:
                 return False
-            return (r, c) not in used_cells and v not in ignore
+            return (r, c) not in used_cells and key not in ignore
         # 余りセルは1度の内包表記で座標つきに集める。明示ループより速く、
         # かつ集計・トレースの双方でこの結果を使い回せる(以前はトレース時に
         # 同じ走査を2回余分に回していた)。座標のタプルを作るのは「余った
@@ -1933,7 +2118,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
             trace.unused[sec] = unused_cells
             trace.ignored[sec] = [(r, c, v)
                                   for r, c, v in index.iter_range(r0, r1)
-                                  if v in ignore]
+                                  if v.strip() in ignore]
 
         unused_by_section[sec] = list(dict.fromkeys(unused))
 
@@ -2236,22 +2421,31 @@ def extract_workbook(
         done = 0
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max_workers=workers) as ex:
-            for c_rows, c_ngs, c_stats, c_run in ex.map(_extract_chunk_star,
-                                                        args):
-                if should_cancel is not None and should_cancel():
-                    # 実行中のチャンクは走り切るが、次のチャンクへは進まない
-                    raise Cancelled(f"中止しました({done}/{len(sheet_names)}シート処理済み)")
-                if run_stats is not None and c_run is not None:
-                    run_stats.merge(c_run)
-                ngs_by_sheet: dict[str, list] = {}
-                for n in c_ngs:
-                    ngs_by_sheet.setdefault(n.sheet, []).append(n)
-                for row, stat in zip(c_rows, c_stats):
-                    name = row[0]
-                    _account(name, row, ngs_by_sheet.get(name, []), stat)
-                    done += 1
-                    if progress:
-                        progress(done, len(sheet_names), name)
+            try:
+                for c_rows, c_ngs, c_stats, c_run in ex.map(_extract_chunk_star,
+                                                            args):
+                    if should_cancel is not None and should_cancel():
+                        # 実行中のチャンクは走り切るが、未着手のチャンクは
+                    # 下の except で取り消す
+                        raise Cancelled(f"中止しました({done}/{len(sheet_names)}シート処理済み)")
+                    if run_stats is not None and c_run is not None:
+                        run_stats.merge(c_run)
+                    ngs_by_sheet: dict[str, list] = {}
+                    for n in c_ngs:
+                        ngs_by_sheet.setdefault(n.sheet, []).append(n)
+                    for row, stat in zip(c_rows, c_stats):
+                        name = row[0]
+                        _account(name, row, ngs_by_sheet.get(name, []), stat)
+                        done += 1
+                        if progress:
+                            progress(done, len(sheet_names), name)
+            except BaseException:
+                # 中止・失敗時は、まだ着手していないチャンクを取り消す。
+                # これが無いと、with を抜けるときに投入済みの全チャンクが
+                # 終わるまで待たされ、中止しても完走と同じ時間がかかる。
+                # (実行中のチャンクは走り切る ―― 途中で殺すことはしない)
+                ex.shutdown(wait=False, cancel_futures=True)
+                raise
 
     coverage = Coverage.from_stats(
         stats, sheets_total=len(rows), sheets_clean=len(rows) - len(ng_sheets))
@@ -2477,6 +2671,9 @@ def save_csv(path: Path, header, rows) -> None:
 # NGレポートの集計・読み込み・差分(ダッシュボード/検証UIから使う純関数)
 # ---------------------------------------------------------------------------
 
+#: _ng.csv の1行目に刻む素性行の接頭辞(save_ng_csv / load_ng_csv 共通)
+_STAMP_PREFIX = "# chozu:"
+
 _REQUIRED_NG = ("NG1", "NG2")           # 必須項目の非検出
 _FAIL_NG = ("NG1", "NG2", "NG11", "NG12")  # 非検出(UNUSED以外)
 
@@ -2544,7 +2741,11 @@ def load_ng_csv(path: "str | Path") -> "list[NgRecord]":
         rows = list(reader)
     # 先頭には素性行(# chozu: ...)と見出し行が来る。どちらも読み飛ばす。
     # 素性行は後から足したので、無い古いCSVもそのまま読める。
-    body = [r for r in rows if not (r and str(r[0]).startswith("#"))]
+    # 読み飛ばすのは **先頭の** 素性行だけ。全行から "#" 始まりを除くと、
+    # シート名が "#001" のようなシートのNGが丸ごと消えてしまう。
+    body = rows
+    while body and body[0] and str(body[0][0]).startswith(_STAMP_PREFIX):
+        body = body[1:]
     for row in body[1:]:                 # 残りの先頭は見出し行
         if len(row) < 5:
             continue
@@ -2663,7 +2864,7 @@ def save_ng_csv(path: Path, ngs: list[NgRecord],
         if stamp is not None:
             # 素性行: CSVの1行目に「どの設定で出したか」を残す。
             # 先頭を # にして、表計算ソフトでも一目で注記と分かるようにする。
-            w.writerow([f"# chozu: {stamp.oneline()}"])
+            w.writerow([f"{_STAMP_PREFIX} {stamp.oneline()}"])
         w.writerow([_t("report.sheet_name", lang=lang),
                     _t("report.section", lang=lang),
                     _t("report.item_name", lang=lang),
