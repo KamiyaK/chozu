@@ -22,41 +22,99 @@ from pathlib import Path
 from chozu import core
 
 
-def _err(msgs: list, where: str, text: str) -> None:
-    msgs.append(("ERROR", where, text))
+class Message(tuple):
+    """検証の指摘1件。(level, where, text) の3要素タプルとして振る舞う。
+
+    従来どおり `for level, where, text in msgs` と展開できる。加えて、
+    機械が読むための情報を属性として持つ:
+
+    code  … 指摘の種類を表す固定の文字列("mark-prefix-shadow" など)。
+            文言は読みやすさのために変わりうるが、code は変えない。
+    fixes … 修正案のリスト(無ければ空)。それぞれ action を持つ辞書で、
+            文章を解析しなくても「どのキーを何に変えるか」が分かる。
+            候補が複数あるときは複数入る(どれが正しいかは意図次第)。
+            適用は決して自動では行わない ―― 提示するだけ。
+    rule  … ルールに対する指摘のとき {"name", "mark", "origin"}。
+            origin は include 展開前の出どころ(rule_groups の名前など)。
+    """
+
+    def __new__(cls, level: str, where: str, text: str, code: str = "",
+                fixes: "list[dict] | None" = None,
+                rule: "dict | None" = None):
+        self = super().__new__(cls, (level, where, text))
+        self.code = code
+        self.fixes = list(fixes or [])
+        self.rule = rule
+        return self
 
 
-def _warn(msgs: list, where: str, text: str) -> None:
-    msgs.append(("WARN", where, text))
+def _err(msgs: list, where: str, text: str, code: str = "",
+         fixes=None, rule=None) -> None:
+    msgs.append(Message("ERROR", where, text, code, fixes, rule))
+
+
+def _warn(msgs: list, where: str, text: str, code: str = "",
+          fixes=None, rule=None) -> None:
+    msgs.append(Message("WARN", where, text, code, fixes, rule))
+
+
+def _set_mark(old: str, new: str, note: str = "") -> dict:
+    """「このルールの mark を書き換える」修正案。"""
+    fix = {"action": "set_rule_key", "key": "mark", "old": old, "new": new}
+    if note:
+        fix["note"] = note
+    return fix
+
+
+def _closest(word: str, choices) -> "str | None":
+    """綴りの近い候補を1つ返す(十分近いものが無ければ None)。"""
+    import difflib
+    got = difflib.get_close_matches(word, sorted(choices), n=1, cutoff=0.7)
+    return got[0] if got else None
 
 
 def suspicious_regex(pattern: str) -> "list[str]":
+    """コンパイルは通るが意図とずれやすい正規表現を指摘する(文言だけ)。"""
+    return [text for _code, text, _fixes in regex_findings(pattern)]
+
+
+def regex_findings(pattern: str) -> "list[tuple[str, str, list[dict]]]":
     """コンパイルは通るが意図とずれやすい正規表現を指摘する。
 
     構文エラーは load_profile 側が捕まえるので、ここでは「書けてしまうが
     たいてい書き間違い」というパターンだけを扱う。誤検知を避けるため、
     正当な用法があり得るものは対象にしない。
+
+    戻り値: (code, 文言, 修正案のリスト)。
     """
-    notes: list[str] = []
+    notes: list[tuple[str, str, list[dict]]] = []
 
     # 文字クラス内の | ―― [図|品] は「図 か | か 品」の1文字であって
     # 交替(選択)ではない。ほぼ確実に (図|品) の書き間違い。
     for cls in re.findall(r'(?<!\\)\[([^\]]*)\]', pattern):
         if "|" in cls:
             alt = "|".join(c for c in cls.split("|") if c)
-            notes.append(
+            notes.append((
+                "regex-pipe-in-class",
                 f"文字クラス [{cls}] の中の '|' は交替ではなく"
                 f"「'|' という1文字」です。"
-                f"「いずれか」を意図しているなら ({alt}) と書きます")
+                f"「いずれか」を意図しているなら ({alt}) と書きます",
+                [_set_mark(pattern,
+                           pattern.replace(f"[{cls}]", f"({alt})", 1))]))
 
     # 日本語(全角)の直後の * ―― 直前1文字の繰り返しになる。
     # 「〜で始まる」を意図した .* の書き忘れであることが多い。
     for m in re.finditer(r'([ぁ-んァ-ヶ一-龠ー])\*', pattern):
         ch = m.group(1)
-        notes.append(
+        head, tail = pattern[:m.start()], pattern[m.end():]
+        notes.append((
+            "regex-star-after-char",
             f"'{ch}*' は「{ch} の0回以上の繰り返し」です。"
             f"「以降は任意」を意図しているなら '{ch}.*'、"
-            f"文字としての '*' なら '\\*' と書きます")
+            f"文字としての '*' なら '\\*' と書きます",
+            [_set_mark(pattern, f"{head}{ch}.*{tail}", "以降は任意"),
+             _set_mark(pattern, f"{head}{ch}\\*{tail}",
+                       "文字としての *")]))
 
     return notes
 
@@ -128,43 +186,58 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
         with open(toml_path, "rb") as f:
             params = tomllib.load(f)
     except FileNotFoundError:
-        _err(msgs, "(file)", f"ファイルがありません: {toml_path}")
+        _err(msgs, "(file)", f"ファイルがありません: {toml_path}",
+             "file-not-found")
         return msgs
     except tomllib.TOMLDecodeError as e:
-        _err(msgs, "(toml)", f"TOML構文エラー: {e}")
+        _err(msgs, "(toml)", f"TOML構文エラー: {e}", "toml-syntax")
         return msgs
 
     # 2) スキーマバージョン
     ver = core.read_schema_version(params)
     if ver is None:
         _warn(msgs, "[ini]", "schema_version がありません"
-              f"(v{core.SUPPORTED_SCHEMA} とみなされます)")
+              f"(v{core.SUPPORTED_SCHEMA} とみなされます)",
+              "schema-version-missing",
+              [{"action": "set_key", "table": "ini", "key": "schema_version",
+                "new": core.SUPPORTED_SCHEMA}])
     elif ver > core.SUPPORTED_SCHEMA:
         _err(msgs, "[ini]", f"schema_version {ver} は未対応"
-             f"(対応: {core.SUPPORTED_SCHEMA} 以下)")
+             f"(対応: {core.SUPPORTED_SCHEMA} 以下)",
+             "schema-version-unsupported")
 
     profiles = [k for k in params if k not in core.RESERVED_TABLES]
     if not profiles:
-        _err(msgs, "(root)", "プロファイルが1つも定義されていません")
+        _err(msgs, "(root)", "プロファイルが1つも定義されていません",
+             "no-profiles")
 
     for name in profiles:
         table = params[name]
         where = f"[{name}]"
         if not isinstance(table, dict):
-            _err(msgs, where, "テーブルではありません")
+            _err(msgs, where, "テーブルではありません", "profile-not-table")
             continue
 
         # 3) 未知キー(タイプミス検出)
         for key in table:
             if key not in core.KNOWN_PROFILE_KEYS:
-                _warn(msgs, where, f"未知のキー {key!r}(タイプミス?)")
+                near = _closest(key, core.KNOWN_PROFILE_KEYS)
+                _warn(msgs, where, f"未知のキー {key!r}(タイプミス?)",
+                      "unknown-key",
+                      [{"action": "rename_key", "old": key, "new": near}]
+                      if near else None)
 
         # 4) プロファイルとして実際にロード(正規表現・構造の検証)
         try:
             profile = core.load_profile(toml_path, name)
         except (ValueError, KeyError) as e:
-            _err(msgs, where, str(e))
+            _err(msgs, where, str(e), "profile-load")
             continue
+
+        def _about(rule):
+            """ルールに対する指摘に添える、ルールの手掛かり。"""
+            return {"name": rule.name, "mark": rule.pattern,
+                    "origin": profile.provenance.get(id(rule), where)}
 
         # 5) 条件付き必須の検査
         used_conds = {r.conditional for g in profile.rules for r in g
@@ -177,14 +250,16 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
         for cname in profile.conditions:
             if cname not in used_conds:
                 _warn(msgs, f"{where}.when.{cname}",
-                      "定義されていますが、どのルールからも参照されていません")
+                      "定義されていますが、どのルールからも参照されていません",
+                      "condition-unused")
         for cname, cond in profile.conditions.items():
             if cond.is_composite:
                 continue
             if cond.equals == "" or (cond.in_ and "" in cond.in_):
                 _warn(msgs, f"{where}.when.{cname}",
                       "空文字との比較は常に不成立です"
-                      "(値なしの場合は条件不成立として扱われるため)")
+                      "(値なしの場合は条件不成立として扱われるため)",
+                      "condition-empty-compare")
 
         # 5b) name の重複検査
         # 同じ name が複数ルールに付くと、CSV列が見分けられなくなるうえ、
@@ -205,12 +280,14 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
                      f"name {nm!r} が {len(locs)}個のルールで重複しています"
                      f"({where_list})。when から参照されているため、"
                      f"どの値で条件を判定するか決まりません。"
-                     f"それぞれ固有の name を付けてください")
+                     f"それぞれ固有の name を付けてください",
+                     "name-duplicate-in-condition")
             else:
                 _warn(msgs, where,
                       f"name {nm!r} が {len(locs)}個のルールで重複しています"
                       f"({where_list})。CSVの列が見分けにくくなります"
-                      f"(列名だけ分けたい場合は column を使えます)")
+                      f"(列名だけ分けたい場合は column を使えます)",
+                      "name-duplicate")
 
         # 5c) 条件が参照する name が存在するか(タイプミス検出)
         all_names = set(by_name)
@@ -218,16 +295,22 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
             if cond.is_composite:
                 continue            # 合成条件はルールを直接参照しない
             if cond.rule not in all_names:
+                near = _closest(cond.rule, all_names)
                 _err(msgs, f"{where}.when.{cname}",
                      f"rule = {cond.rule!r} に一致するルールがありません"
-                     f"(name のタイプミス?)")
+                     f"(name のタイプミス?)",
+                     "condition-rule-missing",
+                     [{"action": "set_condition_key", "condition": cname,
+                       "key": "rule", "old": cond.rule, "new": near}]
+                     if near else None)
 
         # 6) ルールの追加検査
         n_sections = profile.max_section + 1
         if len(profile.rules) != n_sections:
             _warn(msgs, where,
                   f"rules グループ数({len(profile.rules)}) ≠ "
-                  f"セクション数({n_sections})")
+                  f"セクション数({n_sections})",
+                  "section-count-mismatch")
         seen: set[tuple] = set()
         for gi, group in enumerate(profile.rules):
             for ri, rule in enumerate(group):
@@ -235,18 +318,23 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
                 key = (gi, rule.pattern, rule.name, rule.offsets,
                        rule.mode, rule.occurrence)
                 if key in seen:
-                    _warn(msgs, loc, f"完全重複ルール: {rule.pattern!r}")
+                    _warn(msgs, loc, f"完全重複ルール: {rule.pattern!r}",
+                          "rule-duplicate", [{"action": "remove_rule"}],
+                          _about(rule))
                 seen.add(key)
                 for pos, ofs in enumerate(rule.offsets[:4]):
                     if ofs == "F" and pos < 2:
                         _warn(msgs, loc,
-                              '"F" は終端側(3・4番目)での使用を想定')
+                              '"F" は終端側(3・4番目)での使用を想定',
+                              "offset-open-start", rule=_about(rule))
                     elif not isinstance(ofs, int) and ofs != "F":
-                        _err(msgs, loc, f"オフセットが不正: {ofs!r}")
+                        _err(msgs, loc, f"オフセットが不正: {ofs!r}",
+                             "offset-invalid", rule=_about(rule))
                 if rule.mode == core.MODE_RANGE and len(rule.offsets) < 4:
-                    _err(msgs, loc, "範囲連結モードはオフセット4要素が必要")
-                for note in suspicious_regex(rule.pattern):
-                    _warn(msgs, loc, note)
+                    _err(msgs, loc, "範囲連結モードはオフセット4要素が必要",
+                         "range-offsets-short", rule=_about(rule))
+                for code, note, fixes in regex_findings(rule.pattern):
+                    _warn(msgs, loc, note, code, fixes, _about(rule))
             # 目印の前方一致による取り違え(同じセクション内)
             for ri, rj, label in prefix_shadows(group):
                 rule = group[ri]
@@ -255,7 +343,10 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
                       f"ラベル {label!r} にも前方一致します。そのセルが先に"
                       f"現れるシートでは {rule.name!r} が別項目の値を取ります"
                       f"(NGにはなりません)。このラベルだけに当てるなら "
-                      f"{rule.pattern + '$'!r} と書きます")
+                      f"{rule.pattern + '$'!r} と書きます",
+                      "mark-prefix-shadow",
+                      [_set_mark(rule.pattern, rule.pattern + "$")],
+                      _about(rule))
 
     return msgs
 
@@ -294,15 +385,23 @@ _WHERE_RE = re.compile(
     r"(?:\s+rules\[(?P<section>\d+)\]\[(?P<index>\d+)\])?")
 
 
-def message_to_dict(level: str, where: str, text: str) -> dict:
+def message_to_dict(level: str, where: str, text: str, code: str = "",
+                    fixes: "list[dict] | None" = None,
+                    rule: "dict | None" = None) -> dict:
     """(level, where, text) を機械可読な辞書にする。
 
     where は人が読む前提の文字列なので、プロファイル名とルールの位置を
     取り出して別のキーに分ける ―― エージェントが「どのルールを直せば
     よいか」を文字列解析なしに判断できるようにするため。
+
+    section / rule_index は **include 展開後** の位置。TOML上で数えた
+    位置とは、rule_groups を取り込んでいると一致しない。TOMLの中から
+    該当ルールを探すときは rule(name / mark / origin)を使う。
     """
-    rec: dict = {"level": level, "where": where, "message": text,
-                 "profile": None, "section": None, "rule_index": None}
+    rec: dict = {"level": level, "code": code, "where": where,
+                 "message": text, "profile": None, "section": None,
+                 "rule_index": None, "rule": rule,
+                 "fixes": list(fixes or [])}
     m = _WHERE_RE.match(where)
     if m:
         rec["profile"] = m.group("profile")
@@ -319,7 +418,9 @@ def check_report(toml_path: Path) -> dict:
     `--format json` はどちらもこれを元にする。
     """
     msgs = check_messages(toml_path)
-    items = [message_to_dict(*m) for m in msgs]
+    items = [message_to_dict(*m, code=getattr(m, "code", ""),
+                             fixes=getattr(m, "fixes", None),
+                             rule=getattr(m, "rule", None)) for m in msgs]
     errors = sum(1 for i in items if i["level"] == "ERROR")
     stamp = core.ConfigStamp.of(toml_path)
     rec: dict = {
