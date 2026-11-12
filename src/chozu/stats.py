@@ -83,6 +83,7 @@ class RuleStat:
     cand_max: int = 0           # 1シートあたりの最大候補数
     values: Counter = field(default_factory=Counter)
     values_truncated: bool = False
+    ordinal: int = 1            # name・目印が同じルールのうち何番目か
     multi_sheets: list = field(default_factory=list)   # 候補が複数だった例
     missing_sheets: list = field(default_factory=list)  # 当たらなかった例
 
@@ -119,6 +120,11 @@ class RuleStat:
                 self.values_truncated = True
 
     # --- 派生指標(表示側はこれを使う) ---
+    @property
+    def display_name(self) -> str:
+        """表示用の名前。同名・同じ目印の2つ目以降は "name #2" と区別する。"""
+        return self.name if self.ordinal <= 1 else f"{self.name} #{self.ordinal}"
+
     def hit_rate(self) -> float:
         return self.hits / self.sheets if self.sheets else 0.0
 
@@ -226,13 +232,23 @@ class RunStats:
                 sec_name = (profile.section_names[sec]
                             if sec < len(profile.section_names) else str(sec))
                 row = []
+                # 同じセクションに name も目印も同じルールが複数あることが
+                # ある(同じ目印を occ で取り分ける書き方)。キーが同じだと
+                # 1つの集計に合算され、1シートが「3シート」と数えられ、
+                # 当たり率も混ざる。2つ目以降はキーに連番を足して分ける
+                # (1つ目のキーは従来どおりなので、重複の無い設定では不変)。
+                seen: Counter = Counter()
                 for rule in group:
-                    rkey = (sec, rule.name, rule.pattern)
+                    base = (sec, rule.name, rule.pattern)
+                    nth = seen[base]
+                    seen[base] += 1
+                    rkey = base if nth == 0 else base + (nth,)
                     st = self.rules.get(rkey)
                     if st is None:
                         st = self.rules[rkey] = RuleStat(
                             section=sec, section_name=sec_name,
-                            name=rule.name, pattern=rule.pattern)
+                            name=rule.name, pattern=rule.pattern,
+                            ordinal=nth + 1)
                     row.append(st)
                 slots.append(row)
             cache[key] = slots

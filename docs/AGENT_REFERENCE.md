@@ -119,7 +119,7 @@ Unknown keys → ERROR from `chozu check`. Valid set:
 
 | Key | Type | Default | Semantics |
 |---|---|---|---|
-| `mark` | regex str | **required** | landmark. Matched with `re.match` (prefix) against the normalized cell text |
+| `mark` | regex str | **required** | landmark. Matched with `re.match` (prefix) against the normalized cell text. A mark that prefix-matches another rule's label in the same section (`外径` vs `外径公差`) silently takes that rule's value when the longer label comes first — `check` warns; anchor it as `外径$` |
 | `at` | `[int,int]` or `[int,int,int,int]` | **required** | `[dRow, dCol]`; for `mode="range"` 4 elements. `"F"` = to end of section/sheet |
 | `name` | str | **required** | identifier; also default column name; referenced by `when.rule` |
 | `mode` | `"text"`\|`"date"`\|`"format"`\|`"range"` | `"text"` | `date`→`YYYY-MM-DD`; `format`→reproduce number format; `range`→join cells |
@@ -278,7 +278,9 @@ Outputs: `output_<tag>.csv`, `output_<tag>_ng.csv`, `output_<tag>_merged.csv` (w
 
 Built from the same `SheetTrace` as the HTML preview, so they cannot drift.
 Prefer `jsonl` (1 line per sheet: greppable, appendable, truncatable).
-Compact + `ensure_ascii=False` by default.
+Compact + `ensure_ascii=False` by default. JSON written to stdout (`check --format json`,
+`formats --format json`) is **always UTF-8**, whatever the console/locale encoding — read the
+pipe as UTF-8 (on Japanese Windows the locale default is cp932; do not use it here).
 
 ```jsonc
 {

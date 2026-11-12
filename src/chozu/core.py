@@ -2274,18 +2274,51 @@ class WorkbookResult:
         return len(self.rows)
 
 
+class _WorkerLogCapture(logging.Handler):
+    """ワーカープロセス内のログを溜めて、結果と一緒に親へ返すためのハンドラ。
+
+    ログのハンドラはプロセスを越えないので、ワーカーが出した警告は
+    そのままでは親(GUIのログ欄・CLIの画面)に届かない。並列になる大きな
+    ブックでだけ、日付書式の警告などが黙って消えていた。
+    """
+
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+        self.records: list[tuple[int, str]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append((record.levelno, record.getMessage()))
+
+
+def _capture_worker_logs() -> _WorkerLogCapture:
+    """このワーカーのログ出力先を、溜めるだけのハンドラに付け替える。
+
+    fork で起動したワーカーは親のハンドラを引き継いでいるので、外さないと
+    同じ警告が「ワーカーの直接出力」と「親の再出力」で二重に出る。
+    ワーカーは抽出専用のプロセスなので、付け替えたままで構わない。
+    """
+    capture = _WorkerLogCapture()
+    logger.handlers[:] = [capture]
+    logger.propagate = False
+    return capture
+
+
 def _extract_chunk(excel_path, toml_path, profile_name, sheet_names,
-                   opt) -> tuple[list, list, list, "Optional[RunStats]"]:
+                   opt) -> tuple[list, list, list, "Optional[RunStats]", list]:
     """シートのまとまりを1プロセスで抽出する(並列ワーカー)。
 
     ブックとプロファイルを1度だけ開き、担当シートを順に処理する。
     引数はすべてピクル可能(Profileは各プロセスで toml から再構築)。
-    戻り値: (rows, ngs, stats, run_stats)。
+    戻り値: (rows, ngs, stats, run_stats, logs)。logs は抽出中に出た
+    警告以上のログ [(レベル, 文言), ...] で、親プロセスが出し直す。
     """
+    capture = _capture_worker_logs()
     profile = load_profile(toml_path, profile_name)
     reader = WorkbookReader(excel_path,
                             need_formats=profile.uses_format_mode,
                             normalizer=profile.normalizer)
+    # 設定の読み込み時の警告は、親が同じ設定を読んだときに既に出している。
+    capture.records.clear()
     rows, ngs, stats = [], [], []
     # ワーカーごとに集計を持ち、親プロセスで merge する(dict/Counterのみで
     # ピクル可能)。
@@ -2297,7 +2330,7 @@ def _extract_chunk(excel_path, toml_path, profile_name, sheet_names,
         rows.append(row)
         ngs.extend(sheet_ngs)
         stats.append(stat)
-    return rows, ngs, stats, run_stats
+    return rows, ngs, stats, run_stats, capture.records
 
 
 def _extract_chunk_star(args):
@@ -2420,10 +2453,17 @@ def extract_workbook(
                 for ch in chunks]
         done = 0
         from concurrent.futures import ProcessPoolExecutor
+        relayed_logs: set[tuple[int, str]] = set()
         with ProcessPoolExecutor(max_workers=workers) as ex:
             try:
-                for c_rows, c_ngs, c_stats, c_run in ex.map(_extract_chunk_star,
-                                                            args):
+                for (c_rows, c_ngs, c_stats, c_run,
+                     c_logs) in ex.map(_extract_chunk_star, args):
+                    # ワーカーが出した警告を親のログへ出し直す。同じ警告は
+                    # ワーカーごとに1回ずつ出るので、文言で重複を除く。
+                    for level, message in c_logs:
+                        if (level, message) not in relayed_logs:
+                            relayed_logs.add((level, message))
+                            logger.log(level, "%s", message)
                     if should_cancel is not None and should_cancel():
                         # 実行中のチャンクは走り切るが、未着手のチャンクは
                     # 下の except で取り消す

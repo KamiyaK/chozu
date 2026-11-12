@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 from typing import Optional
 
 from chozu import core
 from chozu.i18n import t
+from chozu.uihelpers import fit_text, wheel_steps
 
 _CHART_W = 520          # キャンバス幅(px)
 _ROW_H = 22             # 1バーの行高
@@ -38,10 +40,23 @@ def _draw_bars(canvas: tk.Canvas, pairs, color: str) -> None:
     bar_x = 4 + _LABEL_W
     bar_max = max(20, _CHART_W - bar_x - _VAL_W)
     max_v = max(v for _, v in pairs) or 1
+    # ラベルは文字数ではなく実際の描画幅で切る。全角文字は半角のほぼ2倍の
+    # 幅があり、文字数(20字)で切ると日本語の長い項目名・シート名がラベル
+    # 列をはみ出して棒に重なっていた。
+    try:
+        label_font = tkfont.Font(root=canvas, font=("", 9))
+        measure = label_font.measure
+    except tk.TclError:
+        # フォントを測れない環境でもグラフは出す。全て全角幅とみなして
+        # 短めに切る(はみ出すよりは切りすぎる方がよい)。
+        label_font = ("", 9)
+        measure = lambda text: 12 * len(text)
+    label_px = _LABEL_W - 8             # 棒との間に少し余白を残す
     for i, (lab, v) in enumerate(pairs):
         y = 4 + i * _ROW_H
         canvas.create_text(4, y + 9, anchor="w",
-                           text=_ellipsize(lab, 20), font=("", 9))
+                           text=fit_text(lab, label_px, measure),
+                           font=label_font)
         w = int(round(bar_max * v / max_v))
         canvas.create_rectangle(bar_x, y + 2, bar_x + max(w, 1), y + 17,
                                 fill=color, outline="")
@@ -171,6 +186,7 @@ class _Dashboard(tk.Toplevel):
         self.ngs = list(ngs)
         self.coverage = coverage        # 別ファイルを開くと None になる
         self.stats = stats              # RunStats(直近実行時のみ)
+        self._from_file = False         # 別のNG.csvを開いて表示しているか
         self.source_label = source_label
         self.include_opt = tk.BooleanVar(value=False)
 
@@ -222,9 +238,32 @@ class _Dashboard(tk.Toplevel):
         self._canvas.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
 
+        # マウスホイールで概要タブを上下に動かす。Canvas は既定ではホイールに
+        # 反応しないので、スクロールバーを掴むしかなかった。ウィンドウに
+        # 結び付けておけば、グラフの上でもどの部品の上でも効く。
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind(seq, self._on_wheel, add="+")
+
         self._render()
         self._render_rules_tab()
         self._render_holes_tab()
+
+    def _on_wheel(self, event) -> None:
+        """マウスホイールで概要タブをスクロールする。
+
+        ルール/取りこぼしタブの表は自前でホイールに反応するので、概要タブを
+        表示しているときだけ動かす(裏で概要がずれないように)。
+        """
+        if self._nb.index(self._nb.select()) != 0:
+            return
+        steps = wheel_steps(delta=getattr(event, "delta", 0),
+                            button=getattr(event, "num", 0))
+        if not steps:
+            return
+        first, last = self._canvas.yview()
+        if first <= 0.0 and last >= 1.0:
+            return                      # 全体が見えているときは動かさない
+        self._canvas.yview_scroll(steps, "units")
 
     def _clear_body(self) -> None:
         for w in self._body.winfo_children():
@@ -259,11 +298,8 @@ class _Dashboard(tk.Toplevel):
             w.destroy()
         st = self.stats
         if st is None or not st.rules:
-            # 未実行なのか、実行はしたが集計を切っていたのかで対処が違う。
-            key = ("dash3.stats_off" if self._ran_without_stats()
-                   else "dash3.needs_run")
-            ttk.Label(self._tab_rules, text=t(key), wraplength=520).pack(
-                padx=12, pady=12, anchor="w")
+            ttk.Label(self._tab_rules, text=t(self._no_stats_key()),
+                      wraplength=520).pack(padx=12, pady=12, anchor="w")
             return
 
         # --- 要注意のルールを先に(件数グラフでは埋もれるもの) ---
@@ -280,7 +316,7 @@ class _Dashboard(tk.Toplevel):
                       wraplength=700).pack(anchor="w", padx=12)
             for r in dead[:8]:
                 ttk.Label(warn, text=t("dash3.dead_line",
-                                       name=r.name, pattern=r.pattern)).pack(
+                                       name=r.display_name, pattern=r.pattern)).pack(
                     anchor="w", padx=24)
         if amb:
             ttk.Label(warn, foreground="#e67e22", font=("", 10, "bold"),
@@ -290,7 +326,7 @@ class _Dashboard(tk.Toplevel):
                       wraplength=700).pack(anchor="w", padx=12)
             for r in amb[:8]:
                 ttk.Label(warn, text=t("dash3.amb_line",
-                                       name=r.name, many=r.cand_many,
+                                       name=r.display_name, many=r.cand_many,
                                        sheets=r.sheets, mx=r.cand_max,
                                        ex=", ".join(r.multi_sheets[:3]))).pack(
                     anchor="w", padx=24)
@@ -303,7 +339,7 @@ class _Dashboard(tk.Toplevel):
             for r in const[:8]:
                 v = r.top_values(1)[0][0] if r.top_values(1) else ""
                 ttk.Label(warn, text=t("dash3.const_line",
-                                       name=r.name, value=_ellipsize(v, 30))
+                                       name=r.display_name, value=_ellipsize(v, 30))
                           ).pack(anchor="w", padx=24)
 
         if not (dead or amb or const):
@@ -359,7 +395,7 @@ class _Dashboard(tk.Toplevel):
             tags = ("dead",) if r.is_dead() else (
                 ("amb",) if r.is_ambiguous() else ())
             tv.insert("", "end", tags=tags, values=(
-                r.section_name, r.name,
+                r.section_name, r.display_name,
                 f"{r.hit_rate() * 100:.0f}%", f"{r.fill_rate() * 100:.0f}%",
                 r.cand_max, r.distinct_values(), _ellipsize(r.pattern, 40)))
 
@@ -384,16 +420,22 @@ class _Dashboard(tk.Toplevel):
         return self.stats is None and (bool(self.ngs)
                                        or self.coverage is not None)
 
+    def _no_stats_key(self) -> str:
+        """集計が無いときに出す案内文のキー。理由ごとに文言を分ける。"""
+        if self._from_file:
+            return "dash3.from_file"    # 別のNG.csvを表示中(集計は含まれない)
+        # 未実行なのか、実行はしたが集計を切っていたのかで対処が違う。
+        return ("dash3.stats_off" if self._ran_without_stats()
+                else "dash3.needs_run")
+
     def _render_holes_tab(self) -> None:
         """同じ位置で繰り返し取りこぼされているセルと、外れシート。"""
         for w in self._tab_holes.winfo_children():
             w.destroy()
         st = self.stats
         if st is None:
-            key = ("dash3.stats_off" if self._ran_without_stats()
-                   else "dash3.needs_run")
-            ttk.Label(self._tab_holes, text=t(key), wraplength=520).pack(
-                padx=12, pady=12, anchor="w")
+            ttk.Label(self._tab_holes, text=t(self._no_stats_key()),
+                      wraplength=520).pack(padx=12, pady=12, anchor="w")
             return
 
         # 概要タブと同じ「見出し付きの箱」に揃える。
@@ -539,8 +581,22 @@ class _Dashboard(tk.Toplevel):
             filetypes=[("CSV", "*.csv"), (t("dialog.filter_all"), "*.*")])
         if not p:
             return
-        self.ngs = core.load_ng_csv(p)
+        try:
+            ngs = core.load_ng_csv(p)
+        except Exception as e:
+            # 読めないファイルを選んでも、何も起きないまま終わらせない
+            # (GUI起動時はコンソールが無く、例外はどこにも表示されない)。
+            messagebox.showerror(t("dialog.error"),
+                                 t("dash.open_failed", name=Path(p).name, e=e),
+                                 parent=self)
+            return
+        self.ngs = ngs
         self.coverage = None            # ファイルからは充足率を出せない
+        # ルール別の成績・取りこぼしの位置は直近の実行の集計で、開いた
+        # ファイルのものではない。残すと、概要タブ(開いたファイル)と他の
+        # タブ(前回の実行)で出どころの違う内容が並んでしまう。
+        self.stats = None
+        self._from_file = True
         self.lbl_source.config(text=t("dash.source_file", name=Path(p).name))
         # 種別・セクションの選択肢は読み込んだ内容で作り直す
         new_panel = FilterPanel(self, self.ngs, self._render)
@@ -548,6 +604,8 @@ class _Dashboard(tk.Toplevel):
         self.filters.destroy()
         self.filters = new_panel
         self._render()
+        self._render_rules_tab()
+        self._render_holes_tab()
 
 
 def open_dashboard(parent, ngs, coverage=None,

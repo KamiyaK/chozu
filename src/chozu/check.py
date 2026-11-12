@@ -61,6 +61,61 @@ def suspicious_regex(pattern: str) -> "list[str]":
     return notes
 
 
+_REGEX_META = set(".^$*+?()[]{}|\\")
+
+
+def literal_of(pattern: str) -> "str | None":
+    """目印の正規表現が「ただの文字列」なら、その文字列を返す。
+
+    `品\\s*番` の `\\s*`(空白ゆれの許容)と末尾の `$` は取り除き、
+    `\\(` のようなエスケープは元の文字に戻す。それ以外の正規表現記号が
+    残るもの(選択・文字クラス・任意文字など)は、当たる文字列を1つに
+    決められないので None。
+    """
+    text = pattern.replace("\\s*", "")
+    if text.endswith("$") and not text.endswith("\\$"):
+        text = text[:-1]
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            if i + 1 >= len(text) or text[i + 1].isalnum():
+                return None             # \d \w などは文字クラス
+            out.append(text[i + 1])
+            i += 2
+            continue
+        if ch in _REGEX_META:
+            return None
+        out.append(ch)
+        i += 1
+    return "".join(out) or None
+
+
+def prefix_shadows(group) -> "list[tuple[int, int, str]]":
+    """同じセクション内で、目印が別ルールのラベルにも当たる組を探す。
+
+    目印は前方一致で照合されるので、`外径` は「外径公差」というセルにも
+    当たる。そちらが先に現れるシートでは、`外径` のルールが公差の値を
+    自分の値として取ってしまう ―― NGにはならず、値だけが黙って入れ替わる。
+
+    戻り値: (当たってしまう側のルール番号, 相手のルール番号, 相手のラベル)。
+    相手のラベルが文字列として決まる場合だけを対象にする(誤検知を避ける)。
+    """
+    found: list[tuple[int, int, str]] = []
+    literals = [literal_of(r.pattern) for r in group]
+    for i, a in enumerate(group):
+        for j, b in enumerate(group):
+            label = literals[j]
+            if i == j or label is None or a.pattern == b.pattern:
+                continue
+            if literals[i] == label:
+                continue                # 表記が違うだけの同じ目印
+            if a.regex.match(label):
+                found.append((i, j, label))
+    return found
+
+
 def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
     """設定TOMLを検証し、(level, where, text) のリストを返す(表示はしない)。
 
@@ -192,8 +247,42 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
                     _err(msgs, loc, "範囲連結モードはオフセット4要素が必要")
                 for note in suspicious_regex(rule.pattern):
                     _warn(msgs, loc, note)
+            # 目印の前方一致による取り違え(同じセクション内)
+            for ri, rj, label in prefix_shadows(group):
+                rule = group[ri]
+                _warn(msgs, f"{where} rules[{gi}][{ri}]",
+                      f"目印 {rule.pattern!r} は、rules[{gi}][{rj}] の"
+                      f"ラベル {label!r} にも前方一致します。そのセルが先に"
+                      f"現れるシートでは {rule.name!r} が別項目の値を取ります"
+                      f"(NGにはなりません)。このラベルだけに当てるなら "
+                      f"{rule.pattern + '$'!r} と書きます")
 
     return msgs
+
+
+def split_by_profile(msgs: "list[tuple[str, str, str]]", profiles,
+                     ) -> "tuple[list, list]":
+    """検証結果を「今回使う品種に関わるもの」と「それ以外」に分ける。
+
+    1つの設定ファイルに複数の品種が入っているとき、使わない品種の誤りで
+    実行全体を止めると、関係のない作業まで巻き添えになる。実行を止めるか
+    どうかは前者だけで判断し、後者は知らせるだけにするための仕分け。
+
+    ファイル全体に関わるもの(構文エラー、[ini] など品種に属さない指摘)は、
+    どの品種にも影響するので必ず前者に入れる。
+    戻り値: (関わるもの, それ以外)。どちらも元の並び順を保つ。
+    """
+    wanted = set(profiles)
+    mine, others = [], []
+    for msg in msgs:
+        m = _WHERE_RE.match(msg[1])
+        prof = m.group("profile") if m else None
+        if (prof is None or prof in core.RESERVED_TABLES
+                or prof in wanted):
+            mine.append(msg)
+        else:
+            others.append(msg)
+    return mine, others
 
 
 #: JSON出力の形式版。読み手が構造の変化を検知できるようにする。
@@ -326,7 +415,7 @@ def main(argv=None) -> int:
         if args.format == "json":
             from chozu import trace_json
             rec = check_report(Path(args.toml))
-            print(trace_json.dumps(rec, indent=args.indent))
+            trace_json.print_json(rec, indent=args.indent)
             return 0 if rec["ok"] else 1
         return 1 if check(Path(args.toml)) else 0
     return fmt(Path(args.toml), diff_only=args.diff)
