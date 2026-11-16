@@ -30,15 +30,24 @@ def main(argv: list[str] | None = None) -> int:
     """
     try:
         return _dispatch(argv)
-    except chozu.ChozuError as e:
-        print(f"エラー: {e}", file=sys.stderr)
+    except (chozu.ChozuError, OSError) as e:
+        # OSError: 出力先がExcelで開かれている・フォルダである・権限が無い
+        # など、利用者の環境に原因がある失敗。内部の不具合ではないので、
+        # 設定ミスと同じくメッセージだけを表示する。
+        message = str(e)
+        if isinstance(e, OSError):
+            message = f"ファイルを読み書きできません: {message}"
+        if isinstance(e, PermissionError):
+            message += ("\n(出力先のファイルをExcel等で開いている場合は"
+                        "閉じてから実行してください)")
+        print(f"エラー: {message}", file=sys.stderr)
         if _wants_json(sys.argv[1:] if argv is None else argv):
             # JSONを頼んだ呼び出し側は標準出力をJSONとして読む。何も出さ
             # ないと「空の出力」になり、失敗の理由を取り出せない。
             from chozu import trace_json
             trace_json.print_json({
                 "schema": trace_json.SCHEMA_VERSION, "kind": "error",
-                "error_type": type(e).__name__, "message": str(e)})
+                "error_type": type(e).__name__, "message": message})
         return 1
 
 

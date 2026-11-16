@@ -559,7 +559,7 @@ def test_check_every_message_has_a_code(tmp_path, capsys):
         rules = [[
           { mark = "x", at = [0, 1], name = "a" },
           { mark = "x", at = [0, 2], name = "a" },
-          { mark = "y", at = ["F", 1], name = "a" },
+          { mark = "y", at = ["F", 1, 2, 2], name = "a", mode = "range" },
         ], []]
         [T.when.unused]
         rule = "a"

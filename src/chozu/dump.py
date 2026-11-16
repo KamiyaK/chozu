@@ -217,10 +217,18 @@ def main(argv=None) -> int:
                      rows=_parse_rows(args.rows), normalize=args.normalize,
                      formats=args.formats)
     if args.out:
-        out = Path(args.out)
+        out = core.guard_output(args.out, args.excel,
+                                args.toml if args.profile else None)
         out.parent.mkdir(parents=True, exist_ok=True)
         n = 0
+        # 先に1枚目を読んでから出力を開く。ブックが読めないときに、空の
+        # 出力ファイルだけが残らないようにする。
+        recs = iter(recs)
+        first = next(recs, None)
         with open(out, "w", encoding="utf-8") as f:
+            if first is not None:
+                f.write(trace_json.dumps(first) + "\n")
+                n += 1
             for rec in recs:
                 f.write(trace_json.dumps(rec) + "\n")
                 n += 1

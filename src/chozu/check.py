@@ -182,15 +182,16 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
     msgs: list[tuple[str, str, str]] = []
 
     # 1) TOML構文
-    try:
-        with open(toml_path, "rb") as f:
-            params = tomllib.load(f)
-    except FileNotFoundError:
+    if not Path(toml_path).is_file():
         _err(msgs, "(file)", f"ファイルがありません: {toml_path}",
              "file-not-found")
         return msgs
-    except tomllib.TOMLDecodeError as e:
-        _err(msgs, "(toml)", f"TOML構文エラー: {e}", "toml-syntax")
+    try:
+        params = core.read_toml(toml_path)
+    except core.ProfileError as e:
+        # 構文エラーのほか、UTF-8 以外で保存された設定もここに来る。
+        _err(msgs, "(toml)", str(e).replace(f"{Path(toml_path).name}: ", "", 1),
+             "toml-syntax")
         return msgs
 
     # 2) スキーマバージョン
@@ -201,6 +202,11 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
               "schema-version-missing",
               [{"action": "set_key", "table": "ini", "key": "schema_version",
                 "new": core.SUPPORTED_SCHEMA}])
+    elif isinstance(ver, bool) or not isinstance(ver, (int, float)):
+        _err(msgs, "[ini]", f"schema_version は整数で書きます: {ver!r}",
+             "schema-version-unsupported",
+             [{"action": "set_key", "table": "ini", "key": "schema_version",
+               "new": core.SUPPORTED_SCHEMA}])
     elif ver > core.SUPPORTED_SCHEMA:
         _err(msgs, "[ini]", f"schema_version {ver} は未対応"
              f"(対応: {core.SUPPORTED_SCHEMA} 以下)",

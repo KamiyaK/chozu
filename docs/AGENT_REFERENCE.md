@@ -8,7 +8,7 @@ This file ships inside the package. `chozu agent-guide` prints the copy that mat
 installed version (`--toc` lists sections, `--section 6` prints one section). Prefer it over
 a copy found elsewhere: flags and JSON keys below are only guaranteed for that version.
 
-Version: 0.23.0 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
+Version: 0.23.1 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
 
 ---
 
@@ -104,7 +104,7 @@ equals = "a"
 
 | Key | Type | Default | Note |
 |---|---|---|---|
-| `section_headers` | `[[str, int], ...]` | — | header text → section index (≥ 1). **Plain text, exact match — not a regex.** See §3.4 |
+| `section_headers` | `[[str, int], ...]` | — | header text → section index (1–999; `0` is rejected). **Plain text, exact match — not a regex.** See §3.4 |
 | `rules` | `[[table, ...], ...]` | — | outer index = section |
 | `output_columns` | `[[str, [str,...]], ...]` | auto | **Omit it** — see §3.6. Auto-derived from `column`/`name`. If given: section count must equal the number of `rules` groups, and each section's column count must equal its rules with `output=true` — otherwise ProfileError (columns would shift). Listing an `output=false` rule's column → ProfileError |
 | `ignore_words` | `[[str,...], ...]` | `[]` per section | outer index = section. A cell whose whole normalized text equals one of these is not reported as UNUSED. Exact match, not regex. No other effect (a rule can still read the cell) |
@@ -124,7 +124,7 @@ Unknown keys → ERROR from `chozu check`. Valid set:
 | Key | Type | Default | Semantics |
 |---|---|---|---|
 | `mark` | regex str | **required** | landmark. Matched with `re.match` (prefix) against the normalized cell text. A mark that prefix-matches another rule's label in the same section (`外径` vs `外径公差`) silently takes that rule's value when the longer label comes first — `check` warns; anchor it as `外径$` |
-| `at` | `[int,int]` or `[int,int,int,int]` | **required** | `[dRow, dCol]` from the landmark cell to the value cell; negative = up/left. For `mode="range"`: `[dRow_start, dCol_start, dRow_end, dCol_end]`, see "`mode = "range"`" below |
+| `at` | `[int,int]` or `[int,int,int,int]` | **required** | `[dRow, dCol]` from the landmark cell to the value cell; negative = up/left. Integers only (no floats, no strings), within ±1,048,576. For `mode="range"`: `[dRow_start, dCol_start, dRow_end, dCol_end]` — exactly this is where `"F"` is allowed; see "`mode = "range"`" below |
 | `name` | str | **required** | identifier; also default column name; referenced by `when.rule` |
 | `mode` | `"text"`\|`"date"`\|`"format"`\|`"range"` | `"text"` | `date`→`YYYY-MM-DD`; `format`→reproduce number format; `range`→join cells |
 
@@ -326,6 +326,28 @@ rules = [
 - A profile must still define `section_headers` and `rules` itself (`rules = [[], []]` is fine).
 - `chozu check <toml> --resolve SPEC` prints the merged rule list with each rule's origin.
 
+### 3.9 Types are checked at load
+
+A value of the wrong TOML type is a `ProfileError` (`check`: `profile-load`), never a
+traceback and never a silent reinterpretation. Up to five problems are listed per load.
+
+| Written | Why it is rejected | Write instead |
+|---|---|---|
+| `skip_sheets = "表紙"` | a string is not a list (it used to skip sheets named `表` and `紙`) | `skip_sheets = ["表紙"]` |
+| `skip_sheets = [2024]` | a number never equals a sheet name | `skip_sheets = ["2024"]` |
+| `value_replacements = ["ab"]` | each entry is a `[regex, replacement]` pair of strings | `[["a", "b"]]` |
+| `equals = 1` / `in = "ab"` | cell values are compared as strings; `in` is a list | `equals = "1"` / `in = ["a", "b"]` |
+| `at = [0, 1.5]`, `at = [0, "F"]` without `mode = "range"` | offsets are integers | `at = [0, 1]` |
+| `occ = 1.5`, `occ = true` | non-zero integer | `occ = 1` |
+| `name = 5`, `name = ""` | non-empty string | `name = "5"` |
+| `schema_version = "4"` | integer | `schema_version = 4` |
+
+`section_headers` text and `ignore_words` entries may be numbers (`[[2024, 1]]`); they are
+compared as text. `mode = "range"` needs all four `at` elements.
+
+The config file must be UTF-8. A leading BOM (Windows Notepad's "UTF-8 with BOM") is
+accepted; UTF-16 / Shift_JIS files are rejected with a message saying so.
+
 ---
 
 ## 4. CONDITIONAL REQUIRED (`when`)
@@ -433,7 +455,7 @@ the extraction outputs. `try` and `dump` take the profile as an **optional** pos
 | Code | Meaning |
 |---|---|
 | `0` | ran to completion. **NG may exist** — NG is a result, not a failure |
-| `1` | failure: config error (`ChozuError`), a workbook could not be read, `check` found ERRORs |
+| `1` | failure: config error, a workbook could not be read, an output could not be written, `check` found ERRORs |
 | `2` | bad command line (argparse) or unknown command |
 | `3` | ran to completion, and the condition given by `--fail-on` was met |
 
@@ -447,18 +469,37 @@ the extraction outputs. `try` and `dump` take the profile as an **optional** pos
 Logs go to **stderr**. With `--format json` stdout carries JSON only, always UTF-8
 (on Japanese Windows the locale default is cp932 — do not decode with it).
 
-`ChozuError` prints a one-line message to stderr, no traceback. If the command line asked
-for `--format json`, the same error is also written to stdout so a JSON reader never sees
-empty output:
+Expected failures print a message to stderr (`エラー: ...`), no traceback, exit code 1.
+If the command line asked for `--format json`, the same error is also written to stdout so
+a JSON reader never sees empty output:
 
 ```jsonc
 {"schema":1,"kind":"error","error_type":"ProfileError","message":"..."}
 ```
 
-Other exceptions propagate with a traceback.
+| `error_type` | Cause |
+|---|---|
+| `ProfileError` | config missing, not UTF-8, TOML syntax, wrong type, unknown profile |
+| `SheetError` | workbook missing / not xlsx-xlsm / damaged / password-protected, unknown sheet, no input matched, a sheet whose used range is too large (§10) |
+| `ChozuError` | output path equals an input file or is a folder, a file given to `diff` is not an NG report |
+| `PermissionError`, `FileExistsError`, … (`OSError`) | an output could not be written (open in Excel, `--out-dir` is a file) |
+
+Other exceptions are bugs and propagate with a traceback.
+
+In batch mode (several inputs) an unreadable workbook does not stop the run: it is listed
+in `failed[]` and the exit code is 1 (§6.4).
+
+`init -o`, `dump -o` and `preview -o` refuse an output path that is the input workbook or
+the config — nothing is overwritten.
 
 Outputs: `output_<tag>.csv`, `output_<tag>_ng.csv`, `output_<tag>_merged.csv` (with `--merge`).
 `--timestamp` appends `_YYYYmmdd_HHMMSS` (one shared timestamp per run).
+With several inputs the tag is `<profile>_<workbook file name>`; a second workbook with the
+same file name (from another folder) gets `_2`, `_3`, … so no result is overwritten.
+`--tag` must be a plain file-name part (no path separators).
+Preview files are `preview_<tag>_<sheet>.html`; a sheet name containing characters that
+Windows cannot store (`< > : " / \ | ? *`) is written with those replaced by `_` plus a
+6-hex-digit suffix.
 Do not construct these names — read `csv` / `ng_csv` from the result JSON (§6.4).
 
 ### Preview selection modes
@@ -621,7 +662,7 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
 
 ```jsonc
 {
-  "schema": 1, "kind": "extract_result", "chozu_version": "0.23.0",
+  "schema": 1, "kind": "extract_result", "chozu_version": "0.23.1",
   "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
   "totals": {"files":1,"failed":0,"sheets_done":412,
              "ng_required":37,"ng_optional":5,"unused":120},
@@ -770,6 +811,9 @@ search, and an open range (`"F"`) stops at other rules' landmark rows.
 
 Compares two NG reports produced from the **same input**. chozu cannot verify that; if the
 inputs differ the diff describes the data, not the config change.
+Both files must be NG reports: a row whose 4th column is not one of
+`NG1 NG2 NG11 NG12 UNUSED` is an error (exit 1). Passing the main CSV by mistake used to
+read as "zero NG" and report every NG as fixed.
 
 ```jsonc
 {"schema":1,"kind":"ng_diff",
@@ -838,7 +882,7 @@ list_profiles(toml_path) -> list[str]
 ```python
 summarize_ngs(ngs) -> NgSummary          # .type_counts() .top_items(n) .top_sheets(n) .top_unused(n)
 NgFilter(ng_types=None, section=None, required=None, sheet_contains=None).apply(ngs)
-load_ng_csv(path) -> list[NgRecord]
+load_ng_csv(path, strict=False) -> list[NgRecord]   # strict=True: reject rows that are not NG records
 diff_ngs(old, new) -> NgDiff             # .regressions .fixes .common_count
 sections_of(ngs) / ng_types_of(ngs)
 ```
@@ -1023,3 +1067,22 @@ their output as a draft to verify (steps 2–5), never as a result.
   cause is editing a different file than the one being run.
 - Locale files: dropping `<code>.toml` into `chozu/i18n/locales/` adds a UI language at
   startup; missing keys fall back to Japanese; `[meta] language_name` sets the display name.
+- **Used range limit.** A sheet whose used range exceeds 100,000,000 cells
+  (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
+  one stray cell at the far right and one at the far bottom (`A1:XFD1048576`). Fix the
+  workbook or add the sheet to `skip_sheets`. A single far cell (a tall or a wide range) is
+  still read.
+- **Every sheet is a record**, including hidden sheets and chart sheets (a chart sheet has
+  no cells, so it yields a row of NG1). List them in `skip_sheets`.
+- **Cell texts that look like chozu's own markers.** A cell whose text is `None`, `none`,
+  `NULL` or blank counts as empty (→ NG2/NG12). A cell that really contains `NG1` or `NG2`
+  is output as that text and is indistinguishable from the placeholder in the main CSV —
+  use the NG report, or `--no-ng-in-csv`, when such values can occur.
+- **`mode = "date"` converts any number.** A plain number is read as a date serial
+  (`1234567` → `5280-02-15`, `0` → `1899-12-30`, `TRUE` → `1899-12-31`). Use it only on
+  cells that hold dates.
+- **Invisible characters in labels** (zero-width space U+200B etc.) are not removed by
+  normalization, so `'品番'` does not match `品<U+200B>番`. `chozu dump` shows the text
+  as matched; write `'品.?番'` or fix the sheet.
+- A user-written regex with nested repetition (`(a+)+$`) can take unbounded time on a
+  long cell; chozu does not time-limit `mark`, `matches` or `value_replacements`.

@@ -186,7 +186,14 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
             "教師シートの読み取りには openpyxl が必要です: "
             "pip install openpyxl") from e
 
-    wb = load_workbook(teacher_path)
+    if not Path(teacher_path).is_file():
+        raise core.SheetError(f"教師ブックがありません: {teacher_path}")
+    try:
+        wb = load_workbook(teacher_path)
+    except Exception as e:
+        raise core.SheetError(
+            f"{Path(teacher_path).name}: 教師ブックを開けません({e})。"
+            "xlsx / xlsm 形式のブックを指定してください") from e
     # 教師シートは、雛形の元にするシートと同じものを読む。以前は名前を
     # 省略すると「最後に開いていたシート」を読んでおり、元のブックの
     # 「先頭シート」とずれることがあった(セクション判定と注釈が別のシート
@@ -319,9 +326,22 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
 
 def _toml_str(text: str) -> str:
     """TOML基本文字列としてのエスケープ(改行入りラベル対応)。"""
-    return (text.replace("\\", "\\\\").replace('"', '\\"')
+    text = (text.replace("\\", "\\\\").replace('"', '\\"')
                 .replace("\n", "\\n").replace("\r", "\\r")
                 .replace("\t", "\\t"))
+    # 残りの制御文字はTOMLの文字列にそのまま置けない
+    return re.sub(r"[\x00-\x1f\x7f]",
+                  lambda m: "\\u%04x" % ord(m.group()), text)
+
+
+_BARE_KEY_RE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _toml_key(name: str) -> str:
+    """テーブル名として書ける形にする(英数字以外を含む名前は引用符で囲む)。"""
+    if _BARE_KEY_RE.fullmatch(name):
+        return name
+    return f'"{_toml_str(name)}"'
 
 
 def emit_toml(profile_name: str, sections: list,
@@ -347,7 +367,7 @@ def emit_toml(profile_name: str, sections: list,
         "[ini]",
         "schema_version = 4",
         "",
-        f"[{profile_name}]",
+        f"[{_toml_key(profile_name)}]",
         "section_headers = [",
     ]
     if no_sections:
@@ -369,7 +389,7 @@ def emit_toml(profile_name: str, sections: list,
                 continue
             dr, dc = ir.offsets
             pat = _toml_str(ir.pattern)
-            note = ir.label_text.replace("\n", "⏎")
+            note = re.sub(r"[\x00-\x1f\x7f]", "⏎", ir.label_text)
             # 同じ目印の2つ目以降は occ で取り分ける(1 は既定なので省略)
             occ = f", occ = {ir.occurrence}" if ir.occurrence > 1 else ""
             lines.append(
@@ -396,7 +416,16 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
+    name = args.profile_name
+    if (not name.strip() or name in core.RESERVED_TABLES
+            or any(ord(ch) < 0x20 for ch in name)):
+        raise core.ProfileError(
+            f"--profile-name {name!r} は使えません"
+            f"({', '.join(sorted(core.RESERVED_TABLES))} は設定用の名前です)")
+    out_path = core.guard_output(args.out, args.excel, args.annotated)
     reader = core.WorkbookReader(args.excel, need_formats=False)
+    if not reader.sheet_names:
+        raise core.SheetError(f"{Path(args.excel).name}: シートがありません")
     sheet = args.sheet or reader.sheet_names[0]
     index = reader.sheet_index(sheet)
 
@@ -411,7 +440,7 @@ def main(argv=None) -> int:
         return 1
 
     text = emit_toml(args.profile_name, sections, rules)
-    Path(args.out).write_text(text, encoding="utf-8")
+    out_path.write_text(text, encoding="utf-8")
     n_tag = sum(1 for r in rules if r.source.startswith("タグ"))
     logger.info("生成: %s (セクション%d / ルール%d件: タグ%d・推定%d)",
                 args.out, len(sections), len(rules), n_tag,
