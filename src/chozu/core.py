@@ -120,6 +120,61 @@ class SheetError(ChozuError, RuntimeError):
     """シート/ブックの読み取り・処理に失敗した。"""
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        if a.exists() and b.exists():
+            return os.path.samefile(a, b)
+        return (os.path.normcase(os.path.abspath(a))
+                == os.path.normcase(os.path.abspath(b)))
+    except OSError:
+        return False
+
+
+def guard_output(out: "str | Path", *inputs: "str | Path | None") -> Path:
+    """出力先が入力ファイルと同じなら止める。
+
+    `chozu init 帳票.xlsx -o 帳票.xlsx` のような取り違えで、帳票や設定を
+    出力で上書きして壊さないための確認。出力先がフォルダの場合もここで
+    伝える(そのまま開くと内部のエラーになる)。
+    """
+    out = Path(out)
+    for src in inputs:
+        if src is None:
+            continue
+        if _same_file(out, Path(src)):
+            raise ChozuError(
+                f"出力先が入力ファイルと同じです: {out}\n"
+                "上書きすると入力が失われるので中止しました。別の出力先を"
+                "指定してください")
+    if out.is_dir():
+        raise ChozuError(
+            f"出力先がフォルダです: {out}\nファイル名まで指定してください")
+    return out
+
+
+#: Windowsのファイル名に使えない文字。Excelのシート名には < > " | が使える
+#: ので、シート名をそのままファイル名にすると書き出せないシートが出る。
+_UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WINDOWS_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL"]
+    + [f"COM{i}" for i in range(1, 10)] + [f"LPT{i}" for i in range(1, 10)])
+
+
+def safe_filename(name: str) -> str:
+    """シート名などをファイル名の一部として安全な形にする。
+
+    問題の無い名前はそのまま返す(既存の出力名を変えない)。使えない文字を
+    含む名前だけ、文字を `_` に置き換えたうえで元の名前から作った短い
+    識別子を付ける ―― `a<b` と `a>b` が同じファイル名にならないように。
+    """
+    safe = _UNSAFE_FILENAME_RE.sub("_", name).rstrip(" .")
+    if (safe == name and safe
+            and safe.upper().split(".")[0] not in _WINDOWS_RESERVED):
+        return name
+    tag = hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:6]
+    return f"{safe or 'sheet'}_{tag}"
+
+
 @dataclass(frozen=True)
 class ConfigStamp:
     """実行に使った設定TOMLの素性(パス・更新日時・内容ハッシュ)。
@@ -746,11 +801,267 @@ def read_schema_version(params: dict) -> Optional[int]:
     return None
 
 
+def read_toml(toml_path: str | Path) -> dict:
+    """設定TOMLを読む共通の入口。読めない理由は ProfileError で伝える。
+
+    - 先頭のBOMは外す。Windowsのメモ帳で「UTF-8(BOM付き)」として保存した
+      設定は、TOMLの仕様上は構文エラーになるが、利用者には見分けられない。
+    - UTF-8 以外(Shift_JIS・UTF-16)は、何で保存し直せばよいかを伝える。
+    """
+    toml_path = Path(toml_path)
+    try:
+        data = toml_path.read_bytes()
+    except FileNotFoundError:
+        # 既定名のまま実行したときにトレースバックを見せない ―― 次に何を
+        # すればよいか(指定するか雛形を作るか)を示す。
+        raise ProfileError(
+            f"設定ファイルが見つかりません: {toml_path}\n"
+            f"--toml で設定ファイルを指定するか、"
+            f"chozu init で雛形を作成してください。") from None
+    except OSError as e:
+        raise ProfileError(
+            f"設定ファイルを読めません: {toml_path} ({e})") from None
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ProfileError(
+            f"{toml_path.name}: UTF-8 で保存されていません"
+            "(Shift_JIS や UTF-16 は読めません)。エディタの保存時に "
+            "UTF-8 を選んで保存し直してください") from None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ProfileError(f"{toml_path.name}: TOML構文エラー: {e}") from None
+
+
 def list_profiles(toml_path: str | Path) -> list[str]:
     """TOML内のプロファイル名一覧([ini]/[meta] を除く)。"""
-    with open(toml_path, "rb") as f:
-        params = tomllib.load(f)
+    params = read_toml(toml_path)
     return [k for k in params if k not in RESERVED_TABLES]
+
+
+# ---------------------------------------------------------------------------
+# 設定の「型」の検証
+# ---------------------------------------------------------------------------
+# TOMLとしては正しいが型が違う書き方(skip_sheets = "表紙"、at = [0, 1.5]、
+# equals = 1 など)は、以前は内部の TypeError でトレースバックになるか、
+# もっと悪いことに黙って別の意味で動いていた:
+#   skip_sheets = "表紙"            → 「表」「紙」という名前のシートを除外
+#   value_replacements = ["ab"]     → "a" を "b" に置換
+#   in = "ab"                       → 値が "a" でも "b" でも "ab" でも成立
+#   equals = 1                      → 値 "1" と決して一致しない
+# 読み込み時に型を確かめ、どこをどう直すかを伝える。
+
+#: セクション番号の上限。rules のグループ数や行範囲の表をこの長さで確保する
+#: ので、桁を間違えた番号(100000000)でメモリを使い果たさないようにする。
+MAX_SECTION_INDEX = 999
+#: at(オフセット)の絶対値の上限 = Excelの最大行数。
+MAX_OFFSET = 1_048_576
+
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_scalar_text(v) -> bool:
+    """文字列、または文字列として読める数値(真偽値・配列・テーブルは不可)。"""
+    return isinstance(v, str) or (isinstance(v, (int, float))
+                                  and not isinstance(v, bool))
+
+
+def _rule_shape_problems(row, where: str) -> list[str]:
+    out: list[str] = []
+    if not isinstance(row, dict):
+        return []       # _parse_rule が形式の説明つきで報告する
+    def want_str(key, allow_empty=True):
+        if key in row and not isinstance(row[key], str):
+            out.append(f"{where}: {key} は文字列です: {row[key]!r}")
+        elif key in row and not allow_empty and not row[key].strip():
+            out.append(f"{where}: {key} が空です")
+    want_str("mark")
+    want_str("name", allow_empty=False)
+    want_str("column")
+    want_str("sep")
+    want_str("mode")
+    if "occ" in row and not _is_int(row["occ"]):
+        out.append(f"{where}: occ は 0 以外の整数です: {row['occ']!r}")
+    req = row.get("required")
+    if isinstance(req, str) and not req.strip():
+        out.append(f"{where}: required の条件名が空です")
+    at = row.get("at")
+    if "at" in row:
+        is_range = row.get("mode") == "range"
+        if not isinstance(at, (list, tuple)):
+            out.append(f"{where}: at は配列です(例: at = [0, 1]): {at!r}")
+        elif is_range and len(at) < 4:
+            out.append(
+                f'{where}: mode = "range" の at は4要素です'
+                f"(開始行, 開始列, 終了行, 終了列 の差分): {list(at)!r}")
+        elif len(at) < 2:
+            out.append(f"{where}: at は [行の差分, 列の差分] の2要素です: "
+                       f"{list(at)!r}")
+        else:
+            for i, v in enumerate(at[:4]):
+                if v == "F" and isinstance(v, str):
+                    if not is_range:
+                        out.append(
+                            f'{where}: at の "F" は mode = "range" でだけ'
+                            f"使えます: {list(at)!r}")
+                        break
+                    continue
+                if not _is_int(v):
+                    out.append(
+                        f"{where}: at の要素は整数です"
+                        + ('(範囲の終端には "F" も可)' if is_range else "")
+                        + f": {v!r}")
+                    break
+                if abs(v) > MAX_OFFSET:
+                    out.append(
+                        f"{where}: at の値が大きすぎます"
+                        f"(±{MAX_OFFSET:,} まで): {v!r}")
+                    break
+    return out
+
+
+def _rules_shape_problems(rules, where: str) -> list[str]:
+    if not isinstance(rules, (list, tuple)):
+        return [f"{where} は「セクションごとのルールの配列」の配列です"
+                f"(例: rules = [[ {{ mark = ..., at = [0, 1], name = ... }} ]]): "
+                f"{rules!r:.80}"]
+    out: list[str] = []
+    for gi, group in enumerate(rules):
+        if not isinstance(group, (list, tuple)):
+            out.append(f"{where}[{gi}] はルールの配列です: {group!r:.80}")
+            continue
+        for ri, row in enumerate(group):
+            out.extend(_rule_shape_problems(row, f"{where}[{gi}][{ri}]"))
+    return out
+
+
+def _shape_problems(params: dict, profile: str) -> list[str]:
+    """設定の型の誤りを、直し方が分かる文で返す(無ければ空)。"""
+    out: list[str] = []
+    p = params.get(profile)
+    if not isinstance(p, dict):
+        return [f"[{profile}] はテーブルではありません"
+                f"([{profile}] の下にキーを書きます)"]
+    w = f"[{profile}]"
+
+    def str_list(key, what="文字列"):
+        v = p.get(key)
+        if v is None:
+            return
+        if not isinstance(v, (list, tuple)):
+            out.append(f'{w} {key} は配列です(例: {key} = ["..."]): {v!r:.80}')
+            return
+        for x in v:
+            if not isinstance(x, str):
+                out.append(f"{w} {key} の要素は{what}です"
+                           f"(数値も引用符で囲みます): {x!r:.80}")
+                return
+
+    sh = p.get("section_headers")
+    if sh is not None:
+        if not isinstance(sh, (list, tuple)):
+            out.append(f'{w} section_headers は [["見出し", 番号], ...] の'
+                       f"形です: {sh!r:.80}")
+        else:
+            for row in sh:
+                if (not isinstance(row, (list, tuple)) or len(row) != 2
+                        or not _is_scalar_text(row[0])
+                        or not _is_int(row[1])):
+                    out.append(f'{w} section_headers の行は ["見出し", 番号] '
+                               f"の形です: {row!r:.80}")
+                elif not 1 <= row[1] <= MAX_SECTION_INDEX:
+                    out.append(
+                        f"{w} section_headers の番号は 1〜{MAX_SECTION_INDEX} "
+                        f"です(0 は見出しより前の部分で、書けません): {row!r}")
+    if "rules" in p:
+        out.extend(_rules_shape_problems(p["rules"], f"{w} rules"))
+
+    iw = p.get("ignore_words")
+    if iw is not None:
+        if not isinstance(iw, (list, tuple)) or any(
+                not isinstance(g, (list, tuple))
+                or any(not _is_scalar_text(x) for x in g) for g in iw):
+            out.append(f'{w} ignore_words は セクションごとの語の配列です'
+                       f'(例: ignore_words = [["以上"], []]): {iw!r:.80}')
+    str_list("skip_sheets", "シート名(文字列)")
+    str_list("cleanup")
+    str_list("include", "部品名(文字列)")
+    vr = p.get("value_replacements")
+    if vr is not None:
+        if not isinstance(vr, (list, tuple)) or any(
+                not isinstance(r, (list, tuple)) or len(r) != 2
+                or not all(isinstance(x, str) for x in r) for r in vr):
+            out.append(f'{w} value_replacements は [["正規表現", "置換後"], ...] '
+                       f"の形です: {vr!r:.80}")
+    if "text_normalize" in p and not isinstance(p["text_normalize"], str):
+        out.append(f"{w} text_normalize は文字列です: {p['text_normalize']!r}")
+    if ("scan_missing_sections" in p
+            and not isinstance(p["scan_missing_sections"], bool)):
+        out.append(f"{w} scan_missing_sections は true / false です: "
+                   f"{p['scan_missing_sections']!r:.80}")
+    oc = p.get("output_columns")
+    if oc is not None:
+        if not isinstance(oc, (list, tuple)) or any(
+                not isinstance(r, (list, tuple)) or len(r) != 2
+                or not isinstance(r[0], str)
+                or not isinstance(r[1], (list, tuple))
+                or any(not isinstance(c, str) for c in r[1]) for r in oc):
+            out.append(f'{w} output_columns は [["区分名", ["列名", ...]], ...] '
+                       f"の形です: {oc!r:.80}")
+
+    when = p.get("when")
+    if when is not None:
+        if not isinstance(when, dict):
+            out.append(f"{w} when はテーブルです([{profile}.when.<条件名>] と"
+                       f"書きます): {when!r:.80}")
+        else:
+            for cname, ct in when.items():
+                cw = f"[{profile}.when.{cname}]"
+                if not isinstance(ct, dict):
+                    out.append(f"{cw} はテーブルです: {ct!r:.80}")
+                    continue
+                if "rule" in ct and not isinstance(ct["rule"], str):
+                    out.append(f"{cw} rule はルールの name(文字列)です: "
+                               f"{ct['rule']!r:.80}")
+                if "equals" in ct and not isinstance(ct["equals"], str):
+                    out.append(
+                        f"{cw} equals は文字列です(セルの値は文字列として"
+                        f"比べるので、数値も引用符で囲みます): "
+                        f"{ct['equals']!r:.80}")
+                if "matches" in ct and not isinstance(ct["matches"], str):
+                    out.append(f"{cw} matches は正規表現(文字列)です: "
+                               f"{ct['matches']!r:.80}")
+                if "in" in ct and (
+                        not isinstance(ct["in"], (list, tuple))
+                        or any(not isinstance(x, str) for x in ct["in"])):
+                    out.append(f'{cw} in は文字列の配列です(例: in = ["a", "b"]): '
+                               f"{ct['in']!r:.80}")
+                for key in COMPOSE_KEYS:
+                    if key in ct and (
+                            not isinstance(ct[key], (list, tuple))
+                            or any(not isinstance(x, str) for x in ct[key])):
+                        out.append(f"{cw} {key} は条件名(文字列)の配列です: "
+                                   f"{ct[key]!r:.80}")
+
+    groups = params.get("rule_groups")
+    if groups is not None:
+        if not isinstance(groups, dict):
+            out.append("[rule_groups] はテーブルです"
+                       "([rule_groups.<部品名>] と書きます)")
+        else:
+            for gname, g in groups.items():
+                gw = f"[rule_groups.{gname}]"
+                if not isinstance(g, dict):
+                    out.append(f"{gw} はテーブルです: {g!r:.80}")
+                elif "rules" in g:
+                    out.extend(_rules_shape_problems(g["rules"],
+                                                     f"{gw} rules"))
+    return out
 
 
 _V4_KEYS = {"mark", "at", "name", "mode", "occ", "required", "column", "sep",
@@ -812,6 +1123,9 @@ def _parse_rule_v4(spec: dict, where: str) -> Rule:
     する(UNUSED のノイズ抑制)。列が無いのは全シート共通なので矩形性は
     保たれる。
     """
+    shape = _rule_shape_problems(spec, where)
+    if shape:
+        raise ProfileError(shape[0])
     unknown = set(spec) - _V4_KEYS
     if unknown:
         raise ProfileError(
@@ -863,20 +1177,28 @@ def _parse_rule(row, where: str) -> Rule:
 def load_profile(toml_path: str | Path, profile: str) -> Profile:
     """TOMLを読み込み、指定プロファイルの設定を検証付きで返す。"""
     toml_path = Path(toml_path)
+    params = read_toml(toml_path)
     try:
-        with open(toml_path, "rb") as f:
-            params = tomllib.load(f)
-    except FileNotFoundError:
-        # 既定名のまま実行したときにトレースバックを見せない ―― 次に何を
-        # すればよいか(指定するか雛形を作るか)を示す。
+        return _load_profile(toml_path, params, profile)
+    except ChozuError:
+        raise
+    except (TypeError, ValueError, KeyError, IndexError, AttributeError,
+            OverflowError, re.error) as e:
+        # 型の検証をすり抜けた想定外の形。内部の例外をそのまま見せても
+        # 直し方が分からないので、設定の誤りとして報告する。
         raise ProfileError(
-            f"設定ファイルが見つかりません: {toml_path}\n"
-            f"--toml で設定ファイルを指定するか、"
-            f"chozu init で雛形を作成してください。") from None
-    except tomllib.TOMLDecodeError as e:
-        raise ProfileError(f"{toml_path.name}: TOML構文エラー: {e}") from None
+            f"[{profile}] 設定の形が正しくありません"
+            f"({type(e).__name__}: {e})。chozu check で確認するか、"
+            "docs/USER_GUIDE.md の書式と見比べてください") from e
 
+
+def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
     ver = read_schema_version(params)
+    if ver is not None and (isinstance(ver, bool)
+                            or not isinstance(ver, (int, float))):
+        raise ProfileError(
+            f"{toml_path.name}: [ini] schema_version は整数で書きます"
+            f"(schema_version = {SUPPORTED_SCHEMA})。現在: {ver!r}")
     if ver is None:
         logger.warning("%s: [ini] schema_version がありません"
                        "(v%d とみなします)", toml_path.name, SUPPORTED_SCHEMA)
@@ -893,6 +1215,11 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
         raise ProfileError(
             f"プロファイル {profile!r} が {toml_path.name} にありません "
             f"(定義済み: {', '.join(list_profiles(toml_path))})")
+    problems = _shape_problems(params, profile)
+    if problems:
+        more = (f"\n(ほか {len(problems) - 5} 件)"
+                if len(problems) > 5 else "")
+        raise ProfileError("\n".join(problems[:5]) + more)
     p = params[profile]
 
     output_columns = p.get("output_columns")   # v4では省略可(rulesから生成)
@@ -933,8 +1260,10 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
     reps = []
     for ri, rr in enumerate(p.get("value_replacements", [])):
         try:
-            reps.append((re.compile(str(rr[0])), str(rr[1])))
-        except re.error as e:
+            rx = re.compile(str(rr[0]))
+            rx.sub(str(rr[1]), "")      # 置換後の書式(\\1 等)もここで確かめる
+            reps.append((rx, str(rr[1])))
+        except (re.error, IndexError) as e:
             raise ProfileError(
                 f"[{profile}] value_replacements[{ri}] 正規表現エラー: {e}"
             ) from e
@@ -1270,20 +1599,7 @@ class NumberFormatReader:
                         # 組み込み書式のセルは書式なし扱いになる。
                         self._xf_formats.append(_builtin_format(fid))
 
-            rels = {}
-            rels_root = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
-            for rel in rels_root:
-                target = rel.get("Target", "")
-                if target.startswith("/"):
-                    target = target.lstrip("/")
-                elif not target.startswith("xl/"):
-                    target = "xl/" + target
-                rels[rel.get("Id")] = target
-            wb_root = ET.fromstring(z.read("xl/workbook.xml"))
-            for sh in wb_root.iter(f"{_NS}sheet"):
-                rid = sh.get(f"{_NS_R}id")
-                if rid in rels:
-                    self._sheet_files[sh.get("name")] = rels[rid]
+            self._sheet_files.update(_sheet_xml_paths(z))
 
     def formats_for(self, sheet_name: str) -> dict[tuple[int, int], str]:
         """シート内の (行,列) → カスタム書式(引用リテラル入りのみ)。
@@ -1327,22 +1643,161 @@ class NumberFormatReader:
 # ブック/シート読み取り
 # ---------------------------------------------------------------------------
 
+#: 1シートの使用範囲(行数×列数)の上限。読み取りライブラリは使用範囲を
+#: 密な表として確保するため、右端と下端に1つずつセルが残っているだけで
+#: (A1:XFD1048576 = 約171億セル)数百GBを確保しようとして、Python から
+#: 捕捉できない形でプロセスごと落ちる。そうなる前に止めて理由を伝える。
+MAX_SHEET_CELLS = 100_000_000
+
+_DIMENSION_RE = re.compile(
+    rb'<dimension\b[^>]*\bref="([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?"')
+
+
+def _sheet_xml_paths(z: zipfile.ZipFile) -> dict[str, str]:
+    """シート名 → ブック内のXMLパス(xlsx/xlsm)。"""
+    rels: dict[str, str] = {}
+    rels_root = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+    for rel in rels_root:
+        target = rel.get("Target", "")
+        if target.startswith("/"):
+            target = target.lstrip("/")
+        elif not target.startswith("xl/"):
+            target = "xl/" + target
+        rels[rel.get("Id")] = target
+    out: dict[str, str] = {}
+    wb_root = ET.fromstring(z.read("xl/workbook.xml"))
+    for sh in wb_root.iter(f"{_NS}sheet"):
+        rid = sh.get(f"{_NS_R}id")
+        if rid in rels:
+            out[sh.get("name")] = rels[rid]
+    return out
+
+
+def _sheet_extent(z: zipfile.ZipFile, xml_path: str
+                  ) -> Optional[tuple[int, int]]:
+    """シートXMLから使用範囲の (最終行, 最終列) を安く求める。分からなければ None。
+
+    まず先頭付近の <dimension ref="A1:F40"/> を読む(Excel も openpyxl も
+    必ず書く)。無い場合だけセル参照を流し読みする。
+    """
+    try:
+        with z.open(xml_path) as f:
+            head = f.read(16384)
+            m = _DIMENSION_RE.search(head)
+            if m:
+                c1, r1, c2, r2 = m.groups()
+                last_col = _col_to_num((c2 or c1).decode("ascii"))
+                last_row = int(r2 or r1)
+                return last_row, last_col
+        last_row = last_col = 0
+        with z.open(xml_path) as f:
+            for _, el in ET.iterparse(f):
+                if el.tag == f"{_NS}c":
+                    cm = _CELL_REF_RE.match(el.get("r", ""))
+                    if cm:
+                        last_col = max(last_col, _col_to_num(cm.group(1)))
+                        last_row = max(last_row, int(cm.group(2)))
+                    el.clear()
+        return last_row, last_col
+    except (KeyError, ET.ParseError, zipfile.BadZipFile, ValueError,
+            OSError):
+        return None     # 判定できないときは従来どおり読みに行く
+
+
+def _num_to_col(n: int) -> str:
+    out = ""
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        out = chr(65 + rem) + out
+    return out or "A"
+
+
 class WorkbookReader:
     """calamine + 表示形式パーサをまとめたブックリーダ。"""
 
     def __init__(self, path: str | Path, need_formats: bool,
                  normalizer: Optional[Callable[[str], str]] = None):
         self.path = Path(path)
-        self.wb = CalamineWorkbook.from_path(str(self.path))
-        self.sheet_names: list[str] = self.wb.sheet_names
+        # 開けないブックは、ライブラリ内部の例外(ZipError 等)のまま出すと
+        # 利用者には意味が伝わらず、--format json の呼び出し側は空の出力を
+        # 受け取る。想定内の失敗として SheetError にまとめる。
+        if not self.path.exists():
+            raise SheetError(f"入力ファイルがありません: {self.path}")
+        if self.path.is_dir():
+            raise SheetError(
+                f"入力がフォルダです: {self.path}\n"
+                f"ブックを指定してください(例: {self.path}/*.xlsx)")
+        try:
+            self.wb = CalamineWorkbook.from_path(str(self.path))
+            self.sheet_names: list[str] = self.wb.sheet_names
+        except Exception as e:
+            raise SheetError(
+                f"{self.path.name}: ブックを開けません({e})。\n"
+                "xlsx / xlsm 形式か、壊れていないか、パスワードで保護されて"
+                "いないかを確認してください") from e
+        self._extents: Optional[dict[str, Optional[tuple[int, int]]]] = None
         self.formats = NumberFormatReader(self.path) if need_formats else None
         # セル値の正規化戦略(プロファイルの text_normalize で決まる)
         self.normalizer = (normalizer
                            or text_normalize.get(text_normalize.DEFAULT_STRATEGY))
 
+    def _extent_of(self, name: str) -> Optional[tuple[int, int]]:
+        """シートの使用範囲 (最終行, 最終列)。xlsx/xlsm 以外や不明なら None。
+
+        ZIPは1度だけ開いて使い回す(シートごとに開き直すと、数千シートの
+        ブックでは目次の読み直しだけで数秒かかる)。
+        """
+        if self._extents is None:
+            self._extents = {}
+            self._xml_paths: dict[str, str] = {}
+            self._zip: Optional[zipfile.ZipFile] = None
+            if self.path.suffix.lower() in NumberFormatReader.SUPPORTED_EXTENSIONS:
+                try:
+                    self._zip = zipfile.ZipFile(self.path)
+                    self._xml_paths = _sheet_xml_paths(self._zip)
+                except (KeyError, ET.ParseError, zipfile.BadZipFile, OSError):
+                    self._xml_paths = {}
+        if name not in self._extents:
+            xml_path = self._xml_paths.get(name)
+            self._extents[name] = (_sheet_extent(self._zip, xml_path)
+                                   if xml_path and self._zip else None)
+        return self._extents[name]
+
+    def close(self) -> None:
+        """使用範囲の確認用に開いたZIPを閉じる(以後も読み取りは続けられる)。"""
+        z = getattr(self, "_zip", None)
+        if z is not None:
+            z.close()
+            self._zip = None
+            self._extents = None
+
+    def __del__(self):  # pragma: no cover - 後始末
+        try:
+            self.close()
+        except Exception:
+            pass
+
     def sheet_index(self, name: str) -> "SheetIndex":
-        grid = self.wb.get_sheet_by_name(name).to_python(
-            skip_empty_area=False)
+        if name not in self.sheet_names:
+            raise SheetError(
+                f"{self.path.name}: シート {name!r} がありません"
+                f"(在るのは: {', '.join(map(repr, self.sheet_names))})")
+        ext = self._extent_of(name)
+        if ext is not None and ext[0] * ext[1] > MAX_SHEET_CELLS:
+            raise SheetError(
+                f"{self.path.name}: シート {name!r} の使用範囲が広すぎて"
+                f"読めません(A1:{_num_to_col(ext[1])}{ext[0]} = "
+                f"{ext[0] * ext[1]:,}セル、上限 {MAX_SHEET_CELLS:,})。\n"
+                "帳票から離れた右端・下端にセルが残っています。Excelで"
+                "不要な行・列を削除して保存し直すか、このシートを "
+                "skip_sheets に入れてください")
+        try:
+            grid = self.wb.get_sheet_by_name(name).to_python(
+                skip_empty_area=False)
+        except Exception as e:
+            raise SheetError(
+                f"{self.path.name}: シート {name!r} を読めません({e})。"
+                "ブックが壊れている可能性があります") from e
         fmts = self.formats.formats_for(name) if self.formats else {}
         return SheetIndex(grid, fmts, self.normalizer)
 
@@ -1537,7 +1992,10 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
         start_row = max(1, lm_row + dr0)
         parts: list[str] = []
         cells: list[tuple[int, int]] = []
-        for r in range(start_row, max(1, lm_row + dr1) + 1):
+        # 範囲の下端はシートの最終行で頭打ちにする(その先に値は無い)。
+        # at に巨大な数を書かれても、空の行を延々と回り続けない。
+        end_row = min(max(1, lm_row + dr1), index.last_row)
+        for r in range(start_row, end_row + 1):
             if (open_rows and boundary_rows and r > start_row
                     and r in boundary_rows):
                 break  # 他ルールの領域に入った → 開放範囲はここまで
@@ -2621,11 +3079,29 @@ def run_batch(
     """
     files = expand_inputs(patterns)
     if not files:
-        raise FileNotFoundError(f"入力に一致するファイルがありません: "
-                                f"{[str(p) for p in patterns]}")
+        raise SheetError(
+            f"入力に一致するファイルがありません: "
+            f"{[str(p) for p in patterns]}"
+            "(Excelのロックファイル ~$*.xlsx は対象外です)")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     profile = load_profile(toml_path, profile_name)
+    # 出力名は入力のファイル名(拡張子抜き)から作る。別フォルダの同名
+    # ブック(a/x.xlsx と b/x.xlsx)は同じ出力名になり、後のものが前の
+    # 結果を黙って上書きしていた。2つ目以降には連番を付けて分ける。
+    out_stems: dict[Path, str] = {}
+    _taken: set[str] = set()
+    for f in files:
+        stem, n = f.stem, 1
+        while os.path.normcase(stem) in _taken:
+            n += 1
+            stem = f"{f.stem}_{n}"
+        _taken.add(os.path.normcase(stem))
+        out_stems[f] = stem
+        if n > 1 and not merge:
+            logger.warning(
+                "同じ名前のブックが複数あります: %s の出力名を %s として"
+                "区別します", f, f"output_{profile_name}_{stem}.csv")
     if profile.stamp is not None:
         logger.info("設定: %s", profile.stamp.oneline())
     # 1回の実行では同じ日時サフィックスを使う(ファイル間のまとまりを保つ)
@@ -2665,7 +3141,7 @@ def run_batch(
             merged_rows.extend([f.name] + r for r in res.rows)
             merged_ngs.extend(res.ngs)
         else:
-            tag = f"{profile_name}_{f.stem}{stamp_sfx}"
+            tag = f"{profile_name}_{out_stems[f]}{stamp_sfx}"
             csv_path = out_dir / f"output_{tag}.csv"
             ng_path = out_dir / f"output_{tag}_ng.csv"
             save_csv(csv_path, _csv_header(res.header_rows, lang), res.rows)
@@ -2775,17 +3251,52 @@ def summarize_ngs(ngs: "list[NgRecord]") -> NgSummary:
     return NgSummary(by_item, by_type, by_sheet, unused_values)
 
 
-def load_ng_csv(path: "str | Path") -> "list[NgRecord]":
+#: NG種別の全て(言語に依らない固定のコード)。
+NG_TYPES = ("NG1", "NG2", "NG11", "NG12", "UNUSED")
+
+
+def load_ng_csv(path: "str | Path", strict: bool = False
+                ) -> "list[NgRecord]":
     """save_ng_csv が書いた _ng.csv を NgRecord 列へ読み戻す。
 
     列は位置で読む(見出しは言語で変わるが、NG種別コードは言語非依存)。
     required は種別から復元する(NG1/NG2=必須、NG11/NG12=任意、UNUSED=なし)。
     差分ビューや過去結果のダッシュボード表示に使う。
+
+    strict: True で、NGレポートの形をしていない行(列が足りない、NG種別が
+        既知のコードでない)があれば ChozuError にする。既定(False)では
+        従来どおり読める行だけを拾う。`chozu diff` は strict で読む ――
+        本体CSVなど別のファイルを渡すと1件も読めず、「NGが全て解消した」
+        という誤った差分になるため。
     """
     out: list[NgRecord] = []
-    with open(path, "r", newline="", encoding="utf-8-sig") as f:
-        reader = csv.reader(f)
-        rows = list(reader)
+    name = Path(path).name
+    try:
+        # UNUSED の行にはセルの値がそのまま入る。長い特記事項でも読める
+        # よう、1フィールドの上限(既定 131072 文字)を引き上げておく。
+        csv.field_size_limit(max(csv.field_size_limit(), 10_000_000))
+        with open(path, "r", newline="", encoding="utf-8-sig") as f:
+            reader = csv.reader(f)
+            rows = list(reader)
+    except UnicodeDecodeError:
+        raise ChozuError(
+            f"{name}: UTF-8 で読めません。chozu が出力した _ng.csv を"
+            "指定してください(Excelで開いて別の文字コードで保存し直すと"
+            "読めなくなります)") from None
+    except csv.Error as e:
+        raise ChozuError(f"{name}: CSVとして読めません({e})") from None
+    if strict:
+        body_ = rows
+        while body_ and body_[0] and str(body_[0][0]).startswith(_STAMP_PREFIX):
+            body_ = body_[1:]
+        for i, row in enumerate(body_[1:], start=len(rows) - len(body_) + 2):
+            if not any(c.strip() for c in row):
+                continue
+            if len(row) < 5 or row[3] not in NG_TYPES:
+                raise ChozuError(
+                    f"{name}: {i}行目がNGレポートの形ではありません"
+                    f"(4列目のNG種別は {' / '.join(NG_TYPES)} のいずれか)。"
+                    "chozu extract が出力した _ng.csv を指定してください")
     # 先頭には素性行(# chozu: ...)と見出し行が来る。どちらも読み飛ばす。
     # 素性行は後から足したので、無い古いCSVもそのまま読める。
     # 読み飛ばすのは **先頭の** 素性行だけ。全行から "#" 始まりを除くと、
@@ -2978,6 +3489,14 @@ def main(argv=None) -> int:
     logging.basicConfig(
         level=logging.DEBUG if args.debug else logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    if args.lang is not None:
+        from chozu.i18n import available_languages
+        if args.lang not in available_languages():
+            ap.error(f"--lang {args.lang!r} は使えません"
+                     f"(使えるのは: {', '.join(available_languages())})")
+    if args.tag and safe_filename(args.tag) != args.tag:
+        ap.error(f"--tag {args.tag!r} はファイル名に使えない文字を含みます"
+                 "(フォルダは --out-dir で指定します)")
     try:
         files = expand_inputs(args.excel)
         if len(files) == 1 and not args.merge:
@@ -3006,9 +3525,10 @@ def main(argv=None) -> int:
             return 1
         if summary.should_fail(report, args.fail_on):
             return EXIT_NG
-    except ChozuError:
-        # 設定ミス等の想定内エラー。トレースバックは利用者の役に立たない
-        # ので出さず、呼び出し元(cli)がメッセージだけを表示する。
+    except (ChozuError, OSError):
+        # 設定ミス・開けないブック・書けない出力先など、想定内の失敗。
+        # トレースバックは利用者の役に立たないので出さず、呼び出し元(cli)
+        # がメッセージだけを表示する(--format json ならJSONでも返す)。
         raise
     except Exception:
         logger.exception("処理に失敗しました")

@@ -76,8 +76,8 @@ def compare(old_path: "str | Path", new_path: "str | Path", *,
     1件ずつ現れる(種別がキーに入っているため)。by_item の net で、項目
     単位の増減が分かる。
     """
-    old = core.load_ng_csv(old_path)
-    new = core.load_ng_csv(new_path)
+    old = core.load_ng_csv(old_path, strict=True)
+    new = core.load_ng_csv(new_path, strict=True)
     diff = core.diff_ngs(old, new)
     old_stamp, new_stamp = read_stamp(old_path), read_stamp(new_path)
     od, nd = _digest(old_stamp), _digest(new_stamp)

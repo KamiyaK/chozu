@@ -244,14 +244,15 @@ class App(tk.Tk):
     def _reload_varieties(self, silent: bool = False) -> None:
         """TOMLから品種キー一覧をコンボボックスへ読み込む。"""
         path = Path(self.toml_path.get())
-        try:
-            with open(path, "rb") as f:
-                params = tomllib.load(f)
-        except FileNotFoundError:
+        if not path.is_file():
             if not silent:
                 messagebox.showerror(t("dialog.error"), t("dialog.toml_not_found", path=path))
             return
-        except tomllib.TOMLDecodeError as e:
+        try:
+            # core.read_toml: メモ帳が付けるBOMを外し、UTF-8 以外で保存された
+            # 設定には保存し直し方を伝える(抽出・check と同じ読み方)。
+            params = core.read_toml(path)
+        except core.ProfileError as e:
             messagebox.showerror(t("dialog.toml_syntax_error"),
                                  t("dialog.toml_parse_failed",
                                    name=path.name, e=e))

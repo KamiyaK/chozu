@@ -557,7 +557,11 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
         "o": t("preview.role_ng12_target", lang=lang),
         "n": t("preview.near_miss", lang=lang) + t("preview.proposal", lang=lang),
     }
-    dumps = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
+    # <script> の中へ埋め込むJSON。項目名や目印に "</script>" が含まれると
+    # そこでスクリプトが途切れて画面が壊れるので、"<" は \u003c にしておく
+    # (JSONとしてもJavaScriptとしても同じ文字列になる)。
+    dumps = lambda o: json.dumps(o, ensure_ascii=False,
+                                 separators=(",", ":")).replace("<", "\\u003c")
     js = JS % (dumps(rule_meta), dumps(role_map),
               dumps(t("preview.raw_value_tooltip", lang=lang, v="")),
               dumps(t("preview.unused_tooltip", lang=lang)),
@@ -635,7 +639,8 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
             on_sheet(sheet)         # 処理済み(スキップ判定の前に数える)
         if not _wanted(trace, select):
             continue
-        path = Path(out_dir) / f"preview_{tag}_{sheet}.html"
+        path = (Path(out_dir)
+                / f"preview_{tag}_{core.safe_filename(sheet)}.html")
         sug = compute_suggestions(index, trace) if suggest else None
         hsug = (compute_header_suggestions(index, trace, profile)
                 if suggest else None)
@@ -864,6 +869,8 @@ def main(argv=None) -> int:
                  "unused" if args.unused else
                  "ng" if args.ng else "all")
         sheets = [args.sheet] if args.sheet else None
+        if args.out is not None:
+            core.guard_output(args.out, args.excel, args.toml)
         recs = collect_traces(args.excel, args.profile, args.toml,
                               which=which, sheets=sheets, lang=args.lang,
                               suggest=args.suggest)
@@ -894,12 +901,17 @@ def main(argv=None) -> int:
                                  normalizer=profile.normalizer)
     candidates = [s for s in reader.sheet_names
                   if s not in profile.skip_sheets]
+    if not args.sheet and not candidates:
+        raise core.SheetError(
+            f"{Path(args.excel).name}: 対象のシートがありません"
+            "(全てのシートが skip_sheets に入っています)")
     sheet = args.sheet or candidates[0]
+    out_html = core.guard_output(args.out or "preview.html",
+                                 args.excel, args.toml)
     index, trace = trace_sheet(reader, profile, sheet)
     sug = compute_suggestions(index, trace) if args.suggest else None
     hsug = (compute_header_suggestions(index, trace, profile)
             if args.suggest else None)
-    out_html = Path(args.out or "preview.html")
     out_html.write_text(
         render_preview(index, trace, profile, suggestions=sug,
                        lang=args.lang, header_suggestions=hsug),
