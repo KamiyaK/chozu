@@ -10,10 +10,51 @@
 """
 
 import textwrap
+import time
 
 import pytest
 
+
+def _retrying_tk() -> None:
+    """GitHub Actions の Windows（Python 3.13）で、Tk の窓を作るときにまれに
+    「Can't find a usable init.tcl ... couldn't read file ...: No error」で失敗する（ファイルはある。
+    同じテストが別の実行では通る）。テストのときだけ、この失敗に限って作り直す。chozu 本体は変えない。
+    chozu.ui の App は tkinter.Tk を継承するので、chozu.ui を読み込む前（ここ）で差し替える。"""
+    try:
+        import tkinter
+    except ImportError:
+        return
+    base = tkinter.Tk
+
+    class Tk(base):
+        def __init__(self, *args, **kwargs):
+            for attempt in range(4):
+                try:
+                    super().__init__(*args, **kwargs)
+                    return
+                except tkinter.TclError as e:
+                    if "init.tcl" not in str(e) or attempt == 3:
+                        raise
+                    time.sleep(0.5 * (attempt + 1))
+
+    tkinter.Tk = Tk
+
+
+_retrying_tk()
+
 openpyxl = pytest.importorskip("openpyxl")
+
+
+@pytest.fixture(autouse=True)
+def _keep_language():
+    """表示言語（chozu.i18n の既定）をテストごとに元へ戻す。
+
+    GUI のテストは OS の言語で表示言語を切り替える（i18n.detect_language）。英語の OS（GitHub Actions の
+    Windows など）ではそれが後のテストへ残り、日本語の文言を確かめるテストが落ちていた。"""
+    from chozu import i18n
+    before = i18n.get_language()
+    yield
+    i18n.set_language(before)
 
 
 TEST_TOML = textwrap.dedent("""\
