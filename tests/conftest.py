@@ -16,6 +16,18 @@ import pytest
 openpyxl = pytest.importorskip("openpyxl")
 
 
+@pytest.fixture(autouse=True)
+def _keep_language():
+    """表示言語（chozu.i18n の既定）をテストごとに元へ戻す。
+
+    GUI のテストは OS の言語で表示言語を切り替える（i18n.detect_language）。英語の OS（GitHub Actions の
+    Windows など）ではそれが後のテストへ残り、日本語の文言を確かめるテストが落ちていた。"""
+    from chozu import i18n
+    before = i18n.get_language()
+    yield
+    i18n.set_language(before)
+
+
 TEST_TOML = textwrap.dedent("""\
     [ini]
     schema_version = 4
