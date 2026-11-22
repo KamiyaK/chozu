@@ -812,6 +812,15 @@ def _limit_col(s: str) -> Optional[int]:
     return n
 
 
+def _read_limit(params: dict, profile: str, key: str) -> Optional[int]:
+    """読み取る範囲の上限。品種(プロファイル)に書いてあればそれ、無ければ [ini] の値
+    (全品種の既定)、どちらにも無ければ None(上限なし)。"""
+    for table in (params.get(profile), params.get("ini")):
+        if isinstance(table, dict) and key in table:
+            return read_limit_value(key, table[key])
+    return None
+
+
 def read_limit_value(key: str, v) -> Optional[int]:
     """max_row / max_col の値を数に直す。不正なら None。
     max_row は正の整数、max_col は正の整数か列記号("AZ")。"""
@@ -1036,13 +1045,15 @@ def _shape_problems(params: dict, profile: str) -> list[str]:
                        f"の形です: {vr!r:.80}")
     if "text_normalize" in p and not isinstance(p["text_normalize"], str):
         out.append(f"{w} text_normalize は文字列です: {p['text_normalize']!r}")
-    for key, eg in (("max_row", "max_row = 200"), ("max_col", 'max_col = "AZ" または max_col = 52')):
-        if key in p and read_limit_value(key, p[key]) is None:
-            top = (f"{EXCEL_MAX_ROW:,}" if key == "max_row"
-                   else f"{EXCEL_MAX_COL:,}(XFD)")
-            out.append(f"{w} {key} は 1〜{top} の整数"
-                       f"{'か列記号' if key == 'max_col' else ''}です"
-                       f"(例: {eg}): {p[key]!r:.80}")
+    ini = params.get("ini") if isinstance(params.get("ini"), dict) else {}
+    for where, table in (("[ini]", ini), (w, p)):
+        for key, eg in (("max_row", "max_row = 200"), ("max_col", 'max_col = "AZ" または max_col = 52')):
+            if key in table and read_limit_value(key, table[key]) is None:
+                top = (f"{EXCEL_MAX_ROW:,}" if key == "max_row"
+                       else f"{EXCEL_MAX_COL:,}(XFD)")
+                out.append(f"{where} {key} は 1〜{top} の整数"
+                           f"{'か列記号' if key == 'max_col' else ''}です"
+                           f"(例: {eg}): {table[key]!r:.80}")
     if ("scan_missing_sections" in p
             and not isinstance(p["scan_missing_sections"], bool)):
         out.append(f"{w} scan_missing_sections は true / false です: "
@@ -1556,10 +1567,8 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
         provenance=provenance,
         scan_missing_sections=bool(params[profile].get(
             "scan_missing_sections", False)),
-        max_row=(read_limit_value("max_row", params[profile]["max_row"])
-                 if "max_row" in params[profile] else None),
-        max_col=(read_limit_value("max_col", params[profile]["max_col"])
-                 if "max_col" in params[profile] else None),
+        max_row=_read_limit(params, profile, "max_row"),
+        max_col=_read_limit(params, profile, "max_col"),
         stamp=ConfigStamp.of(toml_path),
     )
 
