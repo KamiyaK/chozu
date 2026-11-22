@@ -773,6 +773,15 @@ class Profile:
     scan_missing_sections: bool = False
         # True: 見出しが見つからないセクションのルールを、見出しが確定して
         # いない範囲に対して評価する(表記ゆれで区画が取れなかった場合の救済)。
+    max_row: Optional[int] = None
+    max_col: Optional[int] = None
+        # 読み取る範囲の上限(1始まり。None = 上限なし = 従来どおり)。
+        # これより下の行・右の列は読まない(抽出にも UNUSED にも出ない)。
+
+    @property
+    def read_limits(self) -> dict:
+        """WorkbookReader に渡す読み取り範囲の上限。"""
+        return {"max_row": self.max_row, "max_col": self.max_col}
 
     @property
     def normalizer(self) -> Callable[[str], str]:
@@ -785,8 +794,35 @@ KNOWN_PROFILE_KEYS = frozenset({
     "section_headers", "output_columns", "rules", "ignore_words",
     "skip_sheets",
     "include", "value_replacements", "cleanup", "text_normalize",
-    "when", "scan_missing_sections",
+    "when", "scan_missing_sections", "max_row", "max_col",
 })
+
+#: Excel の上限(行数・列数)。max_row / max_col はこれを超えられない
+EXCEL_MAX_ROW = 1_048_576
+EXCEL_MAX_COL = 16_384
+
+
+def _limit_col(s: str) -> Optional[int]:
+    """列記号 → 列番号("A" → 1、"AZ" → 52、小文字も可)。列記号でなければ None。"""
+    if not isinstance(s, str) or not re.fullmatch(r"[A-Za-z]{1,3}", s):
+        return None
+    n = 0
+    for ch in s.upper():
+        n = n * 26 + (ord(ch) - 64)
+    return n
+
+
+def read_limit_value(key: str, v) -> Optional[int]:
+    """max_row / max_col の値を数に直す。不正なら None。
+    max_row は正の整数、max_col は正の整数か列記号("AZ")。"""
+    if key == "max_col" and isinstance(v, str):
+        n = _limit_col(v)
+    elif _is_int(v):
+        n = v
+    else:
+        return None
+    top = EXCEL_MAX_ROW if key == "max_row" else EXCEL_MAX_COL
+    return n if n is not None and 1 <= n <= top else None
 
 
 def read_schema_version(params: dict) -> Optional[int]:
@@ -1000,6 +1036,13 @@ def _shape_problems(params: dict, profile: str) -> list[str]:
                        f"の形です: {vr!r:.80}")
     if "text_normalize" in p and not isinstance(p["text_normalize"], str):
         out.append(f"{w} text_normalize は文字列です: {p['text_normalize']!r}")
+    for key, eg in (("max_row", "max_row = 200"), ("max_col", 'max_col = "AZ" または max_col = 52')):
+        if key in p and read_limit_value(key, p[key]) is None:
+            top = (f"{EXCEL_MAX_ROW:,}" if key == "max_row"
+                   else f"{EXCEL_MAX_COL:,}(XFD)")
+            out.append(f"{w} {key} は 1〜{top} の整数"
+                       f"{'か列記号' if key == 'max_col' else ''}です"
+                       f"(例: {eg}): {p[key]!r:.80}")
     if ("scan_missing_sections" in p
             and not isinstance(p["scan_missing_sections"], bool)):
         out.append(f"{w} scan_missing_sections は true / false です: "
@@ -1513,6 +1556,10 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
         provenance=provenance,
         scan_missing_sections=bool(params[profile].get(
             "scan_missing_sections", False)),
+        max_row=(read_limit_value("max_row", params[profile]["max_row"])
+                 if "max_row" in params[profile] else None),
+        max_col=(read_limit_value("max_col", params[profile]["max_col"])
+                 if "max_col" in params[profile] else None),
         stamp=ConfigStamp.of(toml_path),
     )
 
@@ -1704,6 +1751,20 @@ def _sheet_extent(z: zipfile.ZipFile, xml_path: str
         return None     # 判定できないときは従来どおり読みに行く
 
 
+def _read_limited(sheet, max_row: Optional[int],
+                  max_col: Optional[int]) -> list[list]:
+    """A1 から max_row 行・max_col 列までを読む(to_python(skip_empty_area=False)
+    と同じ形で、外側を切り落とす)。
+
+    calamine はシートを開いた時点で使用範囲全体を確保するので、これで
+    「右端・下端に離れたセルが残ったシート」を読めるようにはならない
+    (そのシートは sheet_index が先に SheetError にする)。"""
+    grid = sheet.to_python(skip_empty_area=False, nrows=max_row)
+    if max_col is not None:
+        grid = [row[:max_col] for row in grid]
+    return grid
+
+
 def _num_to_col(n: int) -> str:
     out = ""
     while n > 0:
@@ -1716,8 +1777,13 @@ class WorkbookReader:
     """calamine + 表示形式パーサをまとめたブックリーダ。"""
 
     def __init__(self, path: str | Path, need_formats: bool,
-                 normalizer: Optional[Callable[[str], str]] = None):
+                 normalizer: Optional[Callable[[str], str]] = None,
+                 max_row: Optional[int] = None,
+                 max_col: Optional[int] = None):
         self.path = Path(path)
+        # 読み取る範囲の上限(プロファイルの max_row / max_col)。None = 上限なし
+        self.max_row = max_row
+        self.max_col = max_col
         # 開けないブックは、ライブラリ内部の例外(ZipError 等)のまま出すと
         # 利用者には意味が伝わらず、--format json の呼び出し側は空の出力を
         # 受け取る。想定内の失敗として SheetError にまとめる。
@@ -1783,6 +1849,8 @@ class WorkbookReader:
                 f"{self.path.name}: シート {name!r} がありません"
                 f"(在るのは: {', '.join(map(repr, self.sheet_names))})")
         ext = self._extent_of(name)
+        # 読み取る範囲の上限(max_row / max_col)を書いても、calamine はシートを
+        # 開いた時点で使用範囲全体を確保する。だからこの確認は使用範囲そのもので行う
         if ext is not None and ext[0] * ext[1] > MAX_SHEET_CELLS:
             raise SheetError(
                 f"{self.path.name}: シート {name!r} の使用範囲が広すぎて"
@@ -1790,10 +1858,14 @@ class WorkbookReader:
                 f"{ext[0] * ext[1]:,}セル、上限 {MAX_SHEET_CELLS:,})。\n"
                 "帳票から離れた右端・下端にセルが残っています。Excelで"
                 "不要な行・列を削除して保存し直すか、このシートを "
-                "skip_sheets に入れてください")
+                "skip_sheets に入れてください(max_row / max_col では"
+                "読めるようになりません)")
         try:
-            grid = self.wb.get_sheet_by_name(name).to_python(
-                skip_empty_area=False)
+            sheet = self.wb.get_sheet_by_name(name)
+            if self.max_row is None and self.max_col is None:
+                grid = sheet.to_python(skip_empty_area=False)
+            else:
+                grid = _read_limited(sheet, self.max_row, self.max_col)
         except Exception as e:
             raise SheetError(
                 f"{self.path.name}: シート {name!r} を読めません({e})。"
@@ -2775,7 +2847,8 @@ def _extract_chunk(excel_path, toml_path, profile_name, sheet_names,
     profile = load_profile(toml_path, profile_name)
     reader = WorkbookReader(excel_path,
                             need_formats=profile.uses_format_mode,
-                            normalizer=profile.normalizer)
+                            normalizer=profile.normalizer,
+                            **profile.read_limits)
     # 設定の読み込み時の警告は、親が同じ設定を読んだときに既に出している。
     capture.records.clear()
     rows, ngs, stats = [], [], []
@@ -2853,7 +2926,8 @@ def extract_workbook(
 
     reader = WorkbookReader(excel_path,
                             need_formats=profile.uses_format_mode,
-                            normalizer=profile.normalizer)
+                            normalizer=profile.normalizer,
+                            **profile.read_limits)
     sheet_names = [s for s in reader.sheet_names
                    if s not in profile.skip_sheets]
     skipped = len(reader.sheet_names) - len(sheet_names)

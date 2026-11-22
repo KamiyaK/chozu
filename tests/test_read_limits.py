@@ -1,0 +1,142 @@
+# -*- coding: utf-8 -*-
+"""読み取る範囲の上限(プロファイルの max_row / max_col)。書かなければ従来どおり全部読む。"""
+import csv
+import textwrap
+
+import pytest
+
+openpyxl = pytest.importorskip("openpyxl")
+
+from chozu import cli, core
+
+
+def toml(extra: str = "") -> str:
+    return textwrap.dedent('''\
+        [ini]
+        schema_version = 4
+
+        [P]
+        section_headers = [["1.寸法", 1]]
+        rules = [
+          [],
+          [
+            { mark = '外径', at = [0, 1], name = "dia" },
+            { mark = '全長', at = [0, 1], name = "length" },
+            { mark = '備考', at = [0, 1], name = "note", required = false },
+          ],
+        ]
+        ''').replace("[P]\n", "[P]\n" + extra)
+
+
+def book(path, far=None, sheets=1, offset=False):
+    wb = openpyxl.Workbook()
+    for i in range(sheets):
+        ws = wb.active if i == 0 else wb.create_sheet()
+        ws.title = f"S{i + 1}"
+        r0 = 3 if offset else 1                   # 使用範囲が A1 から始まらないシート
+        c = "C" if offset else "A"
+        v = "D" if offset else "B"
+        ws[f"{c}{r0}"] = "1.寸法"
+        ws[f"{c}{r0 + 1}"], ws[f"{v}{r0 + 1}"] = "外径", f"{30 + i}mm"
+        ws[f"{c}{r0 + 2}"], ws[f"{v}{r0 + 2}"] = "全長", "300mm"
+        ws["A40"], ws["B40"] = "備考", "下のほうに書いた注記"      # 40行目
+        ws["Z5"] = "右のほうのメモ"                                  # Z列
+        if far:
+            ws[far] = "x"
+    wb.save(path)
+
+
+def extract(tmp_path, extra="", **kw):
+    book(tmp_path / "b.xlsx", **{k: v for k, v in kw.items() if k in ("far", "sheets", "offset")})
+    (tmp_path / "c.toml").write_text(toml(extra), encoding="utf-8")
+    args = ["extract", str(tmp_path / "b.xlsx"), "P", "--toml", str(tmp_path / "c.toml"),
+            "--out-dir", str(tmp_path / "o"), "--tag", "t", *kw.get("args", [])]
+    rc = cli.main(args)
+    out = tmp_path / "o" / "output_t.csv"
+    rows = list(csv.DictReader(open(out, encoding="utf-8-sig", newline=""))) if out.exists() else []
+    unused = []
+    ng = tmp_path / "o" / "output_t_ng.csv"
+    if ng.exists():
+        unused = [r for r in csv.reader(open(ng, encoding="utf-8-sig", newline="")) if "UNUSED" in r]
+    return rc, rows, unused
+
+
+def test_without_limits_everything_is_read(tmp_path):
+    rc, rows, unused = extract(tmp_path)
+    assert rc == 0 and rows[0]["note"] == "下のほうに書いた注記"
+    assert any("右のほうのメモ" in " ".join(r) for r in unused)
+
+
+def test_cells_beyond_the_limits_are_not_read(tmp_path):
+    rc, rows, unused = extract(tmp_path, "max_row = 20\nmax_col = \"J\"\n")
+    assert rc == 0
+    assert (rows[0]["dia"], rows[0]["length"]) == ("30mm", "300mm")
+    assert rows[0]["note"] == ""                             # 40行目は読まない（任意項目なので空欄。NG11 は _ng.csv）
+    assert not any("右のほうのメモ" in " ".join(r) for r in unused)   # Z列は UNUSED にも出ない
+
+
+@pytest.mark.parametrize("value, n", [(26, 26), ("Z", 26), ("z", 26), ("AZ", 52), ("XFD", 16384), (1, 1)])
+def test_max_col_accepts_numbers_and_letters(tmp_path, value, n):
+    (tmp_path / "c.toml").write_text(toml(f"max_col = {value!r}\n".replace("'", '"')), encoding="utf-8")
+    assert core.load_profile(tmp_path / "c.toml", "P").max_col == n
+
+
+@pytest.mark.parametrize("line", ["max_row = 0", "max_row = -1", "max_row = 1048577", "max_row = 1.5",
+                                  'max_row = "20"', "max_row = true", "max_col = 16385", 'max_col = "AAAA"',
+                                  'max_col = "A1"', "max_col = 0", 'max_col = ""'])
+def test_bad_limits_are_config_errors(tmp_path, line):
+    (tmp_path / "c.toml").write_text(toml(line + "\n"), encoding="utf-8")
+    with pytest.raises(core.ProfileError, match="max_"):
+        core.load_profile(tmp_path / "c.toml", "P")
+
+
+def test_check_reports_bad_limits(tmp_path, capsys):
+    (tmp_path / "c.toml").write_text(toml("max_col = \"A1\"\n"), encoding="utf-8")
+    rc = cli.main(["check", str(tmp_path / "c.toml")])
+    out = capsys.readouterr()
+    assert rc != 0 and "max_col" in out.out + out.err
+
+
+def test_far_away_cell_is_still_an_error_with_limits(tmp_path):
+    """右下の端（XFD1048576）にセルが残ったシートは、上限を書いても読めない（calamine はシートを開いた
+    時点で使用範囲全体を確保するため）。プロセスごと落ちずに、シート名つきのエラーで止まる。"""
+    rc, rows, _ = extract(tmp_path, "max_row = 100\nmax_col = 30\n", far="XFD1048576")
+    assert rc != 0 and rows == []
+
+
+def test_limits_cut_a_sheet_whose_cells_reach_far_but_fit_in_memory(tmp_path):
+    """使用範囲は広いが読める大きさのシート（Z1000 にメモ）: 上限の外は読まない。"""
+    rc, rows, unused = extract(tmp_path, "max_row = 50\nmax_col = 20\n", far="Z1000")
+    assert rc == 0 and rows[0]["dia"] == "30mm" and not unused
+
+
+def test_sheet_not_starting_at_a1_keeps_positions(tmp_path):
+    """使用範囲が C3 から始まるシートでも、上限ありと上限なしで同じ値を読む（列がずれない）。"""
+    a = extract(tmp_path / "a" if (tmp_path / "a").mkdir() is None else None, offset=True)
+    b = extract(tmp_path / "b" if (tmp_path / "b").mkdir() is None else None,
+                "max_row = 1000\nmax_col = 100\n", offset=True)
+    assert a[0] == b[0] == 0 and a[1] == b[1] and a[1][0]["dia"] == "30mm"
+
+
+def test_limit_smaller_than_the_start_of_the_sheet(tmp_path):
+    rc, rows, _ = extract(tmp_path, "max_col = 2\n", offset=True)   # 帳票は C 列から: 何も読めない
+    assert rows[0]["dia"] == "NG1"
+
+
+def test_parallel_and_sequential_agree_with_limits(tmp_path):
+    seq = extract(tmp_path / "s" if (tmp_path / "s").mkdir() is None else None,
+                  "max_row = 20\nmax_col = \"J\"\n", sheets=70, args=["--workers", "1"])
+    par = extract(tmp_path / "p" if (tmp_path / "p").mkdir() is None else None,
+                  "max_row = 20\nmax_col = \"J\"\n", sheets=70, args=["--workers", "2"])
+    assert seq[1] == par[1] and len(seq[1]) == 70 and all(r["note"] == "" for r in seq[1])
+
+
+def test_preview_trace_uses_the_same_limits(tmp_path):
+    import json
+    book(tmp_path / "b.xlsx")
+    (tmp_path / "c.toml").write_text(toml("max_row = 20\n"), encoding="utf-8")
+    rc = cli.main(["preview", str(tmp_path / "b.xlsx"), "P", "--toml", str(tmp_path / "c.toml"), "--all",
+                   "--format", "jsonl", "-o", str(tmp_path / "t.jsonl")])
+    rec = json.loads((tmp_path / "t.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    note = next(r for r in rec["rules"] if r["name"] == "note")
+    assert rc == 0 and note["value"] in ("", None) and note.get("ng") == "NG11"

@@ -631,7 +631,8 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
     profile = core.load_profile(toml_path, profile_name)
     reader = core.WorkbookReader(excel_path,
                                  need_formats=profile.uses_format_mode,
-                                 normalizer=profile.normalizer)
+                                 normalizer=profile.normalizer,
+                                 **profile.read_limits)
     out = []
     for sheet in sheets:
         index, trace = trace_sheet(reader, profile, sheet)
@@ -691,7 +692,8 @@ def collect_traces(excel_path, profile_name, toml_path,
     profile = core.load_profile(toml_path, profile_name)
     reader = core.WorkbookReader(excel_path,
                                  need_formats=profile.uses_format_mode,
-                                 normalizer=profile.normalizer)
+                                 normalizer=profile.normalizer,
+                                 **profile.read_limits)
     skip = set(profile.skip_sheets)
     if sheets is not None:
         targets = [s for s in sheets if s not in skip]
@@ -771,7 +773,8 @@ def build_previews(excel_path, profile_name, toml_path,
                 f"which が不正です: {which!r} "
                 f"(指定できるのは {', '.join(SELECT_MODES)} かシート名のリスト)")
         reader = core.WorkbookReader(
-            excel_path, need_formats=profile.uses_format_mode)
+            excel_path, need_formats=profile.uses_format_mode,
+            **profile.read_limits)
         targets = [s for s in reader.sheet_names if s not in skip]
         select = which
 
@@ -898,7 +901,8 @@ def main(argv=None) -> int:
     profile = core.load_profile(args.toml, args.profile)
     reader = core.WorkbookReader(args.excel,
                                  need_formats=profile.uses_format_mode,
-                                 normalizer=profile.normalizer)
+                                 normalizer=profile.normalizer,
+                                 **profile.read_limits)
     candidates = [s for s in reader.sheet_names
                   if s not in profile.skip_sheets]
     if not args.sheet and not candidates:
