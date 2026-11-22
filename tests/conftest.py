@@ -17,7 +17,8 @@ import pytest
 
 def _retrying_tk() -> None:
     """GitHub Actions の Windows（Python 3.13）で、Tk の窓を作るときにまれに
-    「Can't find a usable init.tcl ... couldn't read file ...: No error」で失敗する（ファイルはある。
+    「Can't find a usable init.tcl ... couldn't read file ...: No error」や、3.11 では
+    「Can't find a usable tk.tcl ... ttk/winTheme.tcl: no such file」で失敗する（ファイルはある。
     同じテストが別の実行では通る）。テストのときだけ、この失敗に限って作り直す。chozu 本体は変えない。
     chozu.ui の App は tkinter.Tk を継承するので、chozu.ui を読み込む前（ここ）で差し替える。"""
     try:
@@ -33,7 +34,8 @@ def _retrying_tk() -> None:
                     super().__init__(*args, **kwargs)
                     return
                 except tkinter.TclError as e:
-                    if "init.tcl" not in str(e) or attempt == 3:
+                    # init.tcl / tk.tcl / ttk のテーマ等、Tcl・Tk の起動用ファイルが一時的に読めない失敗だけ
+                    if "Can't find a usable" not in str(e) or attempt == 3:
                         raise
                     time.sleep(0.5 * (attempt + 1))
 

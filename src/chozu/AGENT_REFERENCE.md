@@ -8,7 +8,7 @@ This file ships inside the package. `chozu agent-guide` prints the copy that mat
 installed version (`--toc` lists sections, `--section 6` prints one section). Prefer it over
 a copy found elsewhere: flags and JSON keys below are only guaranteed for that version.
 
-Version: 0.23.1 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
+Version: 0.24.0 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
 
 ---
 
@@ -113,6 +113,8 @@ equals = "a"
 | `cleanup` | `[str, ...]` | all three | subset of `strip`, `unwrap_brackets`, `dedupe_list`. See §3.7 |
 | `text_normalize` | `str` | `"ja"` | `"ja"` \| `"nfkc"` \| `"casefold"` \| `"none"`. See §3.7 |
 | `scan_missing_sections` | `bool` | `false` | see §3.5 |
+| `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED). Omitted ⇒ read everything (pre-0.24 behaviour) |
+| `max_col` | int 1–16384 or column letters (`"AZ"`, case-insensitive) | none | same for columns |
 | `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error. See §3.8 |
 | `when` | table | `{}` | conditions, see §4 |
 
@@ -662,7 +664,7 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
 
 ```jsonc
 {
-  "schema": 1, "kind": "extract_result", "chozu_version": "0.23.1",
+  "schema": 1, "kind": "extract_result", "chozu_version": "0.24.0",
   "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
   "totals": {"files":1,"failed":0,"sheets_done":412,
              "ng_required":37,"ng_optional":5,"unused":120},
@@ -1078,6 +1080,9 @@ their output as a draft to verify (steps 2–5), never as a result.
   `NULL` or blank counts as empty (→ NG2/NG12). A cell that really contains `NG1` or `NG2`
   is output as that text and is indistinguishable from the placeholder in the main CSV —
   use the NG report, or `--no-ng-in-csv`, when such values can occur.
+- **`max_row` / `max_col` do not rescue a sheet whose used range is too large** (a stray cell at
+  `XFD1048576`). calamine allocates the whole used range when the sheet is opened, before any cut, so
+  such a sheet is still a SheetError naming the sheet. The limits only cut what is read from sheets that open.
 - **`mode = "date"` converts any number.** A plain number is read as a date serial
   (`1234567` → `5280-02-15`, `0` → `1899-12-30`, `TRUE` → `1899-12-31`). Use it only on
   cells that hold dates.

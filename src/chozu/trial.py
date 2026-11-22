@@ -227,7 +227,8 @@ def run_trial(excel_path: "str | Path", rule: core.Rule, *,
         profile, rule, section=section, replace=replace, normalize=normalize)
     reader = core.WorkbookReader(excel_path,
                                  need_formats=trial.uses_format_mode,
-                                 normalizer=trial.normalizer)
+                                 normalizer=trial.normalizer,
+                                 **trial.read_limits)
     if sheets:
         missing = [s for s in sheets if s not in reader.sheet_names]
         if missing:

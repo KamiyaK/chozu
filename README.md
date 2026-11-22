@@ -8,7 +8,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-720%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-746%20passing-brightgreen)](tests/)
 [![Status](https://img.shields.io/badge/status-alpha-orange)]()
 
 [クイックスタート](#クイックスタート) ·

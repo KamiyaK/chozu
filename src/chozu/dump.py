@@ -147,7 +147,8 @@ def iter_dump(excel_path: "str | Path", *,
         norm = text_normalize.get(normalize or text_normalize.DEFAULT_STRATEGY)
         need_formats = formats
     reader = core.WorkbookReader(excel_path, need_formats=need_formats,
-                                 normalizer=norm)
+                                 normalizer=norm,
+                                 **(profile.read_limits if profile is not None else {}))
     if sheets:
         missing = [s for s in sheets if s not in reader.sheet_names]
         if missing:
