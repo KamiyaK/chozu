@@ -8,7 +8,7 @@ This file ships inside the package. `chozu agent-guide` prints the copy that mat
 installed version (`--toc` lists sections, `--section 6` prints one section). Prefer it over
 a copy found elsewhere: flags and JSON keys below are only guaranteed for that version.
 
-Version: 0.24.0 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
+Version: 0.25.0 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
 
 ---
 
@@ -115,6 +115,11 @@ equals = "a"
 | `scan_missing_sections` | `bool` | `false` | see §3.5 |
 | `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED). Omitted ⇒ read everything (pre-0.24 behaviour) |
 | `max_col` | int 1–16384 or column letters (`"AZ"`, case-insensitive) | none | same for columns |
+
+`max_row` / `max_col` may also be written in `[ini]`: the default for every profile (品種) that does not set its own.
+Each key is resolved separately (profile value, else `[ini]` value, else no limit). To read everything for one profile
+under an `[ini]` default, write the Excel maximum there (`max_row = 1048576`, `max_col = "XFD"`).
+
 | `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error. See §3.8 |
 | `when` | table | `{}` | conditions, see §4 |
 
@@ -664,7 +669,7 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
 
 ```jsonc
 {
-  "schema": 1, "kind": "extract_result", "chozu_version": "0.24.0",
+  "schema": 1, "kind": "extract_result", "chozu_version": "0.25.0",
   "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
   "totals": {"files":1,"failed":0,"sheets_done":412,
              "ng_required":37,"ng_optional":5,"unused":120},

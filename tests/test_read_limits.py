@@ -140,3 +140,46 @@ def test_preview_trace_uses_the_same_limits(tmp_path):
     rec = json.loads((tmp_path / "t.jsonl").read_text(encoding="utf-8").splitlines()[0])
     note = next(r for r in rec["rules"] if r["name"] == "note")
     assert rc == 0 and note["value"] in ("", None) and note.get("ng") == "NG11"
+
+
+# ---------------------------------------------------------------- [ini] に書くと全品種の既定
+TWO = textwrap.dedent('''\
+    [ini]
+    schema_version = 4
+    {ini}
+    [A]
+    {a}
+    section_headers = [["1.寸法", 1]]
+    rules = [[], [{{ mark = '外径', at = [0, 1], name = "dia" }}]]
+
+    [B]
+    {b}
+    section_headers = [["1.寸法", 1]]
+    rules = [[], [{{ mark = '外径', at = [0, 1], name = "dia" }}]]
+    ''')
+
+
+def limits(tmp_path, ini="", a="", b=""):
+    (tmp_path / "c.toml").write_text(TWO.format(ini=ini, a=a, b=b), encoding="utf-8")
+    return {n: (core.load_profile(tmp_path / "c.toml", n).max_row, core.load_profile(tmp_path / "c.toml", n).max_col)
+            for n in ("A", "B")}
+
+
+def test_ini_limits_apply_to_every_kind_without_its_own(tmp_path):
+    assert limits(tmp_path, ini='max_row = 200\nmax_col = "AZ"') == {"A": (200, 52), "B": (200, 52)}
+
+
+def test_kind_overrides_ini_per_key(tmp_path):
+    got = limits(tmp_path, ini='max_row = 200\nmax_col = "AZ"', a="max_row = 50", b='max_col = "XFD"')
+    assert got == {"A": (50, 52), "B": (200, 16384)}        # 書いた項目だけ品種の値。XFD = 列は全部読む
+
+
+def test_no_limits_anywhere_reads_everything(tmp_path):
+    assert limits(tmp_path) == {"A": (None, None), "B": (None, None)}
+    assert limits(tmp_path, a="max_row = 10") == {"A": (10, None), "B": (None, None)}
+
+
+def test_bad_ini_limit_is_a_config_error(tmp_path):
+    (tmp_path / "c.toml").write_text(TWO.format(ini="max_row = 0", a="", b=""), encoding="utf-8")
+    with pytest.raises(core.ProfileError, match=r"\[ini\] max_row"):
+        core.load_profile(tmp_path / "c.toml", "A")
