@@ -30,7 +30,7 @@
 ## 1. インストール
 
 ```bash
-pip install chozu                 # 本体(依存は python-calamine のみ)
+pip install .                 # 本体(依存は python-calamine のみ)
 pip install "chozu[fmt]"          # + TOML整形(taplo)
 pip install "chozu[ui]"           # + GUIのドラッグ&ドロップ
 pip install "chozu[dev]"          # + テスト実行(pytest, openpyxl)
