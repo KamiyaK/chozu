@@ -59,8 +59,19 @@ Excelからデータを取り出すツールです。製造仕様書・検査成
 
 ## クイックスタート
 
+chozu は現在 PyPI では公開していません。GitHub から直接インストールしてください
+(Python 3.11 以上、Git が必要)。
+
 ```bash
-pip install chozu
+pip install "chozu @ git+https://github.com/KamiyaK/chozu.git"
+```
+
+同梱サンプルを試す場合は、リポジトリを取得してからインストールします。
+
+```bash
+git clone https://github.com/KamiyaK/chozu.git
+cd chozu
+pip install .
 ```
 
 同梱サンプルで動作を確認できます。
@@ -143,8 +154,9 @@ chozu は「拾えたもの」だけでなく「拾えなかったもの」を�
 - 対応ファイル形式: `.xlsx` `.xlsm` `.xls` `.ods`(読み取りは calamine が
   対応する全形式。ただし表示形式の再現(`MODE_FORMAT`)は `.xlsx`/`.xlsm`
   のみ対応 ―― 詳細は [ユーザーガイド](docs/USER_GUIDE.md#対応ファイル形式)) 
-- 整形(`chozu fmt`)は `pip install "chozu[fmt]"`、GUIのドラッグ&ドロップは
-  `pip install "chozu[ui]"` で有効化
+- 整形(`chozu fmt`)は `pip install ".[fmt]"`、GUIのドラッグ&ドロップは
+  `pip install ".[ui]"` で有効化(リポジトリ直下で実行。
+  GitHubから直接入れる場合は `pip install "chozu[fmt] @ git+https://github.com/KamiyaK/chozu.git"`)
 - 表示言語は日本語 / English を同梱。`i18n/locales/` に `<言語コード>.toml`
   を置けば起動時に自動認識され、翻訳を追加できます(Pythonコード不要)
 
