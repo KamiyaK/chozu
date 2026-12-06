@@ -29,20 +29,32 @@
 
 ## 1. インストール
 
-```bash
-pip install .                 # 本体(依存は python-calamine のみ)
-pip install "chozu[fmt]"          # + TOML整形(taplo)
-pip install "chozu[ui]"           # + GUIのドラッグ&ドロップ
-pip install "chozu[dev]"          # + テスト実行(pytest, openpyxl)
-```
-
-Python 3.11 以上が必要です。仮想環境での利用を推奨します。
+chozu は現在 PyPI では公開していません(`pip install chozu` は使えません)。
+Python 3.11 以上と Git が必要です。仮想環境での利用を推奨します。
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate            # Windows
 # source .venv/bin/activate       # macOS / Linux
-pip install chozu
+```
+
+**GitHub から直接インストールする**
+
+```bash
+pip install "chozu @ git+https://github.com/KamiyaK/chozu.git"           # 本体(依存は python-calamine のみ)
+pip install "chozu[fmt] @ git+https://github.com/KamiyaK/chozu.git"      # + TOML整形(taplo)
+pip install "chozu[ui] @ git+https://github.com/KamiyaK/chozu.git"       # + GUIのドラッグ&ドロップ
+```
+
+**リポジトリを取得してインストールする**(サンプル利用・開発向け)
+
+```bash
+git clone https://github.com/KamiyaK/chozu.git
+cd chozu
+pip install .                 # 本体
+pip install ".[fmt]"          # + TOML整形(taplo)
+pip install ".[ui]"           # + GUIのドラッグ&ドロップ
+pip install -e ".[dev]"       # + テスト実行(pytest, openpyxl)、編集可能インストール
 ```
 
 ---
@@ -365,7 +377,7 @@ chozu check 設定.toml --resolve SPEC
 ```
 
 **`fmt`** は外部ツール [taplo](https://taplo.tamasfe.dev/) でTOMLを整形します
-(`pip install "chozu[fmt]"` が必要)。
+(`.[fmt]` 付きのインストールが必要。[インストール](#1-インストール)参照)。
 
 ```bash
 chozu fmt 設定.toml            # 上書き整形
@@ -1584,7 +1596,7 @@ Ctrl+End を押すと、最後のセルの位置が分かります)。不要な�
 から実行し直します。
 
 **`chozu fmt` が動かない**
-taplo が必要です。`pip install "chozu[fmt]"` を実行してください。
+taplo が必要です。`[fmt]` 付きで入れ直してください([インストール](#1-インストール)参照)。
 
 **表示形式(`35mm` など)が数値だけになる**
 その様式で表示形式モード(2)を使っている場合、chozu はxlsx内部の
