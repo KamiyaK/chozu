@@ -1,0 +1,42 @@
+# 変更履歴
+
+このプロジェクトの主な変更を記録します。
+書式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) を参考にしています。
+バージョン番号は [セマンティック バージョニング](https://semver.org/lang/ja/) に従いますが、
+**0.x のあいだは、マイナーバージョンが上がるときに互換性のない変更が入ることがあります。**
+
+## [Unreleased]
+
+### ドキュメント
+- インストール手順を見直し(#8)
+- README に NG種別の凡例、CIのステータスバッジ、変更履歴への案内を追加
+
+## [0.25.0] - 2026-11-22
+
+### 追加
+- `max_row` / `max_col` を `[ini]` にも書けるようにした(品種ごとの既定値)(#7)
+
+## [0.24.0] - 2026-11-22
+
+### 追加
+- 読み取る範囲の上限 `max_row` / `max_col` (#6)
+
+### 変更
+- pyproject の `license` を SPDX 形式に (#6)
+
+## [0.23.1] - 2026-11-17
+
+### 修正
+- いじわる試験で見つかった不具合の修正 (#4)
+- レビュー指摘の修正(第1弾・第2弾)(#1, #2)
+
+### 追加
+- エージェント向けCLI: 結果JSON・`dump`・`try`・`diff`・`check` の修正案・`agent-guide` (#3)
+- CI: テストと、テスト合格後のタグ付け (#5)
+
+0.23.0 以前の変更は記録していません。
+
+[Unreleased]: https://github.com/KamiyaK/chozu/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/KamiyaK/chozu/compare/v0.24.0...v0.25.0
+[0.24.0]: https://github.com/KamiyaK/chozu/compare/v0.23.1...v0.24.0
+[0.23.1]: https://github.com/KamiyaK/chozu/releases/tag/v0.23.1

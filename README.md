@@ -8,8 +8,8 @@
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-750%20passing-brightgreen)](tests/)
-[![Status](https://img.shields.io/badge/status-alpha-orange)]()
+[![test](https://github.com/KamiyaK/chozu/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/KamiyaK/chozu/actions/workflows/test.yml)
+[![Status](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
 
 [クイックスタート](#クイックスタート) ·
 [できること](#できること) ·
@@ -102,6 +102,13 @@ print(len(result.ngs))       # 拾えなかった項目の件数
 
 ## できること
 
+<!-- スクリーンショット: 画像を docs/images/ に置いたら、下のコメントを外す
+<p align="center">
+  <img src="docs/images/preview.png" alt="プレビュー: 拾ったセルを色分け表示したHTML" width="720"><br>
+  <sub>プレビュー ― どのセルから何を拾ったかが一目で分かる</sub>
+</p>
+-->
+
 - **抽出** — 1ブック / フォルダ一括 / 複数ブックの結合出力
   `chozu extract "./in/*.xlsx" SPEC --merge`
 - **プレビュー** — どのセルから何を拾ったかを色分け表示。サーバ不要の単一HTML。
@@ -119,6 +126,13 @@ print(len(result.ngs))       # 拾えなかった項目の件数
   (ブラウザや外部ソフトは不要)
   `chozu ui`
 
+<!-- スクリーンショット: 画像を docs/images/ に置いたら、下のコメントを外す
+<p align="center">
+  <img src="docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード" width="720"><br>
+  <sub>GUI ― NG/UNUSEDダッシュボードで弱いルールを特定</sub>
+</p>
+-->
+
 すべてのコマンドと設定ファイルの書き方は **[ユーザーガイド](docs/USER_GUIDE.md)** を参照してください。
 
 LLM/エージェントから操作する場合は **[AGENT_REFERENCE.md](docs/AGENT_REFERENCE.md)** を参照してください(スキーマ・JSON出力・診断手順を機械向けに凝縮したもの)。
@@ -132,6 +146,15 @@ chozu は「拾えたもの」だけでなく「拾えなかったもの」を�
 
 - **NGレポート** — 非検出項目(`NG1`/`NG2`/`NG11`/`NG12`)と、どのルールにも
   拾われなかった余りセル(`UNUSED`)を1件ずつ出力
+
+  | 種別 | 意味 | 対処 |
+  |---|---|---|
+  | `NG1` | **必須項目**のラベルが見つからない | ラベルの正規表現・表記ゆれを確認 |
+  | `NG2` | **必須項目**のラベルはあるが、値のセルが空 | 記入漏れか、相対位置のずれ |
+  | `NG11` | **任意項目**のラベルが見つからない | 対処は任意 |
+  | `NG12` | **任意項目**のラベルはあるが、値のセルが空 | 対処は任意 |
+  | `UNUSED` | どのルールにも拾われなかった余りセル | 取りこぼしの候補 |
+
 - **カバレッジ** — クリーンシート率(NG1/NG2の無いシートの割合)と
   必須項目充足率の2つで健康度を把握
 - **ダッシュボード** — 項目別NG件数・ワーストシート・UNUSED頻出値をグラフ化し、
@@ -194,6 +217,13 @@ Python の `re` へ渡ります)。注意が要るのは `\` の書き方だけ�
 **Q. 「chozu」の意味は?**
 手水(ちょうず)―― 参拝の前に手を清める作法から。データベースに入れる前に
 データを清める、という含意です。
+
+## 変更履歴
+
+現在はアルファ版(0.x)です。0.x のあいだは、設定TOMLの書き方やCLIのオプションが
+変わることがあります。変更点は [CHANGELOG.md](CHANGELOG.md) にまとめています。
+業務で使うときは、バージョンを固定してインストールしてください
+(例: `pip install "chozu==0.25.0"`)。
 
 ## ライセンス
 
