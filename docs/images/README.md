@@ -1,11 +1,11 @@
 # README 用の画像
 
-README から参照するスクリーンショットを置く場所です。
-
 | ファイル名 | 内容 |
 |---|---|
-| `preview.png` | `chozu preview` で作ったHTMLプレビュー |
+| `chozu.jpg` | 名前の由来の手水(見出し画像) |
+| `source-excel.png` | 入力例の帳票(架空の現場風サンプル) |
+| `preview.png` | `chozu preview` のHTMLプレビュー |
+| `ui-main.png` | `chozu ui` のメイン画面 |
 | `ui-dashboard.png` | `chozu ui` のNG/UNUSEDダッシュボード |
 
-社内の実データが写らないよう、`examples/` のサンプルから作ってください。
-置いたら README.md の該当箇所のコメント(`<!-- -->`)を外します。
+差し替えるときは、社内の実データや個人を特定できる情報(ユーザー名を含むパス・日時など)が写らないようにしてください。

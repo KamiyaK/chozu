@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/chozu.jpg" alt="手水(ちょうず)" width="720">
+
 # chozu
 
 **人が読むために作られたExcel帳票を、機械が読める構造化データに。**
@@ -102,12 +104,16 @@ print(len(result.ngs))       # 拾えなかった項目の件数
 
 ## できること
 
-<!-- スクリーンショット: 画像を docs/images/ に置いたら、下のコメントを外す
-<p align="center">
-  <img src="docs/images/preview.png" alt="プレビュー: 拾ったセルを色分け表示したHTML" width="720"><br>
-  <sub>プレビュー ― どのセルから何を拾ったかが一目で分かる</sub>
-</p>
--->
+<table>
+  <tr>
+    <td><img src="docs/images/source-excel.png" alt="入力: 表記ゆれ・空白・ゴミだらけの帳票"></td>
+    <td><img src="docs/images/preview.png" alt="プレビュー: 拾ったセルを色分け表示したHTML"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>入力 ― 表記ゆれ・空白・ゴミ入りの帳票</sub></td>
+    <td align="center"><sub>プレビュー ― どのセルから何を拾い、何が欠けているか</sub></td>
+  </tr>
+</table>
 
 - **抽出** — 1ブック / フォルダ一括 / 複数ブックの結合出力
   `chozu extract "./in/*.xlsx" SPEC --merge`
@@ -126,12 +132,16 @@ print(len(result.ngs))       # 拾えなかった項目の件数
   (ブラウザや外部ソフトは不要)
   `chozu ui`
 
-<!-- スクリーンショット: 画像を docs/images/ に置いたら、下のコメントを外す
-<p align="center">
-  <img src="docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード" width="720"><br>
-  <sub>GUI ― NG/UNUSEDダッシュボードで弱いルールを特定</sub>
-</p>
--->
+<table>
+  <tr>
+    <td><img src="docs/images/ui-main.png" alt="GUI: メイン画面"></td>
+    <td><img src="docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>GUI ― プレビューHTMLは「プレビューHTML」で出力対象を選ぶと生成</sub></td>
+    <td align="center"><sub>ダッシュボード ― 弱いルール・取りこぼしを特定</sub></td>
+  </tr>
+</table>
 
 すべてのコマンドと設定ファイルの書き方は **[ユーザーガイド](docs/USER_GUIDE.md)** を参照してください。
 
