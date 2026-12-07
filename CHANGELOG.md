@@ -7,9 +7,15 @@
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-07
+
 ### ドキュメント
 - インストール手順を見直し(#8)
-- README に NG種別の凡例、CIのステータスバッジ、変更履歴への案内を追加
+- README に NG種別の凡例、CIのステータスバッジ、変更履歴への案内を追加(#9)
+- README にスクリーンショットと見出し画像を追加(#10)
+
+### テスト
+- GitHub Actions の Windows で、Tk の起動が `invalid command name "tcl_findLibrary"` でまれに失敗する問題に対応(テスト時のみ作り直す)
 
 ## [0.25.0] - 2026-11-22
 
@@ -36,7 +42,8 @@
 
 0.23.0 以前の変更は記録していません。
 
-[Unreleased]: https://github.com/KamiyaK/chozu/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/KamiyaK/chozu/compare/v0.25.1...HEAD
+[0.25.1]: https://github.com/KamiyaK/chozu/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/KamiyaK/chozu/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/KamiyaK/chozu/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/KamiyaK/chozu/releases/tag/v0.23.1

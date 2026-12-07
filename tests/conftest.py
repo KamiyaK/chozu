@@ -15,10 +15,23 @@ import time
 import pytest
 
 
+# Tcl・Tk の起動用ファイル(init.tcl など)が一時的に読めなかったときのメッセージ
+_TCL_STARTUP_ERRORS = (
+    "Can't find a usable",
+    'invalid command name "tcl_findLibrary"',   # init.tcl が読めず、そこで定義される手続きが無い
+)
+
+
+def _is_tcl_startup_error(e: Exception) -> bool:
+    return any(s in str(e) for s in _TCL_STARTUP_ERRORS)
+
+
 def _retrying_tk() -> None:
     """GitHub Actions の Windows（Python 3.13）で、Tk の窓を作るときにまれに
     「Can't find a usable init.tcl ... couldn't read file ...: No error」や、3.11 では
     「Can't find a usable tk.tcl ... ttk/winTheme.tcl: no such file」で失敗する（ファイルはある。
+    init.tcl が読めなかった場合は、そこで定義される tcl_findLibrary が無いとして
+    「invalid command name "tcl_findLibrary"」の形でも出る。
     同じテストが別の実行では通る）。テストのときだけ、この失敗に限って作り直す。chozu 本体は変えない。
     chozu.ui の App は tkinter.Tk を継承するので、chozu.ui を読み込む前（ここ）で差し替える。"""
     try:
@@ -35,7 +48,7 @@ def _retrying_tk() -> None:
                     return
                 except tkinter.TclError as e:
                     # init.tcl / tk.tcl / ttk のテーマ等、Tcl・Tk の起動用ファイルが一時的に読めない失敗だけ
-                    if "Can't find a usable" not in str(e) or attempt == 3:
+                    if not _is_tcl_startup_error(e) or attempt == 3:
                         raise
                     time.sleep(0.5 * (attempt + 1))
 
