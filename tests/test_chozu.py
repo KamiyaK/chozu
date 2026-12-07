@@ -4756,3 +4756,12 @@ def test_survey_classifier_matches_core(formats_book):
     from chozu.formats import survey_workbook
     for r in survey_workbook(formats_book).rows():
         assert r["applied"] == core.should_apply_format(r["format"])
+
+
+def test_tk_retry_recognizes_tcl_startup_errors():
+    """テスト用の Tk 作り直し(conftest)が、Tcl 起動用ファイルの一時的な読み込み失敗だけを対象にすること。"""
+    from conftest import _is_tcl_startup_error
+    assert _is_tcl_startup_error(Exception("Can't find a usable init.tcl in the following directories"))
+    assert _is_tcl_startup_error(Exception('invalid command name "tcl_findLibrary"'))
+    assert not _is_tcl_startup_error(Exception("no display name and no $DISPLAY environment variable"))
+    assert not _is_tcl_startup_error(Exception('invalid command name "foo"'))
