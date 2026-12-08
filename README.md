@@ -230,7 +230,7 @@ Python の `re` へ渡ります)。注意が要るのは `\` の書き方だけ�
 現在はアルファ版(0.x)です。0.x のあいだは、設定TOMLの書き方やCLIのオプションが
 変わることがあります。変更点は [CHANGELOG.md](https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md) にまとめています。
 業務で使うときは、バージョンを固定してインストールしてください
-(例: `pip install "chozu==0.25.1"`)。
+(例: `pip install "chozu==0.25.2"`)。
 
 ## ライセンス
 
