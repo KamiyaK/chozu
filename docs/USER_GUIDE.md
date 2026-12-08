@@ -42,7 +42,7 @@ python -m venv .venv
 ```bash
 pip install chozu             # 本体(依存は python-calamine のみ)
 pip install "chozu[fmt]"      # + TOML整形(taplo)
-pip install "chozu==0.25.1"   # 業務で使うときは版を固定する
+pip install "chozu==0.25.2"   # 業務で使うときは版を固定する
 ```
 
 **リポジトリを取得してインストールする**(サンプル利用・開発向け。Git が必要)
