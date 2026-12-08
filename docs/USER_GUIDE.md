@@ -29,8 +29,7 @@
 
 ## 1. インストール
 
-chozu は現在 PyPI では公開していません(`pip install chozu` は使えません)。
-Python 3.11 以上と Git が必要です。仮想環境での利用を推奨します。
+Python 3.11 以上が必要です。仮想環境での利用を推奨します。
 
 ```bash
 python -m venv .venv
@@ -38,22 +37,21 @@ python -m venv .venv
 # source .venv/bin/activate       # macOS / Linux
 ```
 
-**GitHub から直接インストールする**
+**PyPI からインストールする**
 
 ```bash
-pip install "chozu @ git+https://github.com/KamiyaK/chozu.git"           # 本体(依存は python-calamine のみ)
-pip install "chozu[fmt] @ git+https://github.com/KamiyaK/chozu.git"      # + TOML整形(taplo)
-pip install "chozu[ui] @ git+https://github.com/KamiyaK/chozu.git"       # + GUIのドラッグ&ドロップ
+pip install chozu             # 本体(依存は python-calamine のみ)
+pip install "chozu[fmt]"      # + TOML整形(taplo)
+pip install "chozu==0.25.1"   # 業務で使うときは版を固定する
 ```
 
-**リポジトリを取得してインストールする**(サンプル利用・開発向け)
+**リポジトリを取得してインストールする**(サンプル利用・開発向け。Git が必要)
 
 ```bash
 git clone https://github.com/KamiyaK/chozu.git
 cd chozu
 pip install .                 # 本体
 pip install ".[fmt]"          # + TOML整形(taplo)
-pip install ".[ui]"           # + GUIのドラッグ&ドロップ
 pip install -e ".[dev]"       # + テスト実行(pytest, openpyxl)、編集可能インストール
 ```
 
@@ -377,7 +375,7 @@ chozu check 設定.toml --resolve SPEC
 ```
 
 **`fmt`** は外部ツール [taplo](https://taplo.tamasfe.dev/) でTOMLを整形します
-(`.[fmt]` 付きのインストールが必要。[インストール](#1-インストール)参照)。
+(`pip install "chozu[fmt]"` が必要)。
 
 ```bash
 chozu fmt 設定.toml            # 上書き整形

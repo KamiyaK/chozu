@@ -31,9 +31,14 @@ dependencies = [
   "python-calamine>=0.2",
 ]
 
+[project.urls]
+Homepage = "https://github.com/KamiyaK/chozu"
+Documentation = "https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md"
+Changelog = "https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md"
+Issues = "https://github.com/KamiyaK/chozu/issues"
+
 [project.optional-dependencies]
 fmt = ["taplo>=0.9"]                   # chozu fmt 用
-ui = ["tkinterdnd2>=0.4"]              # GUIのドラッグ&ドロップ用
 dev = ["pytest>=8", "openpyxl>=3.1"]   # テスト(合成ブック生成)用
 
 [project.scripts]

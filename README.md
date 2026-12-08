@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/chozu.jpg" alt="手水(ちょうず)" width="720">
+<img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/chozu.jpg" alt="手水(ちょうず)" width="720">
 
 # chozu
 
@@ -9,13 +9,13 @@
 *Deterministic data extraction for form-shaped Excel sheets.*
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/KamiyaK/chozu/blob/main/LICENSE)
 [![test](https://github.com/KamiyaK/chozu/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/KamiyaK/chozu/actions/workflows/test.yml)
-[![Status](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-alpha-orange)](https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md)
 
 [クイックスタート](#クイックスタート) ·
 [できること](#できること) ·
-[ユーザーガイド](docs/USER_GUIDE.md) ·
+[ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md) ·
 [FAQ](#faq)
 
 </div>
@@ -61,11 +61,10 @@ Excelからデータを取り出すツールです。製造仕様書・検査成
 
 ## クイックスタート
 
-chozu は現在 PyPI では公開していません。GitHub から直接インストールしてください
-(Python 3.11 以上、Git が必要)。
+PyPI からインストールします(Python 3.11 以上)。
 
 ```bash
-pip install "chozu @ git+https://github.com/KamiyaK/chozu.git"
+pip install chozu
 ```
 
 同梱サンプルを試す場合は、リポジトリを取得してからインストールします。
@@ -106,8 +105,8 @@ print(len(result.ngs))       # 拾えなかった項目の件数
 
 <table>
   <tr>
-    <td><img src="docs/images/source-excel.png" alt="入力: 表記ゆれ・空白・ゴミだらけの帳票"></td>
-    <td><img src="docs/images/preview.png" alt="プレビュー: 拾ったセルを色分け表示したHTML"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/source-excel.png" alt="入力: 表記ゆれ・空白・ゴミだらけの帳票"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/preview.png" alt="プレビュー: 拾ったセルを色分け表示したHTML"></td>
   </tr>
   <tr>
     <td align="center"><sub>入力 ― 表記ゆれ・空白・ゴミ入りの帳票</sub></td>
@@ -134,8 +133,8 @@ print(len(result.ngs))       # 拾えなかった項目の件数
 
 <table>
   <tr>
-    <td><img src="docs/images/ui-main.png" alt="GUI: メイン画面"></td>
-    <td><img src="docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main.png" alt="GUI: メイン画面"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード"></td>
   </tr>
   <tr>
     <td align="center"><sub>GUI ― プレビューHTMLは「プレビューHTML」で出力対象を選ぶと生成</sub></td>
@@ -143,9 +142,9 @@ print(len(result.ngs))       # 拾えなかった項目の件数
   </tr>
 </table>
 
-すべてのコマンドと設定ファイルの書き方は **[ユーザーガイド](docs/USER_GUIDE.md)** を参照してください。
+すべてのコマンドと設定ファイルの書き方は **[ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md)** を参照してください。
 
-LLM/エージェントから操作する場合は **[AGENT_REFERENCE.md](docs/AGENT_REFERENCE.md)** を参照してください(スキーマ・JSON出力・診断手順を機械向けに凝縮したもの)。
+LLM/エージェントから操作する場合は **[AGENT_REFERENCE.md](https://github.com/KamiyaK/chozu/blob/main/docs/AGENT_REFERENCE.md)** を参照してください(スキーマ・JSON出力・診断手順を機械向けに凝縮したもの)。
 同じ文書はパッケージに同梱されており、`chozu agent-guide` で、入っている版のものを表示できます。
 画面なしで使うためのコマンド(結果のJSON出力、`dump` / `try` / `diff`)は、ユーザーガイドの 3.6 にまとめてあります。
 
@@ -186,10 +185,8 @@ chozu は「拾えたもの」だけでなく「拾えなかったもの」を�
 - 実行時依存は `python-calamine` のみ(Rust製の高速読み取りエンジン)
 - 対応ファイル形式: `.xlsx` `.xlsm` `.xls` `.ods`(読み取りは calamine が
   対応する全形式。ただし表示形式の再現(`MODE_FORMAT`)は `.xlsx`/`.xlsm`
-  のみ対応 ―― 詳細は [ユーザーガイド](docs/USER_GUIDE.md#対応ファイル形式)) 
-- 整形(`chozu fmt`)は `pip install ".[fmt]"`、GUIのドラッグ&ドロップは
-  `pip install ".[ui]"` で有効化(リポジトリ直下で実行。
-  GitHubから直接入れる場合は `pip install "chozu[fmt] @ git+https://github.com/KamiyaK/chozu.git"`)
+  のみ対応 ―― 詳細は [ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#対応ファイル形式)) 
+- 整形(`chozu fmt`)は `pip install "chozu[fmt]"` で有効化
 - 表示言語は日本語 / English を同梱。`i18n/locales/` に `<言語コード>.toml`
   を置けば起動時に自動認識され、翻訳を追加できます(Pythonコード不要)
 
@@ -216,13 +213,13 @@ Python の `re` へ渡ります)。注意が要るのは `\` の書き方だけ�
 `\s` がTOMLのエスケープと衝突してエラーになります)。丸括弧 `()` は
 そのまま書け、文字としての `(` を狙うときだけ正規表現側で `\(` とします
 (例 `'\(株\)'`)。詳細は
-[ユーザーガイド](docs/USER_GUIDE.md#正規表現とtomlの引用符)へ。
+[ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#正規表現とtomlの引用符)へ。
 
 **Q. 日本語と英語以外でも使える?**
 はい。`chozu/i18n/locales/` に `ja.toml` をコピーして翻訳した
 `<言語コード>.toml` を置くだけで、起動時に自動で認識されます。未訳のキーは
 日本語へフォールバックするので、部分的な翻訳から始められます。詳細は
-[ユーザーガイド](docs/USER_GUIDE.md#多言語対応)を参照してください。
+[ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#多言語対応)を参照してください。
 
 **Q. 「chozu」の意味は?**
 手水(ちょうず)―― 参拝の前に手を清める作法から。データベースに入れる前に
@@ -231,10 +228,10 @@ Python の `re` へ渡ります)。注意が要るのは `\` の書き方だけ�
 ## 変更履歴
 
 現在はアルファ版(0.x)です。0.x のあいだは、設定TOMLの書き方やCLIのオプションが
-変わることがあります。変更点は [CHANGELOG.md](CHANGELOG.md) にまとめています。
+変わることがあります。変更点は [CHANGELOG.md](https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md) にまとめています。
 業務で使うときは、バージョンを固定してインストールしてください
 (例: `pip install "chozu==0.25.1"`)。
 
 ## ライセンス
 
-MIT License. 詳細は [LICENSE](LICENSE) を参照。
+MIT License. 詳細は [LICENSE](https://github.com/KamiyaK/chozu/blob/main/LICENSE) を参照。

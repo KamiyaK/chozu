@@ -5,7 +5,19 @@
 バージョン番号は [セマンティック バージョニング](https://semver.org/lang/ja/) に従いますが、
 **0.x のあいだは、マイナーバージョンが上がるときに互換性のない変更が入ることがあります。**
 
+> **リリースの手順**: 普段のプルリクエストでは版番号を上げず、変更点を下の `[Unreleased]` に書き足す。
+> リリースするときだけ、版番号を上げ(`pyproject.toml`・`src/chozu/__init__.py`・`AGENT_REFERENCE.md`(2か所)、
+> README と USER_GUIDE の `chozu==x.y.z` の例)、
+> `[Unreleased]` を `[x.y.z] - 日付` に書き換えるプルリクエストを出す。
+> main にマージされてテストが通ると、タグ・GitHub Release・PyPI への公開が自動で行われる。
+
 ## [Unreleased]
+
+### 追加
+- PyPI への自動公開(リリース時)。`pip install chozu` でインストールできるようにした
+
+### 削除
+- 追加機能 `[ui]`(tkinterdnd2)。GUIのドラッグ&ドロップ用としていたが、実装が無く、入れても何も変わらなかった
 
 ## [0.25.1] - 2026-12-07
 

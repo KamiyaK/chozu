@@ -6,7 +6,7 @@
     python chozu_check.py fmt   設定.toml     # taploで整形(上書き)
     python chozu_check.py fmt   設定.toml --diff   # 整形結果の差分表示のみ
 
-fmt には外部フォーマッタ taplo を使用する: pip install taplo
+fmt には外部フォーマッタ taplo を使用する: pip install "chozu[fmt]"
 """
 
 from __future__ import annotations
@@ -485,7 +485,7 @@ def fmt(toml_path: Path, diff_only: bool = False) -> int:
     exe = shutil.which("taplo")
     if exe is None:
         print("ERROR: taplo が見つかりません。以下でインストールしてください:")
-        print("    pip install taplo")
+        print('    pip install "chozu[fmt]"')
         return 1
     args = [exe, "fmt", str(toml_path)]
     if diff_only:
