@@ -186,8 +186,7 @@ chozu は「拾えたもの」だけでなく「拾えなかったもの」を�
 - 対応ファイル形式: `.xlsx` `.xlsm` `.xls` `.ods`(読み取りは calamine が
   対応する全形式。ただし表示形式の再現(`MODE_FORMAT`)は `.xlsx`/`.xlsm`
   のみ対応 ―― 詳細は [ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#対応ファイル形式)) 
-- 整形(`chozu fmt`)は `pip install "chozu[fmt]"`、GUIのドラッグ&ドロップは
-  `pip install "chozu[ui]"` で有効化
+- 整形(`chozu fmt`)は `pip install "chozu[fmt]"` で有効化
 - 表示言語は日本語 / English を同梱。`i18n/locales/` に `<言語コード>.toml`
   を置けば起動時に自動認識され、翻訳を追加できます(Pythonコード不要)
 

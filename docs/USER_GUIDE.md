@@ -42,7 +42,6 @@ python -m venv .venv
 ```bash
 pip install chozu             # 本体(依存は python-calamine のみ)
 pip install "chozu[fmt]"      # + TOML整形(taplo)
-pip install "chozu[ui]"       # + GUIのドラッグ&ドロップ
 pip install "chozu==0.25.1"   # 業務で使うときは版を固定する
 ```
 
@@ -53,7 +52,6 @@ git clone https://github.com/KamiyaK/chozu.git
 cd chozu
 pip install .                 # 本体
 pip install ".[fmt]"          # + TOML整形(taplo)
-pip install ".[ui]"           # + GUIのドラッグ&ドロップ
 pip install -e ".[dev]"       # + テスト実行(pytest, openpyxl)、編集可能インストール
 ```
 

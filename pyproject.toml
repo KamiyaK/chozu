@@ -39,7 +39,6 @@ Issues = "https://github.com/KamiyaK/chozu/issues"
 
 [project.optional-dependencies]
 fmt = ["taplo>=0.9"]                   # chozu fmt 用
-ui = ["tkinterdnd2>=0.4"]              # GUIのドラッグ&ドロップ用
 dev = ["pytest>=8", "openpyxl>=3.1"]   # テスト(合成ブック生成)用
 
 [project.scripts]
