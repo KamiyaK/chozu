@@ -2936,7 +2936,7 @@ def color_dataset(tmp_path):
             { mark = "幅", at = [0, 2], name = "f_width" },
             { mark = "全長", at = [0, 2], name = "f_length" },
           ],
-          [ { mark = "ばね幅", at = [0, 2], name = "mo_w" } ],
+          [ { mark = "ばね幅", at = [0, 2], name = "spring_w" } ],
         ]
         ignore_words=[[],[],[]]
         skip_sheets=[]
@@ -4569,7 +4569,7 @@ def test_format_escape_is_reproduced(fmt, raw, want):
 @pytest.mark.parametrize("fmt,raw,want", [
     ('0"mm"', 35, "35mm"),
     ('"φ0.75×"0.0', 30, "φ0.75×30.0"),
-    ('"封止前内部線間長:"0.0"mm"', 288.5, "封止前内部線間長:288.5mm"),
+    ('"取付穴間隔:"0.0"mm"', 288.5, "取付穴間隔:288.5mm"),
     ('0"℃"', 1100, "1100℃"),
     ('"φ"0"±0.2"', 13.2, "φ13±0.2"),
     ('0"mm±2"', 7, "7mm±2"),
@@ -4594,7 +4594,7 @@ def test_date_formats_are_not_number_formatted(fmt):
 
 @pytest.mark.parametrize("fmt", [
     '0"mm"', r'0"±"\1', '"φ0.75×"0.0', '0.0"mm"', '0"℃"',
-    '"封止長:"0', '#,##0"個"', '0%', '0.000',
+    '"締付長:"0', '#,##0"個"', '0%', '0.000',
 ])
 def test_number_formats_not_misdetected_as_date(fmt):
     """数値書式を日付と誤検出しないこと(リテラル内の年月日等に注意)。"""
@@ -4712,7 +4712,7 @@ def test_uninterpretable_formats_stay_raw(fmt):
 @pytest.mark.parametrize("fmt,raw,want", [
     ('0"mm"', 35, "35mm"),
     (r'0"±"\1', 590, "590±1"),
-    ('"封止前内部線間長:"0.0"mm"', 288.5, "封止前内部線間長:288.5mm"),
+    ('"取付穴間隔:"0.0"mm"', 288.5, "取付穴間隔:288.5mm"),
     ('"φ"0"±0.2"', 13.2, "φ13±0.2"),
     (r'0\K', 2000, "2000K"),
 ])

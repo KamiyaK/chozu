@@ -196,7 +196,7 @@ Literal strings cannot contain `'`. Only then fall back to `"..."` with `\\`.
 | Written | Actual meaning | Intended |
 |---|---|---|
 | `[図\|品]番` | char class: one of `図`,`\|`,`品` | `(図\|品)番` |
-| `防振クリップ*` | `プ` repeated 0+ times | `防振クリップ.*` |
+| `固定クリップ*` | `プ` repeated 0+ times | `固定クリップ.*` |
 | `(株)` | group capturing `株` | `\(株\)` |
 
 ### 3.4 Section headers and ranges

@@ -747,7 +747,7 @@ class Profile:
 
     name: str
     section_names: list[str]                  # output_columns の大項目名
-    header_rows: tuple[list[str], list[str]]  # CSVヘッダ2行(全項目版)
+    header_rows: tuple[list[str], list[str]]  # (大項目名の行, 列名の行)。CSVに書くのは列名の行だけ(全項目版)
     header_to_section: dict[str, int]         # 見出し文字列 → セクション番号
     max_section: int
     rules: list[list[Rule]]                   # セクションごとのルール群
@@ -1808,7 +1808,8 @@ class WorkbookReader:
         except Exception as e:
             raise SheetError(
                 f"{self.path.name}: ブックを開けません({e})。\n"
-                "xlsx / xlsm 形式か、壊れていないか、パスワードで保護されて"
+                "対応している形式(xlsx / xlsm / xls / ods)か、壊れていないか、"
+                "パスワードで保護されて"
                 "いないかを確認してください") from e
         self._extents: Optional[dict[str, Optional[tuple[int, int]]]] = None
         self.formats = NumberFormatReader(self.path) if need_formats else None
@@ -2798,7 +2799,7 @@ class WorkbookResult:
     """
 
     profile: Profile
-    header_rows: tuple[list[str], list[str]]   # CSVヘッダ2行
+    header_rows: tuple[list[str], list[str]]   # (大項目名の行, 列名の行)。CSVに書くのは列名の行だけ
     rows: list[list[str]]                      # シートごとの抽出結果
     ngs: list[NgRecord]                        # 非検出項目の明細
     sheets_skipped: int
