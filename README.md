@@ -75,18 +75,22 @@ cd chozu
 pip install .
 ```
 
-同梱サンプルで動作を確認できます。
+同梱サンプルで動作を確認できます。`examples/realistic_sample.xlsx` は、
+表記ゆれ・全角半角の混在・空白・ゴミ・結合セルをわざと入れた架空の製造仕様書です
+(下のスクリーンショットもこのサンプルです)。
 
 ```bash
 # 1. 抽出する — CSVが出力される
-chozu extract examples/sample.xlsx SAMPLE --toml examples/sample.toml
+chozu extract examples/realistic_sample.xlsx SPEC --toml examples/realistic_sample.toml
 
 # 2. 結果を目で確かめる — 色分けHTMLをブラウザで開く
-chozu preview examples/sample.xlsx SAMPLE --toml examples/sample.toml -o preview.html
+chozu preview examples/realistic_sample.xlsx SPEC --toml examples/realistic_sample.toml --sheet 仕様_B202 -o preview.html
 ```
 
-`output_SAMPLE.csv` が構造化データ、`output_SAMPLE_ng.csv` が非検出項目の
-レポートです。
+`out/output_SPEC.csv` が構造化データ、`out/output_SPEC_ng.csv` が非検出項目の
+レポートです。4シートのうち、記入漏れのあるシート(仕様_B202)の幅と追加試験が
+NG2 として報告されます。設定の書き方は `examples/realistic_sample.toml` の
+コメントを、最小の例は `examples/sample.toml` を見てください。
 
 Pythonから使う場合:
 
@@ -94,7 +98,8 @@ Pythonから使う場合:
 import chozu
 
 result = chozu.extract_workbook(
-    "sample.xlsx", "SAMPLE", toml_path="sample.toml"
+    "examples/realistic_sample.xlsx", "SPEC",
+    toml_path="examples/realistic_sample.toml",
 )
 for row in result.rows:      # 1シート = 1行
     ...
