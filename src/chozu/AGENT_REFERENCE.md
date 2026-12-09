@@ -14,7 +14,8 @@ Version: 0.25.2 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-cal
 
 ## 1. WHAT IT DOES
 
-Input: `.xlsx`/`.xlsm` where **1 sheet = 1 record** (a form, not a table).
+Input: a workbook where **1 sheet = 1 record** (a form, not a table). `.xlsx` / `.xlsm`
+fully; `.xls` / `.ods` too, except that `mode = "format"` returns raw values there.
 Output: CSV (1 row per sheet) + an NG report listing everything NOT extracted.
 
 Extraction is **rule-based and deterministic**. Same input + same config → byte-identical
@@ -115,13 +116,13 @@ equals = "a"
 | `scan_missing_sections` | `bool` | `false` | see §3.5 |
 | `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED). Omitted ⇒ read everything (pre-0.24 behaviour) |
 | `max_col` | int 1–16384 or column letters (`"AZ"`, case-insensitive) | none | same for columns |
-
-`max_row` / `max_col` may also be written in `[ini]`: the default for every profile (品種) that does not set its own.
-Each key is resolved separately (profile value, else `[ini]` value, else no limit). To read everything for one profile
-under an `[ini]` default, write the Excel maximum there (`max_row = 1048576`, `max_col = "XFD"`).
-
 | `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error. See §3.8 |
 | `when` | table | `{}` | conditions, see §4 |
+
+`max_row` / `max_col` may also be written in `[ini]` as the default for every profile that
+does not set its own. Each key is resolved separately: profile value, else `[ini]` value,
+else no limit. To read everything for one profile under an `[ini]` default, write the Excel
+maximum in that profile (`max_row = 1048576`, `max_col = "XFD"`).
 
 ### 3.2 Rule keys (v4 inline table)
 
@@ -130,10 +131,16 @@ Unknown keys → ERROR from `chozu check`. Valid set:
 
 | Key | Type | Default | Semantics |
 |---|---|---|---|
-| `mark` | regex str | **required** | landmark. Matched with `re.match` (prefix) against the normalized cell text. A mark that prefix-matches another rule's label in the same section (`外径` vs `外径公差`) silently takes that rule's value when the longer label comes first — `check` warns; anchor it as `外径$` |
+| `mark` | regex str | **required** | landmark. Matched with `re.match` (prefix) against the normalized cell text. If it also prefix-matches another rule's label in the same section (`外径` vs `外径公差`), extraction takes the wrong cell without any NG on sheets where the longer label comes first. `check` warns (`mark-prefix-shadow`); anchor it as `外径$` |
 | `at` | `[int,int]` or `[int,int,int,int]` | **required** | `[dRow, dCol]` from the landmark cell to the value cell; negative = up/left. Integers only (no floats, no strings), within ±1,048,576. For `mode="range"`: `[dRow_start, dCol_start, dRow_end, dCol_end]` — exactly this is where `"F"` is allowed; see "`mode = "range"`" below |
 | `name` | str | **required** | identifier; also default column name; referenced by `when.rule` |
 | `mode` | `"text"`\|`"date"`\|`"format"`\|`"range"` | `"text"` | `date`→`YYYY-MM-DD`; `format`→reproduce number format; `range`→join cells |
+| `occ` | int != 0 | `1` | which match. **Negative counts from the end**: `-1` = last. Non-adopted duplicate landmarks remain `UNUSED` — suppress with `ignore_words` or a consume-only rule if that is noise |
+| `required` | bool \| condition-name | `true` (`false` if `output=false`) | see §4 |
+| `column` | str | value of `name` | CSV header |
+| `sep` | str | `"/"` | joiner between **rows** for `mode="range"` (NOT inside `at`) |
+| `allow_empty` | bool | `false` | landmark found + value empty ⇒ no NG2/NG12, cell consumed, excluded from coverage. NG1/NG11 still reported |
+| `output` | bool | `true` | `false` ⇒ **no CSV column**, but the landmark and value cells are marked used, so they are not reported as UNUSED. Use for approval stamps / boilerplate |
 
 **`mode = "format"` scope.** Applied: quoted literals (`0"mm"`→`35mm`),
 backslash escapes (`0"±"\1`→`590±1`), decimals / grouping / percent
@@ -143,12 +150,6 @@ date/time formats (a warning names the rule; use `mode = "date"`),
 unparseable formats (exponent, fraction, conditional, alignment), and bare
 `0` (integer rounding would drop significant digits). Use `chozu formats`
 to survey which formats a real workbook actually contains.
-| `occ` | int != 0 | `1` | which match. **Negative counts from the end**: `-1` = last. Non-adopted duplicate landmarks remain `UNUSED` — suppress with `ignore_words` or a consume-only rule if that is noise |
-| `required` | bool \| condition-name | `true` (`false` if `output=false`) | see §4 |
-| `column` | str | value of `name` | CSV header |
-| `sep` | str | `"/"` | joiner between **rows** for `mode="range"` (NOT inside `at`) |
-| `allow_empty` | bool | `false` | landmark found + value empty ⇒ no NG2/NG12, cell consumed, excluded from coverage. NG1/NG11 still reported |
-| `output` | bool | `true` | `false` ⇒ **no CSV column**, but cells are consumed so they leave UNUSED. Use for approval stamps / boilerplate |
 
 **`mode = "range"`.** `at = [dRow_start, dCol_start, dRow_end, dCol_end]` — two corners,
 each an offset from the landmark cell, **both inclusive**. Not height/width.
@@ -340,7 +341,7 @@ traceback and never a silent reinterpretation. Up to five problems are listed pe
 
 | Written | Why it is rejected | Write instead |
 |---|---|---|
-| `skip_sheets = "表紙"` | a string is not a list (it used to skip sheets named `表` and `紙`) | `skip_sheets = ["表紙"]` |
+| `skip_sheets = "表紙"` | a string is not a list | `skip_sheets = ["表紙"]` |
 | `skip_sheets = [2024]` | a number never equals a sheet name | `skip_sheets = ["2024"]` |
 | `value_replacements = ["ab"]` | each entry is a `[regex, replacement]` pair of strings | `[["a", "b"]]` |
 | `equals = 1` / `in = "ab"` | cell values are compared as strings; `in` is a list | `equals = "1"` / `in = ["a", "b"]` |
@@ -477,8 +478,8 @@ Logs go to **stderr**. With `--format json` stdout carries JSON only, always UTF
 (on Japanese Windows the locale default is cp932 — do not decode with it).
 
 Expected failures print a message to stderr (`エラー: ...`), no traceback, exit code 1.
-If the command line asked for `--format json`, the same error is also written to stdout so
-a JSON reader never sees empty output:
+If the command line asked for `--format json` (not `jsonl`), the same error is also written
+to stdout so a JSON reader never sees empty output:
 
 ```jsonc
 {"schema":1,"kind":"error","error_type":"ProfileError","message":"..."}
@@ -487,7 +488,7 @@ a JSON reader never sees empty output:
 | `error_type` | Cause |
 |---|---|
 | `ProfileError` | config missing, not UTF-8, TOML syntax, wrong type, unknown profile |
-| `SheetError` | workbook missing / not xlsx-xlsm / damaged / password-protected, unknown sheet, no input matched, a sheet whose used range is too large (§10) |
+| `SheetError` | workbook missing / in a format calamine cannot read / damaged / password-protected, unknown sheet, no input matched, a sheet whose used range is too large (§10) |
 | `ChozuError` | output path equals an input file or is a folder, a file given to `diff` is not an NG report |
 | `PermissionError`, `FileExistsError`, … (`OSError`) | an output could not be written (open in Excel, `--out-dir` is a file) |
 
@@ -530,15 +531,13 @@ meaning only together with a `schema` bump. Ignore keys you do not know.
 | `sheet_dump` / `sheet_list` | `dump` / `dump --list` | 6.5 |
 | `try_result` | `try --format json` | 6.6 |
 | `ng_diff` | `diff --format json` | 6.7 |
-| `error` | any command given `--format json`, on `ChozuError` | 5 |
+| `error` | any command given `--format json`, on `ChozuError` or `OSError` | 5 |
 
 ### 6.1 Trace — `--format json|jsonl`
 
 Built from the same `SheetTrace` as the HTML preview, so they cannot drift.
 Prefer `jsonl` (1 line per sheet: greppable, appendable, truncatable).
-Compact + `ensure_ascii=False` by default. JSON written to stdout (`check --format json`,
-`formats --format json`) is **always UTF-8**, whatever the console/locale encoding — read the
-pipe as UTF-8 (on Japanese Windows the locale default is cp932; do not use it here).
+Compact + `ensure_ascii=False` by default. JSON on stdout is always UTF-8 (§5).
 
 ```jsonc
 {
@@ -654,10 +653,8 @@ Without `--suggest` neither `suggest` nor any `suggestions` key is present.
   (`--no-ng-in-csv` leaves it empty). Optional rules with no value are empty.
   **Filter these markers out before treating the column as data**, or use the NG report.
 
-**NG report** (`output_<tag>_ng.csv`):
-
-
-Columns (positional; header text is localized, **NG codes are not**):
+**NG report** (`output_<tag>_ng.csv`). Columns (positional; header text is localized,
+**NG codes are not**):
 `sheet, section, name, ng_type, pattern, required`.
 Line 1 may be a `# chozu: <path> (更新 ... / sha256:...)` provenance note —
 `load_ng_csv()` skips it; files without it still load. Encoding: UTF-8 with BOM.
@@ -717,7 +714,8 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
 | `ambiguous` | 2+ landmark candidates on some sheet | `occ` picked one silently; check `multi_sheets` |
 | `constant` | filled on ≥2 sheets, always the same value | may be reading a fixed neighbouring label — or the value really is constant |
 
-  `top_values`, `missing_sheets`, `multi_sheets` (≤10 examples each) appear only on flagged rules.
+  `top_values`, `missing_sheets` (sheets where the landmark did not match),
+  `multi_sheets` (sheets with 2+ candidates) — ≤10 examples each — appear only on flagged rules.
 - `unused_spots` — UNUSED grouped by **cell position**. A high `count` means the same cell
   is left over on many sheets: an uncaptured field. `row_label` is the first cell of that row.
 - `outlier_sheets` — sheets whose set of missing rules differs from the majority: a
@@ -819,8 +817,8 @@ search, and an open range (`"F"`) stops at other rules' landmark rows.
 Compares two NG reports produced from the **same input**. chozu cannot verify that; if the
 inputs differ the diff describes the data, not the config change.
 Both files must be NG reports: a row whose 4th column is not one of
-`NG1 NG2 NG11 NG12 UNUSED` is an error (exit 1). Passing the main CSV by mistake used to
-read as "zero NG" and report every NG as fixed.
+`NG1 NG2 NG11 NG12 UNUSED` is an error (exit 1), so passing the main CSV by mistake fails
+instead of reporting every NG as fixed.
 
 ```jsonc
 {"schema":1,"kind":"ng_diff",
@@ -1008,7 +1006,8 @@ Always check `UNUSED` and `RunStats` before declaring a config complete.
 
 For "we are missing fields we didn't notice":
 `stats.unused_spots` in the extract result (§6.4; API: `RunStats.top_unused_spots()`) →
-recurring UNUSED at the same cell position ⇒ an uncaptured field. Add a rule, or `ignore_words`, or an `output=false` consume-only rule.
+recurring UNUSED at the same cell position ⇒ an uncaptured field. Add a rule, or
+`ignore_words`, or an `output=false` consume-only rule.
 
 ---
 
@@ -1055,12 +1054,13 @@ their output as a draft to verify (steps 2–5), never as a result.
 
 ## 10. GOTCHAS
 
-- `name` duplication across rules is legal but harmful: CSV columns become
-  indistinguishable and `when.rule` cannot resolve. Use distinct `name`, and `column`
-  to control the header.
+- Duplicate `name` across rules loads (`check`: WARN), but the CSV columns become
+  indistinguishable, and a `when.rule` pointing at it is a `check` ERROR. Use distinct `name`s,
+  and `column` to control the header.
 - `occ = 0` is rejected. Negative = from the end.
-- `matches` is `re.match` (prefix), **not** `fullmatch` or `search`. Anchor with `.*`
-  when you mean "contains": `'(?!.*X).*'` for "does not contain X" (or better: `none_of`).
+- `matches` is `re.match` (prefix), **not** `fullmatch` or `search`. Start with `.*`
+  when you mean "contains" (`'.*X'`). For "does not contain X", prefer `none_of` over
+  `'(?!.*X)'`.
 - Adding a `when` condition that no rule references → WARNING (dead config).
 - Config not found / malformed → `ProfileError` with guidance, not a traceback
   (and `{"kind":"error"}` on stdout when `--format json` was given).
@@ -1078,16 +1078,14 @@ their output as a draft to verify (steps 2–5), never as a result.
   (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
   one stray cell at the far right and one at the far bottom (`A1:XFD1048576`). Fix the
   workbook or add the sheet to `skip_sheets`. A single far cell (a tall or a wide range) is
-  still read.
+  still read. `max_row` / `max_col` do not help here: calamine allocates the whole used
+  range when the sheet is opened, before any limit is applied.
 - **Every sheet is a record**, including hidden sheets and chart sheets (a chart sheet has
   no cells, so it yields a row of NG1). List them in `skip_sheets`.
 - **Cell texts that look like chozu's own markers.** A cell whose text is `None`, `none`,
   `NULL` or blank counts as empty (→ NG2/NG12). A cell that really contains `NG1` or `NG2`
   is output as that text and is indistinguishable from the placeholder in the main CSV —
   use the NG report, or `--no-ng-in-csv`, when such values can occur.
-- **`max_row` / `max_col` do not rescue a sheet whose used range is too large** (a stray cell at
-  `XFD1048576`). calamine allocates the whole used range when the sheet is opened, before any cut, so
-  such a sheet is still a SheetError naming the sheet. The limits only cut what is read from sheets that open.
 - **`mode = "date"` converts any number.** A plain number is read as a date serial
   (`1234567` → `5280-02-15`, `0` → `1899-12-30`, `TRUE` → `1899-12-31`). Use it only on
   cells that hold dates.

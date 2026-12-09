@@ -255,28 +255,50 @@ def test_doc_regex_examples_compile():
     assert not bad, "\n".join(bad)
 
 
-def test_bundled_sample_profile_loads():
-    """同梱サンプル(examples/sample.toml)が実際に読み込めること。
+BUNDLED_SAMPLES = ["examples/sample.toml", "examples/realistic_sample.toml"]
+
+
+@pytest.mark.parametrize("path", BUNDLED_SAMPLES)
+def test_bundled_sample_profile_loads(path):
+    """同梱サンプル(examples/*.toml)が実際に読み込めること。
 
     README のクイックスタートがそのまま失敗する状態を防ぐ。
     """
-    sample = Path("examples/sample.toml")
+    sample = Path(path)
     if not sample.exists():
-        pytest.skip("examples/sample.toml がありません")
+        pytest.skip(f"{path} がありません")
     names = list(core.list_profiles(sample))
     assert names
     for n in names:
         core.load_profile(sample, n)
 
 
-def test_bundled_sample_has_no_check_errors():
+@pytest.mark.parametrize("path", BUNDLED_SAMPLES)
+def test_bundled_sample_has_no_check_errors(path):
     """同梱サンプルが chozu check をエラーなしで通ること。"""
     from chozu.check import check_messages
-    sample = Path("examples/sample.toml")
+    sample = Path(path)
     if not sample.exists():
-        pytest.skip("examples/sample.toml がありません")
+        pytest.skip(f"{path} がありません")
     errors = [m for m in check_messages(sample) if m[0] == "ERROR"]
     assert not errors, errors
+
+
+def test_realistic_sample_extracts_as_documented():
+    """README に書いた結果(NGはこの4件だけ)が、同梱の現場風サンプルで実際に出ること。"""
+    toml = Path("examples/realistic_sample.toml")
+    xlsx = Path("examples/realistic_sample.xlsx")
+    if not (toml.exists() and xlsx.exists()):
+        pytest.skip("examples/realistic_sample.* がありません")
+    result = core.extract_workbook(str(xlsx), "SPEC", toml_path=str(toml))
+    assert len(result.rows) == 4
+    got = {(n.sheet, n.name, n.ng_type) for n in result.ngs if n.ng_type != "UNUSED"}
+    assert got == {
+        ("仕様_A101", "extra_test", "NG11"),
+        ("仕様_A102", "extra_test", "NG11"),
+        ("仕様_B202", "width", "NG2"),
+        ("仕様_B202", "extra_test", "NG2"),
+    }
 
 
 def test_doc_condition_references_are_defined():

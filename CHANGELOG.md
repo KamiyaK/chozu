@@ -13,6 +13,13 @@
 
 ## [Unreleased]
 
+### 追加
+- 同梱サンプルに、現場の帳票に近い `examples/realistic_sample.xlsx` と設定 `realistic_sample.toml`、作り直し用の `make_realistic_sample.py` を追加。README のスクリーンショットと同じサンプル
+- `examples/README.md`(サンプルの説明と、出るはずのNG一覧)
+
+### ドキュメント
+- README のクイックスタートを、現場風サンプルを使う手順に変更
+
 ## [0.25.2] - 2026-12-08
 
 ### 追加

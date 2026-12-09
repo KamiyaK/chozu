@@ -1,0 +1,56 @@
+# realistic_sample.xlsx 用の設定(chozu v4形式)
+#   chozu check examples/realistic_sample.toml
+#   chozu extract examples/realistic_sample.xlsx SPEC --toml examples/realistic_sample.toml
+#   chozu preview examples/realistic_sample.xlsx SPEC --toml examples/realistic_sample.toml --sheet 仕様_B202
+
+[ini]
+schema_version = 4
+
+[SPEC]
+# 見出しは「セルの文字が完全に一致」したときだけ見出しとして扱われる(正規表現ではない)。
+# このサンプルは見出しの途中に空白やタブがランダムに入るため、取れないシートが出る。
+# 取れなかったセクションは scan_missing_sections で救済する(下)。
+section_headers = [
+  ["1.寸法", 1],
+  ["2.部品明細", 2],
+  ["3.検査", 3],
+]
+scan_missing_sections = true
+rules = [
+  [ # 0: 表題まわり ― ラベルは2セル結合なので、値は右に2つ(C列)
+    { mark = '発\s*行', at = [0, 2], name = "issue_date", column = "発行日", mode = "date" },
+    { mark = '品\s*番', at = [0, 2], name = "part_no", column = "品番" },
+    { mark = '^品\s*種$', at = [0, 1], name = "kind", column = "品種" },
+  ],
+  [ # 1: 寸法 ― 「幅」「巾」、「全長」「全 長」「全　長」をまとめて拾う
+    { mark = '^[幅巾]$', at = [0, 2], name = "width", column = "幅" },
+    { mark = '^全\s*長$', at = [0, 2], name = "length", column = "全長" },
+  ],
+  [ # 2: 部品明細 ― 行数が2〜5行で変わるので、最大5行を範囲で読んで連結
+    { mark = '部\s*品\s*番\s*号', at = [1, 0, 5, 0], mode = "range", sep = "/", name = "bom_no", column = "部品番号" },
+    { mark = '部\s*品\s*番\s*号', at = [1, 1, 5, 1], mode = "range", sep = "/", name = "bom_name", column = "部品名称" },
+    { mark = '部\s*品\s*番\s*号', at = [1, 4, 5, 4], mode = "range", sep = "/", name = "bom_qty", column = "数量" },
+    # 見出しセルは列にしない(消化だけ)
+    { mark = '^名\s*称$', at = [0, 0], name = "h_name", output = false },
+    { mark = '^数\s*量$', at = [0, 0], name = "h_qty", output = false },
+  ],
+  [ # 3: 検査 ― 追加試験は特殊品だけ必須、備考は空でもよい
+    { mark = '試\s*験\s*時\s*間', at = [0, 2], name = "test_time", column = "試験時間(分)" },
+    { mark = '追\s*加\s*試\s*験', at = [0, 2], name = "extra_test", column = "追加試験", required = "tokushu" },
+    { mark = '備\s*考', at = [0, 2], name = "note", column = "備考", required = false, allow_empty = true },
+  ],
+]
+value_replacements = [
+  ['^図\s*番\s*[:：]\s*', ""],
+  ['\s*mm$', ""],
+]
+ignore_words = [
+  ["製 造 仕 様 書"],
+  [],
+  [],
+  [],
+]
+
+[SPEC.when.tokushu]
+rule = "kind"
+equals = "特殊"
