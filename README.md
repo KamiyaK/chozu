@@ -13,7 +13,8 @@
 [![test](https://github.com/KamiyaK/chozu/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/KamiyaK/chozu/actions/workflows/test.yml)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md)
 
-[クイックスタート](#クイックスタート) ·
+[まず触ってみる](#まず触ってみる5分) ·
+[コマンドで使う](#コマンドで使う) ·
 [できること](#できること) ·
 [ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md) ·
 [FAQ](#faq)
@@ -21,6 +22,66 @@
 </div>
 
 ---
+
+## まず触ってみる(5分)
+
+説明を読むより、GUIで一度動かすのが早いです。架空の製造仕様書(表記ゆれ・
+全角半角の混在・空白・ゴミ・結合セル入り)から値を抜き出してみます。
+
+**1. インストールとサンプルの取得**(Python 3.11 以上)
+
+```bash
+pip install chozu
+git clone https://github.com/KamiyaK/chozu.git    # サンプルを使うため
+```
+
+Git が無い場合は、GitHub の「Code → Download ZIP」で取得して展開しても構いません。
+
+**2. GUIを起動**
+
+```bash
+chozu ui
+```
+
+**3. 画面で操作**
+
+| | 操作 | 選ぶもの |
+|---|---|---|
+| ① | 「設定TOML」の **参照...** | `chozu/examples/realistic_sample.toml` |
+| ② | **ファイル追加...** | `chozu/examples/realistic_sample.xlsx` |
+| ③ | 「プレビューHTML」 | **NGシートのみ** |
+| ④ | **実行** | ― |
+
+数秒で状態が「完了」になり、「出力先」(既定は `chozu ui` を起動したフォルダの `out`)に次のファイルができます。
+
+- `output_SPEC.csv` ― 抜き出した値(1シート = 1行)
+- `output_SPEC_ng.csv` ― 拾えなかった項目の一覧
+- `preview/` ― どのセルから何を拾ったかを色分けしたHTML(ブラウザで開く)
+
+**4. 結果を見る**
+
+- **ダッシュボード** ボタン ― NGの内訳、項目別・シート別のNG件数、カバレッジ
+- `preview/` のHTML ― 緑が拾えた値、赤が記入漏れ(必須項目の値が空)。
+  このサンプルでは、シート「仕様_B202」の幅と追加試験が赤になります
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main.png" alt="GUI: メイン画面"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>① 設定TOML、② ファイル、③ プレビューHTML を選んで ④ 実行</sub></td>
+    <td align="center"><sub>ダッシュボード ― 取りこぼしと弱いルールが分かる</sub></td>
+  </tr>
+</table>
+
+自分の帳票で試すときは、設定TOMLのたたき台を `chozu init 自分の帳票.xlsx -o 自分の帳票.toml`
+で作れます。書き方は `examples/realistic_sample.toml` のコメントと
+[ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md)を見てください。
+
+> `chozu ui` で `No module named 'tkinter'` と出るときは、Python に tkinter が入っていません。
+> Windows は python.org のインストーラー(「tcl/tk and IDLE」にチェック)、
+> Ubuntu などは `sudo apt install python3-tk` で入ります。
 
 ## chozu とは
 
@@ -60,25 +121,10 @@ Excelからデータを取り出すツールです。製造仕様書・検査成
 寸法や規格値の転記に「たぶん合っている」は使えません。chozu は
 **同じ入力なら必ず同じ出力**を返し、拾えなかった項目は全件レポートします。
 
-## クイックスタート
+## コマンドで使う
 
-PyPI からインストールします(Python 3.11 以上)。
-
-```bash
-pip install chozu
-```
-
-サンプルはパッケージに含まれていないので、試すときはリポジトリを取得します。
-
-```bash
-git clone https://github.com/KamiyaK/chozu.git
-cd chozu
-pip install .
-```
-
-`examples/realistic_sample.xlsx` は、表記ゆれ・全角半角の混在・空白・ゴミ・
-結合セルをわざと入れた架空の製造仕様書です(下のスクリーンショットもこの
-サンプルです)。リポジトリの一番上で次を実行します。
+GUIと同じことはコマンドでもできます(大量処理や定期実行向け)。
+[まず触ってみる](#まず触ってみる5分)で取得したリポジトリの一番上で実行します。
 
 ```bash
 # 1. 抽出する — CSVが出力される
@@ -138,16 +184,6 @@ print(len(result.ngs))       # 拾えなかった項目と UNUSED の件数
   過去の結果との差分まで、ブラウザや外部ソフトなしで使えます
   `chozu ui`(Windowsでコンソール窓を出さずに起動するなら `chozu-ui`)
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main.png" alt="GUI: メイン画面"></td>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>GUI ― 「プレビューHTML」で出力対象を選ぶと、抽出と一緒にHTMLも作る</sub></td>
-    <td align="center"><sub>ダッシュボード ― 弱いルール・取りこぼしを特定</sub></td>
-  </tr>
-</table>
 
 すべてのコマンドと設定ファイルの書き方は **[ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md)** を参照してください。
 
