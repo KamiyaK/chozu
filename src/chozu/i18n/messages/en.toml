@@ -1,0 +1,1336 @@
+# chozu のログ・エラー・ヘルプの英訳。
+# ja = コード中の日本語の原文(そのままキーになる)、text = 訳。
+# 原文を直したら、ここの ja も同じように直すこと(tests/test_i18n_messages.py が検出する)。
+# {name} などの埋め込みは原文と同じ名前で残す。
+
+[[m]]
+ja = "--- {name}: エラー {errors}件 / 警告 {warns}件 ---"
+text = "--- {name}: {errors} error(s) / {warns} warning(s) ---"
+
+[[m]]
+ja = "# 実効プロファイル: [{profile_name}] (include展開済み / {name})"
+text = "# Effective profile: [{profile_name}] (includes expanded / {name})"
+
+[[m]]
+ja = "ファイルがありません: {toml_path}"
+text = "File not found: {toml_path}"
+
+[[m]]
+ja = "schema_version がありません(v{SUPPORTED_SCHEMA} とみなされます)"
+text = "schema_version is missing (treated as v{SUPPORTED_SCHEMA})"
+
+[[m]]
+ja = "プロファイルが1つも定義されていません"
+text = "No profile is defined"
+
+[[m]]
+ja = "\n[セクション{gi}] {name}  ({v}ルール)"
+text = "\n[Section {gi}] {name}  ({v} rules)"
+
+[[m]]
+ja = "ERROR: taplo が見つかりません。以下でインストールしてください:"
+text = "ERROR: taplo not found. Install it with:"
+
+[[m]]
+ja = "整形完了: {toml_path}"
+text = "Formatted: {toml_path}"
+
+[[m]]
+ja = "chozu 設定TOMLの検証/整形"
+text = "Validate / format a chozu config TOML"
+
+[[m]]
+ja = "検証"
+text = "Validate"
+
+[[m]]
+ja = "include展開後の実効プロファイルを表示"
+text = "Show the effective profile after expanding include"
+
+[[m]]
+ja = "出力形式(既定: text)。json は機械処理向け"
+text = "Output format (default: text). json is for machine processing"
+
+[[m]]
+ja = "--format json を整形して出力する"
+text = "Pretty-print --format json output"
+
+[[m]]
+ja = "taploで整形"
+text = "Format with taplo"
+
+[[m]]
+ja = "上書きせず差分のみ表示"
+text = "Show the diff only, without overwriting"
+
+[[m]]
+ja = "'{ch}*' は「{ch} の0回以上の繰り返し」です。「以降は任意」を意図しているなら '{ch}.*'、文字としての '*' なら '\\*' と書きます"
+text = "'{ch}*' means \"{ch} repeated 0 or more times\". For \"anything after\", write '{ch}.*'; for a literal '*', write '\\*'"
+
+[[m]]
+ja = "schema_version は整数で書きます: {ver!r}"
+text = "schema_version must be an integer: {ver!r}"
+
+[[m]]
+ja = "テーブルではありません"
+text = "Not a table"
+
+[[m]]
+ja = "rules グループ数({v}) ≠ セクション数({n_sections})"
+text = "Number of rules groups ({v}) ≠ number of sections ({n_sections})"
+
+[[m]]
+ja = "文字クラス [{cls}] の中の '|' は交替ではなく「'|' という1文字」です。「いずれか」を意図しているなら ({alt}) と書きます"
+text = "'|' inside the character class [{cls}] is not alternation; it matches the single character '|'. For \"any of\", write ({alt})"
+
+[[m]]
+ja = "schema_version {ver} は未対応(対応: {SUPPORTED_SCHEMA} 以下)"
+text = "schema_version {ver} is not supported (supported: {SUPPORTED_SCHEMA} or lower)"
+
+[[m]]
+ja = "未知のキー {key!r}(タイプミス?)"
+text = "Unknown key {key!r} (typo?)"
+
+[[m]]
+ja = "定義されていますが、どのルールからも参照されていません"
+text = "Defined but not referenced by any rule"
+
+[[m]]
+ja = "空文字との比較は常に不成立です(値なしの場合は条件不成立として扱われるため)"
+text = "Comparing with an empty string never holds (a missing value makes the condition fail)"
+
+[[m]]
+ja = "name {nm!r} が {v}個のルールで重複しています({where_list})。when から参照されているため、どの値で条件を判定するか決まりません。それぞれ固有の name を付けてください"
+text = "name {nm!r} is used by {v} rules ({where_list}). It is referenced from when, so the value used to evaluate the condition is ambiguous. Give each rule its own name"
+
+[[m]]
+ja = "name {nm!r} が {v}個のルールで重複しています({where_list})。CSVの列が見分けにくくなります(列名だけ分けたい場合は column を使えます)"
+text = "name {nm!r} is used by {v} rules ({where_list}). The CSV columns become hard to tell apart (use column if you only want different headers)"
+
+[[m]]
+ja = "rule = {rule!r} に一致するルールがありません(name のタイプミス?)"
+text = "No rule matches rule = {rule!r} (typo in name?)"
+
+[[m]]
+ja = "目印 {pattern!r} は、rules[{gi}][{rj}] のラベル {label!r} にも前方一致します。そのセルが先に現れるシートでは {name!r} が別項目の値を取ります(NGにはなりません)。このラベルだけに当てるなら {v!r} と書きます"
+text = "Mark {pattern!r} also prefix-matches the label {label!r} of rules[{gi}][{rj}]. On sheets where that cell comes first, {name!r} takes another field's value (without any NG). To match only this label, write {v!r}"
+
+[[m]]
+ja = "以降は任意"
+text = "anything after"
+
+[[m]]
+ja = "文字としての *"
+text = "literal *"
+
+[[m]]
+ja = "完全重複ルール: {pattern!r}"
+text = "Exact duplicate rule: {pattern!r}"
+
+[[m]]
+ja = "範囲連結モードはオフセット4要素が必要"
+text = "Range mode needs 4 offset elements"
+
+[[m]]
+ja = "\"F\" は終端側(3・4番目)での使用を想定"
+text = "\"F\" is meant for the end positions (3rd and 4th)"
+
+[[m]]
+ja = "オフセットが不正: {ofs!r}"
+text = "Invalid offset: {ofs!r}"
+
+[[m]]
+ja = "使い方: chozu <コマンド> [引数...]\n  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n  check    設定TOMLを検証\n  dump     シートをchozuが見ているとおりに書き出す(JSONL)\n  try      ルール1本を設定に入れずに全シートで試す\n  diff     2つの _ng.csv を比べる(改善・悪化)\n  formats  帳票の表示形式を調査(診断)\n  init     帳票から設定TOMLの雛形を生成\n  fmt      設定TOMLをtaploで整形\n  ui       GUIを起動\n  agent-guide  エージェント向けリファレンスを表示\n  --version バージョン表示\n各コマンドの詳細: chozu <コマンド> --help\nメッセージの言語: --lang ja/en または環境変数 CHOZU_LANG"
+text = "Usage: chozu <command> [args...]\n  extract  Extract Excel to CSV          (chozu extract input.xlsx SPEC ...)\n  preview  Generate an extraction preview HTML (chozu preview input.xlsx SPEC ...)\n  check    Validate a config TOML\n  dump     Write sheets as chozu sees them (JSONL)\n  try      Try one rule on all sheets without editing the config\n  diff     Compare two _ng.csv files (fixed / regressed)\n  formats  Survey number formats in workbooks (diagnostic)\n  init     Generate a config TOML skeleton from a form\n  fmt      Format a config TOML with taplo\n  ui       Start the GUI\n  agent-guide  Show the reference for agents\n  --version Show the version\nDetails for each command: chozu <command> --help\nMessage language: --lang ja/en or the CHOZU_LANG environment variable"
+
+[[m]]
+ja = "不明なコマンド: {cmd}\n\n{usage}"
+text = "Unknown command: {cmd}\n\n{usage}"
+
+[[m]]
+ja = "ファイルを読み書きできません: {message}"
+text = "Cannot read or write the file: {message}"
+
+[[m]]
+ja = "\n(出力先のファイルをExcel等で開いている場合は閉じてから実行してください)"
+text = "\n(If the output file is open in Excel or another program, close it and run again)"
+
+[[m]]
+ja = "エラー: {message}"
+text = "Error: {message}"
+
+[[m]]
+ja = "{path} (更新 {mtime} / sha256:{digest})"
+text = "{path} (modified {mtime} / sha256:{digest})"
+
+[[m]]
+ja = "ルール {0!r}: 日付/時刻の表示形式 {1!r} に mode=\"format\" を使っています。日付は数値として整形できないため、シリアル値がそのまま出ます。mode = \"date\" を使ってください。"
+text = "Rule {0!r}: mode=\"format\" is used with the date/time format {1!r}. Dates cannot be formatted as numbers, so the serial value is output as is. Use mode = \"date\"."
+
+[[m]]
+ja = "シート名(文字列)"
+text = "sheet names (strings)"
+
+[[m]]
+ja = "部品名(文字列)"
+text = "group names (strings)"
+
+[[m]]
+ja = "読み込み中: {0} (プロファイル={1})"
+text = "Reading: {0} (profile={1})"
+
+[[m]]
+ja = "完了: {0}シート処理 ({1}除外, NG {2}件, {3:.1f}秒) → {4}"
+text = "Done: {0} sheets ({1} skipped, {2} NG, {3:.1f}s) → {4}"
+
+[[m]]
+ja = "一括処理: {0}成功 / {1}失敗"
+text = "Batch: {0} succeeded / {1} failed"
+
+[[m]]
+ja = "python-calamine が必要です: pip install python-calamine"
+text = "python-calamine is required: pip install python-calamine"
+
+[[m]]
+ja = "出力先がフォルダです: {out}\nファイル名まで指定してください"
+text = "The output path is a folder: {out}\nSpecify a file name"
+
+[[m]]
+ja = "{where}: occ は 0 以外の整数です: {v!r}"
+text = "{where}: occ must be a non-zero integer: {v!r}"
+
+[[m]]
+ja = "{where}: required の条件名が空です"
+text = "{where}: the condition name in required is empty"
+
+[[m]]
+ja = "{where} は「セクションごとのルールの配列」の配列です(例: rules = [[ {{ mark = ..., at = [0, 1], name = ... }} ]]): {rules!r:.80}"
+text = "{where} must be an array of per-section rule arrays (e.g. rules = [[ {{ mark = ..., at = [0, 1], name = ... }} ]]): {rules!r:.80}"
+
+[[m]]
+ja = "[{profile}] はテーブルではありません([{profile}] の下にキーを書きます)"
+text = "[{profile}] is not a table (write keys under [{profile}])"
+
+[[m]]
+ja = "文字列"
+text = "strings"
+
+[[m]]
+ja = "{w} text_normalize は文字列です: {v!r}"
+text = "{w} text_normalize must be a string: {v!r}"
+
+[[m]]
+ja = "{w} scan_missing_sections は true / false です: {v!r:.80}"
+text = "{w} scan_missing_sections must be true / false: {v!r:.80}"
+
+[[m]]
+ja = "{where}: allow_empty は true/false です: {allow_empty!r}"
+text = "{where}: allow_empty must be true/false: {allow_empty!r}"
+
+[[m]]
+ja = "{where}: output は true/false です: {output!r}"
+text = "{where}: output must be true/false: {output!r}"
+
+[[m]]
+ja = "{where}: occ に 0 は使えません(正=先頭から何番目, 負=末尾から何番目)"
+text = "{where}: occ cannot be 0 (positive = Nth from the start, negative = Nth from the end)"
+
+[[m]]
+ja = "{where}: 未知の検出モード {mode!r} ({pattern!r})"
+text = "{where}: unknown detection mode {mode!r} ({pattern!r})"
+
+[[m]]
+ja = "{where}: オフセットが不正です: {offsets!r}"
+text = "{where}: invalid offset: {offsets!r}"
+
+[[m]]
+ja = "{where}: 未知のキー {v} (使えるのは: {v2})"
+text = "{where}: unknown key(s) {v} (allowed: {v2})"
+
+[[m]]
+ja = "{where}: mark(ランドマーク)は必須です"
+text = "{where}: mark (landmark) is required"
+
+[[m]]
+ja = "{where}: at(オフセット)は必須です"
+text = "{where}: at (offset) is required"
+
+[[m]]
+ja = "{where}: name(項目名)は必須です"
+text = "{where}: name (field name) is required"
+
+[[m]]
+ja = "{where}: 未知のモード {mode_raw!r} (使えるのは: {v})"
+text = "{where}: unknown mode {mode_raw!r} (allowed: {v})"
+
+[[m]]
+ja = "{name}: [ini] schema_version は整数で書きます(schema_version = {SUPPORTED_SCHEMA})。現在: {ver!r}"
+text = "{name}: [ini] schema_version must be an integer (schema_version = {SUPPORTED_SCHEMA}). Got: {ver!r}"
+
+[[m]]
+ja = "{0}: [ini] schema_version がありません(v{1} とみなします)"
+text = "{0}: [ini] schema_version is missing (treated as v{1})"
+
+[[m]]
+ja = "{profile!r} は設定用テーブルでありプロファイルとして読み出しできません"
+text = "{profile!r} is a settings table and cannot be read as a profile"
+
+[[m]]
+ja = "プロファイル {profile!r} が {name} にありません (定義済み: {v})"
+text = "Profile {profile!r} is not in {name} (defined: {v})"
+
+[[m]]
+ja = "\n(ほか {n} 件)"
+text = "\n({n} more)"
+
+[[m]]
+ja = "[{profile}] section_headers / rules は必須です"
+text = "[{profile}] section_headers / rules are required"
+
+[[m]]
+ja = "[{profile}] {v} は廃止されました(特記事項の別CSV分離は削除)。該当ルールは通常の項目としてoutput_columns / rules に含めてください。"
+text = "[{profile}] {v} has been removed (the separate notes CSV no longer exists). Include those rules as normal fields in output_columns / rules."
+
+[[m]]
+ja = "[{profile}] section_headers が空です。見出しを1つ以上指定してください(例: [[\"1.部品\", 1]])"
+text = "[{profile}] section_headers is empty. Specify at least one header (e.g. [[\"1.Parts\", 1]])"
+
+[[m]]
+ja = "[{profile}] rules のグループ数({v})が セクション数({n_sections} = section_headers の最大番号 + 1)より多いです。余ったグループは評価されず、CSVの列がずれます。section_headers に見出しを足すか、rules のグループを減らしてください"
+text = "[{profile}] There are more rules groups ({v}) than sections ({n_sections} = largest section_headers number + 1). The extra groups are not evaluated and the CSV columns shift. Add headers to section_headers or remove rules groups"
+
+[[m]]
+ja = "[{0}] rules グループ数({1}) が セクション数({2}) より少ないです。ルールの無いセクションは抽出されません。"
+text = "[{0}] There are fewer rules groups ({1}) than sections ({2}). Sections without rules are not extracted."
+
+[[m]]
+ja = "設定: {0}"
+text = "Config: {0}"
+
+[[m]]
+ja = "入力に一致するファイルがありません: {v}(Excelのロックファイル ~$*.xlsx は対象外です)"
+text = "No file matches the input: {v} (Excel lock files ~$*.xlsx are excluded)"
+
+[[m]]
+ja = "  失敗: {0} — {1}"
+text = "  failed: {0} — {1}"
+
+[[m]]
+ja = "chozu — 帳票型ExcelからのCSV抽出"
+text = "chozu — CSV extraction from form-style Excel"
+
+[[m]]
+ja = "入力Excelファイル(複数可、globパターン可: './in/*.xlsx')"
+text = "Input Excel files (several allowed, glob patterns allowed: './in/*.xlsx')"
+
+[[m]]
+ja = "プロファイル名(例: SPEC)"
+text = "Profile name (e.g. SPEC)"
+
+[[m]]
+ja = "設定TOMLファイル(既定: {DEFAULT_TOML})"
+text = "Config TOML file (default: {DEFAULT_TOML})"
+
+[[m]]
+ja = "出力先ディレクトリ"
+text = "Output directory"
+
+[[m]]
+ja = "分析用の集計を行わない(大量処理での数%%の短縮)"
+text = "Skip the analytics (a few %% faster on large runs)"
+
+[[m]]
+ja = "出力ファイル名の末尾に日時を付ける(上書きせず履歴を残す)"
+text = "Append date and time to output file names (keep history instead of overwriting)"
+
+[[m]]
+ja = "出力ファイル名タグ"
+text = "Tag for output file names"
+
+[[m]]
+ja = "NG1/NG2プレースホルダを本体CSVに入れない"
+text = "Do not put NG1/NG2 placeholders in the main CSV"
+
+[[m]]
+ja = "図番表記等のクリーンアップを無効化"
+text = "Disable clean-up such as drawing-number prefixes"
+
+[[m]]
+ja = "全入力を1つのCSVへ結合(「元ファイル」列を追加)"
+text = "Merge all inputs into one CSV (adds a source-file column)"
+
+[[m]]
+ja = "並列プロセス数(既定: 自動 / 1で逐次)"
+text = "Number of worker processes (default: auto / 1 = sequential)"
+
+[[m]]
+ja = "メッセージと出力CSVの見出しの言語(ja/en)。省略時、メッセージは環境変数 CHOZU_LANG か OS の言語、CSVの見出しは CHOZU_LANG か ja"
+text = "Language of messages and of the output CSV headers (ja/en). If omitted, messages follow the CHOZU_LANG environment variable or the OS language; CSV headers follow CHOZU_LANG or ja"
+
+[[m]]
+ja = "デバッグログ出力"
+text = "Debug logging"
+
+[[m]]
+ja = "json: 実行結果(カバレッジ・NG件数・要注意ルール・出力先)を1つのJSONで標準出力へ出す。ログは標準エラーに出るので混ざらない"
+text = "json: print the run result (coverage, NG counts, rules to check, output paths) to stdout as one JSON. Logs go to stderr, so they do not mix"
+
+[[m]]
+ja = "ng: 必須NG(NG1/NG2)があれば終了コード{EXIT_NG}。any: 任意NG(NG11/NG12)も含める。既定はNGがあっても0"
+text = "ng: exit code {EXIT_NG} if there is any required NG (NG1/NG2). any: optional NG (NG11/NG12) too. By default the exit code is 0 even with NG"
+
+[[m]]
+ja = "--tag {tag!r} はファイル名に使えない文字を含みます(フォルダは --out-dir で指定します)"
+text = "--tag {tag!r} contains characters that cannot be used in a file name (use --out-dir for the folder)"
+
+[[m]]
+ja = "出力先が入力ファイルと同じです: {out}\n上書きすると入力が失われるので中止しました。別の出力先を指定してください"
+text = "The output path is the same as the input file: {out}\nStopped, because overwriting would destroy the input. Specify another output path"
+
+[[m]]
+ja = "合成条件 {name!r} は holds_composite で評価します"
+text = "Composite condition {name!r} is evaluated by holds_composite"
+
+[[m]]
+ja = "[{0}.when.{1}]: 条件の入れ子が {2} 段あります(推奨は {3} 段まで)。部品に名前を付けて分けると読みやすくなります。"
+text = "[{0}.when.{1}]: conditions are nested {2} levels deep (recommended: up to {3}). Naming the parts and splitting them makes it easier to read."
+
+[[m]]
+ja = "設定ファイルが見つかりません: {toml_path}\n--toml で設定ファイルを指定するか、chozu init で雛形を作成してください。"
+text = "Config file not found: {toml_path}\nSpecify one with --toml, or create a skeleton with chozu init."
+
+[[m]]
+ja = "設定ファイルを読めません: {toml_path} ({e})"
+text = "Cannot read the config file: {toml_path} ({e})"
+
+[[m]]
+ja = "{name}: UTF-8 で保存されていません(Shift_JIS や UTF-16 は読めません)。エディタの保存時に UTF-8 を選んで保存し直してください"
+text = "{name}: not saved as UTF-8 (Shift_JIS and UTF-16 cannot be read). Choose UTF-8 when saving in your editor"
+
+[[m]]
+ja = "{name}: TOML構文エラー: {e}"
+text = "{name}: TOML syntax error: {e}"
+
+[[m]]
+ja = "{where}: {key} は文字列です: {v!r}"
+text = "{where}: {key} must be a string: {v!r}"
+
+[[m]]
+ja = "{where}: at は配列です(例: at = [0, 1]): {at!r}"
+text = "{where}: at must be an array (e.g. at = [0, 1]): {at!r}"
+
+[[m]]
+ja = "{where}[{gi}] はルールの配列です: {group!r:.80}"
+text = "{where}[{gi}] must be an array of rules: {group!r:.80}"
+
+[[m]]
+ja = "{w} {key} は配列です(例: {key} = [\"...\"]): {v!r:.80}"
+text = "{w} {key} must be an array (e.g. {key} = [\"...\"]): {v!r:.80}"
+
+[[m]]
+ja = "{w} section_headers は [[\"見出し\", 番号], ...] の形です: {sh!r:.80}"
+text = "{w} section_headers must look like [[\"header\", number], ...]: {sh!r:.80}"
+
+[[m]]
+ja = "{w} ignore_words は セクションごとの語の配列です(例: ignore_words = [[\"以上\"], []]): {iw!r:.80}"
+text = "{w} ignore_words must be per-section arrays of words (e.g. ignore_words = [[\"end\"], []]): {iw!r:.80}"
+
+[[m]]
+ja = "{w} value_replacements は [[\"正規表現\", \"置換後\"], ...] の形です: {vr!r:.80}"
+text = "{w} value_replacements must look like [[\"regex\", \"replacement\"], ...]: {vr!r:.80}"
+
+[[m]]
+ja = "max_col = \"AZ\" または max_col = 52"
+text = "max_col = \"AZ\" or max_col = 52"
+
+[[m]]
+ja = "{w} output_columns は [[\"区分名\", [\"列名\", ...]], ...] の形です: {oc!r:.80}"
+text = "{w} output_columns must look like [[\"group name\", [\"column\", ...]], ...]: {oc!r:.80}"
+
+[[m]]
+ja = "{w} when はテーブルです([{profile}.when.<条件名>] と書きます): {when!r:.80}"
+text = "{w} when must be a table (write [{profile}.when.<condition name>]): {when!r:.80}"
+
+[[m]]
+ja = "[rule_groups] はテーブルです([rule_groups.<部品名>] と書きます)"
+text = "[rule_groups] must be a table (write [rule_groups.<group name>])"
+
+[[m]]
+ja = "{where}: required は true/false か条件名(文字列)です: {required!r}"
+text = "{where}: required must be true/false or a condition name (string): {required!r}"
+
+[[m]]
+ja = "{where}: 正規表現エラー {pattern!r}: {e}"
+text = "{where}: regex error {pattern!r}: {e}"
+
+[[m]]
+ja = "{where}: ルールはインラインテーブル形式です {{{{ mark, at, name }}}}: "
+text = "{where}: rules are inline tables {{ mark, at, name }}: "
+
+[[m]]
+ja = "[{profile}] 設定の形が正しくありません({v}: {e})。chozu check で確認するか、docs/USER_GUIDE.md の書式と見比べてください"
+text = "[{profile}] the config has an invalid shape ({v}: {e}). Check it with chozu check, or compare it with the format in docs/USER_GUIDE.md"
+
+[[m]]
+ja = "{name}: schema_version {ver} は未対応です(対応: {SUPPORTED_SCHEMA})。設定を v{SUPPORTED_SCHEMA} 形式(インラインテーブル)へ更新してください。"
+text = "{name}: schema_version {ver} is not supported (supported: {SUPPORTED_SCHEMA}). Update the config to the v{SUPPORTED_SCHEMA} format (inline tables)."
+
+[[m]]
+ja = "[{profile}] cleanup の未知のステップ {st!r} (使えるのは {v})"
+text = "[{profile}] unknown cleanup step {st!r} (allowed: {v})"
+
+[[m]]
+ja = "[{profile}] section_headers 行が不正: {row!r}"
+text = "[{profile}] invalid section_headers row: {row!r}"
+
+[[m]]
+ja = "[{profile}] section_headers: 見出し {v!r} が正規化後に別の見出しと同じ文字列 {key!r} になり、セクション番号が食い違っています({v2} と {v3})"
+text = "[{profile}] section_headers: header {v!r} becomes the same string {key!r} as another header after normalization, but the section numbers differ ({v2} and {v3})"
+
+[[m]]
+ja = "[{profile}] include = {inc!r} に対応する [rule_groups.{inc}] がありません (定義済み: {v})"
+text = "[{profile}] include = {inc!r} has no matching [rule_groups.{inc}] (defined: {v})"
+
+[[m]]
+ja = "[{profile}] output_columns のセクション数({v})が rules のグループ数({v2})と一致しません。CSVの列がずれます"
+text = "[{profile}] the number of sections in output_columns ({v}) does not match the number of rules groups ({v2}). The CSV columns will shift"
+
+[[m]]
+ja = "[{profile}.when.{cname}] はテーブルで書いてください"
+text = "[{profile}.when.{cname}] must be written as a table"
+
+[[m]]
+ja = "[{profile}.when.{cname}]: 自前の比較(rule / equals / in / matches)と合成({v})は同じ条件に混ぜられません。部品に名前を付けて分けてください"
+text = "[{profile}.when.{cname}]: a condition cannot mix its own comparison (rule / equals / in / matches) with composition ({v}). Name the parts and split them"
+
+[[m]]
+ja = "[{profile}.when.{cname}]: 参照先の rule は必須です"
+text = "[{profile}.when.{cname}]: rule (the rule to compare) is required"
+
+[[m]]
+ja = "[{profile}.when.{cname}]: equals / in / matches のいずれか1つだけを指定してください(現在: {v})"
+text = "[{profile}.when.{cname}]: specify exactly one of equals / in / matches (now: {v})"
+
+[[m]]
+ja = "[{profile}.when.{cname}]: 参照先ルール {rule!r} が存在しません"
+text = "[{profile}.when.{cname}]: the referenced rule {rule!r} does not exist"
+
+[[m]]
+ja = "{0}: 表示形式の再現(mode=\"format\")は {1} 形式に対応していません(xlsx/xlsmのみ)。該当ルールは書式なしの値をそのまま出力します。"
+text = "{0}: number-format reproduction (mode=\"format\") does not support the {1} format (xlsx/xlsm only). Those rules output the unformatted value."
+
+[[m]]
+ja = "入力ファイルがありません: {path}"
+text = "Input file not found: {path}"
+
+[[m]]
+ja = "入力がフォルダです: {path}\nブックを指定してください(例: {path}/*.xlsx)"
+text = "The input is a folder: {path}\nSpecify a workbook (e.g. {path}/*.xlsx)"
+
+[[m]]
+ja = "{name}: シート {name2!r} がありません(在るのは: {v})"
+text = "{name}: sheet {name2!r} not found (available: {v})"
+
+[[m]]
+ja = "{name}: シート {name2!r} の使用範囲が広すぎて読めません(A1:{v}{v2} = {v3:,}セル、上限 {MAX_SHEET_CELLS:,})。\n帳票から離れた右端・下端にセルが残っています。Excelで不要な行・列を削除して保存し直すか、このシートを skip_sheets に入れてください(max_row / max_col では読めるようになりません)"
+text = "{name}: sheet {name2!r} has a used range too large to read (A1:{v}{v2} = {v3:,} cells, limit {MAX_SHEET_CELLS:,}).\nCells remain far to the right or bottom of the form. Delete the unneeded rows and columns in Excel and save again, or add this sheet to skip_sheets (max_row / max_col do not make it readable)"
+
+[[m]]
+ja = "プロファイルを名前で指定する場合は toml_path が必要です"
+text = "toml_path is required when the profile is given by name"
+
+[[m]]
+ja = "同じ名前のブックが複数あります: {0} の出力名を {1} として区別します"
+text = "Several workbooks have the same name: output name for {0} is {1}"
+
+[[m]]
+ja = "{name}: UTF-8 で読めません。chozu が出力した _ng.csv を指定してください(Excelで開いて別の文字コードで保存し直すと読めなくなります)"
+text = "{name}: cannot be read as UTF-8. Specify an _ng.csv written by chozu (saving it from Excel in another encoding makes it unreadable)"
+
+[[m]]
+ja = "{name}: CSVとして読めません({e})"
+text = "{name}: cannot be read as CSV ({e})"
+
+[[m]]
+ja = "--lang {lang!r} は使えません(使えるのは: {v})"
+text = "--lang {lang!r} is not available (available: {v})"
+
+[[m]]
+ja = "処理に失敗しました"
+text = "Processing failed"
+
+[[m]]
+ja = "[{profile}.when.{name}]: 条件の参照が循環しています: "
+text = "[{profile}.when.{name}]: conditions reference each other in a cycle: "
+
+[[m]]
+ja = "{where}: {key} が空です"
+text = "{where}: {key} is empty"
+
+[[m]]
+ja = "{where}: mode = \"range\" の at は4要素です(開始行, 開始列, 終了行, 終了列 の差分): {v!r}"
+text = "{where}: at for mode = \"range\" has 4 elements (offsets of start row, start column, end row, end column): {v!r}"
+
+[[m]]
+ja = "{w} {key} の要素は{what}です(数値も引用符で囲みます): {x!r:.80}"
+text = "{w} elements of {key} must be {what} (quote numbers too): {x!r:.80}"
+
+[[m]]
+ja = "{where} {key} は 1〜{top} の整数{v}です(例: {eg}): {v2!r:.80}"
+text = "{where} {key} must be an integer 1–{top}{v} (e.g. {eg}): {v2!r:.80}"
+
+[[m]]
+ja = "[{profile}] value_replacements[{ri}] 正規表現エラー: {e}"
+text = "[{profile}] value_replacements[{ri}] regex error: {e}"
+
+[[m]]
+ja = "[{profile}] output_columns[{si}]({sec_name!r})の列数({v})が、rules[{si}] の出力ルール数({n_out})と一致しません。CSVの列がずれます。列見出しを直すか、output_columns を省略してルールの column / name から自動生成させてください"
+text = "[{profile}] output_columns[{si}] ({sec_name!r}) has {v} columns, but rules[{si}] has {n_out} output rules. The CSV columns will shift. Fix the headers, or omit output_columns to generate them from each rule's column / name"
+
+[[m]]
+ja = "[{profile}] ルール {name!r} の required = {cond!r} に対応する [{profile}.when.{cond}] がありません(定義済み: {v})"
+text = "[{profile}] rule {name!r} has required = {cond!r}, but there is no [{profile}.when.{cond}] (defined: {v})"
+
+[[m]]
+ja = "{0}: 表示形式の読み取りに失敗しました({1})。該当ルールは書式なしの値をそのまま出力します。"
+text = "{0}: failed to read number formats ({1}). Those rules output the unformatted value."
+
+[[m]]
+ja = "{name}: ブックを開けません({e})。\n対応している形式(xlsx / xlsm / xls / ods)か、壊れていないか、パスワードで保護されていないかを確認してください"
+text = "{name}: cannot open the workbook ({e}).\nCheck that it is a supported format (xlsx / xlsm / xls / ods), is not damaged and is not password-protected"
+
+[[m]]
+ja = "{name}: シート {name2!r} を読めません({e})。ブックが壊れている可能性があります"
+text = "{name}: cannot read sheet {name2!r} ({e}). The workbook may be damaged"
+
+[[m]]
+ja = "中止しました({v}/{v2}シート処理済み)"
+text = "Cancelled ({v}/{v2} sheets processed)"
+
+[[m]]
+ja = "並列抽出には toml_path が必要です(Profileオブジェクトのみでは不可)"
+text = "Parallel extraction requires toml_path (a Profile object alone is not enough)"
+
+[[m]]
+ja = "失敗: {0} ({1})"
+text = "Failed: {0} ({1})"
+
+[[m]]
+ja = "{name}: {i}行目がNGレポートの形ではありません(4列目のNG種別は {v} のいずれか)。chozu extract が出力した _ng.csv を指定してください"
+text = "{name}: line {i} is not in NG report format (the 4th column, NG type, must be one of {v}). Specify an _ng.csv written by chozu extract"
+
+[[m]]
+ja = "[{profile}.when.{name}] {key}: 条件 {ref!r} がありません(定義済み: {v})"
+text = "[{profile}.when.{name}] {key}: condition {ref!r} not found (defined: {v})"
+
+[[m]]
+ja = "{where}: at は [行の差分, 列の差分] の2要素です: {v!r}"
+text = "{where}: at has 2 elements [row offset, column offset]: {v!r}"
+
+[[m]]
+ja = "{w} section_headers の行は [\"見出し\", 番号] の形です: {row!r:.80}"
+text = "{w} a section_headers row must look like [\"header\", number]: {row!r:.80}"
+
+[[m]]
+ja = "{cw} はテーブルです: {ct!r:.80}"
+text = "{cw} must be a table: {ct!r:.80}"
+
+[[m]]
+ja = "{cw} rule はルールの name(文字列)です: {v!r:.80}"
+text = "{cw} rule must be a rule name (string): {v!r:.80}"
+
+[[m]]
+ja = "{cw} equals は文字列です(セルの値は文字列として比べるので、数値も引用符で囲みます): {v!r:.80}"
+text = "{cw} equals must be a string (cell values are compared as strings, so quote numbers too): {v!r:.80}"
+
+[[m]]
+ja = "{cw} matches は正規表現(文字列)です: {v!r:.80}"
+text = "{cw} matches must be a regex (string): {v!r:.80}"
+
+[[m]]
+ja = "{cw} in は文字列の配列です(例: in = [\"a\", \"b\"]): {v!r:.80}"
+text = "{cw} in must be an array of strings (e.g. in = [\"a\", \"b\"]): {v!r:.80}"
+
+[[m]]
+ja = "{gw} はテーブルです: {g!r:.80}"
+text = "{gw} must be a table: {g!r:.80}"
+
+[[m]]
+ja = "[{profile}] rules[{si}] {name!r}: output = false のルールの列名 {column_name!r} は output_columns に書けません(列を作らないため)"
+text = "[{profile}] rules[{si}] {name!r}: the column {column_name!r} of an output = false rule cannot be listed in output_columns (it creates no column)"
+
+[[m]]
+ja = "[{profile}.when.{cname}] {key} は空でない配列です"
+text = "[{profile}.when.{cname}] {key} must be a non-empty array"
+
+[[m]]
+ja = "[{profile}.when.{cname}] matches 正規表現エラー: {e}"
+text = "[{profile}.when.{cname}] matches regex error: {e}"
+
+[[m]]
+ja = "{w} section_headers の番号は 1〜{MAX_SECTION_INDEX} です(0 は見出しより前の部分で、書けません): {row!r}"
+text = "{w} section_headers numbers are 1–{MAX_SECTION_INDEX} (0 is the part before the first header and cannot be written): {row!r}"
+
+[[m]]
+ja = "{cw} {key} は条件名(文字列)の配列です: {v!r:.80}"
+text = "{cw} {key} must be an array of condition names (strings): {v!r:.80}"
+
+[[m]]
+ja = "{where}[{gi}][{ri}]: 同一ルールが二重定義されています(既出: {v})。includeの重複か、部品と本体の重複です: {pattern!r}"
+text = "{where}[{gi}][{ri}]: the same rule is defined twice (first at: {v}). include is duplicated, or a group and the profile define the same rule: {pattern!r}"
+
+[[m]]
+ja = "なし"
+text = "none"
+
+[[m]]
+ja = "中止しました({done}/{v}シート処理済み)"
+text = "Cancelled ({done}/{v} sheets processed)"
+
+[[m]]
+ja = "{where}: at の値が大きすぎます(±{MAX_OFFSET:,} まで): {v!r}"
+text = "{where}: at value too large (up to ±{MAX_OFFSET:,}): {v!r}"
+
+[[m]]
+ja = "か列記号"
+text = " or column letters"
+
+[[m]]
+ja = "{where}: at の \"F\" は mode = \"range\" でだけ使えます: {v!r}"
+text = "{where}: \"F\" in at can only be used with mode = \"range\": {v!r}"
+
+[[m]]
+ja = "{where}: at の要素は整数です"
+text = "{where}: at elements must be integers"
+
+[[m]]
+ja = "(範囲の終端には \"F\" も可)"
+text = " (\"F\" is also allowed at the end of a range)"
+
+[[m]]
+ja = "--rows の範囲が不正です: {spec!r}"
+text = "Invalid --rows range: {spec!r}"
+
+[[m]]
+ja = "シートを chozu が見ているとおり(正規化後の文字列・座標・表示形式つき)にJSONLで書き出す。抽出はしない"
+text = "Write sheets as chozu sees them (normalized strings, coordinates, number formats) as JSONL. Does not extract"
+
+[[m]]
+ja = "プロファイル名(省略可)。渡すとその設定の正規化方式・セクション区切り・skip_sheets を反映する"
+text = "Profile name (optional). If given, its normalization, section boundaries and skip_sheets are applied"
+
+[[m]]
+ja = "対象シート(複数回指定可。省略時は全シート)"
+text = "Sheet to dump (repeatable; default: all sheets)"
+
+[[m]]
+ja = "行の範囲(例: 1-40 / 10- / -40)"
+text = "Row range (e.g. 1-40 / 10- / -40)"
+
+[[m]]
+ja = "シート名の一覧だけを出す"
+text = "Only list the sheet names"
+
+[[m]]
+ja = "セルの表示形式も読む(mode=\"format\" で取れる値を見たいとき。設定に format のルールがあれば自動)"
+text = "Also read cell number formats (to see the values mode=\"format\" would give; automatic if the config has a format rule)"
+
+[[m]]
+ja = "プロファイルを渡さないときの正規化方式(既定: {DEFAULT_STRATEGY})"
+text = "Normalization when no profile is given (default: {DEFAULT_STRATEGY})"
+
+[[m]]
+ja = "出力ファイル(省略時は標準出力)"
+text = "Output file (default: stdout)"
+
+[[m]]
+ja = "ダンプ出力: {0} ({1}シート)"
+text = "Dump written: {0} ({1} sheets)"
+
+[[m]]
+ja = "--rows の指定が読めません: {spec!r} (例: 10-40 / 10- / -40)"
+text = "Cannot parse --rows: {spec!r} (e.g. 10-40 / 10- / -40)"
+
+[[m]]
+ja = "シートがありません: {missing} (在るのは: {sheet_names})"
+text = "Sheet not found: {missing} (available: {sheet_names})"
+
+[[m]]
+ja = "数値トークンのみ"
+text = "numeric tokens only"
+
+[[m]]
+ja = "{suffix} は対象外です(xlsx/xlsmのみ)"
+text = "{suffix} is not supported (xlsx/xlsm only)"
+
+[[m]]
+ja = "対象ファイル: {v}件"
+text = "Files: {v}"
+
+[[m]]
+ja = "種別ごとのセル数:"
+text = "Cells per kind:"
+
+[[m]]
+ja = "表示形式が効いているセル : {v:,}"
+text = "Cells where the format is applied : {v:,}"
+
+[[m]]
+ja = "素の値のまま出るセル     : {v:,}(うち日付等 {v2:,})"
+text = "Cells output as raw values        : {v:,} (dates etc.: {v2:,})"
+
+[[m]]
+ja = "{v:28} {v2:>8} {v3:20} 例(値 → 出力)"
+text = "{v:28} {v2:>8} {v3:20} example (value → output)"
+
+[[m]]
+ja = "書式が取得できない"
+text = "format could not be read"
+
+[[m]]
+ja = "未知の記号 {v}"
+text = "unknown symbol {v}"
+
+[[m]]
+ja = "リテラル + 数値トークン"
+text = "literal + numeric tokens"
+
+[[m]]
+ja = "整数への丸めのみ(有効数字が落ちるため適用しない)"
+text = "integer rounding only (not applied, since significant digits would be lost)"
+
+[[m]]
+ja = "読み取りに失敗しました: {e}"
+text = "Read failed: {e}"
+
+[[m]]
+ja = "帳票の表示形式(number format)を調査する(診断専用・抽出の挙動は変えません)"
+text = "Survey the number formats in workbooks (diagnostic only; does not change extraction)"
+
+[[m]]
+ja = "対象のxlsx/xlsm(複数可)"
+text = "Target xlsx/xlsm files (several allowed)"
+
+[[m]]
+ja = "出力形式(既定: text)"
+text = "Output format (default: text)"
+
+[[m]]
+ja = "JSONを整形する"
+text = "Pretty-print JSON"
+
+[[m]]
+ja = "リテラルのみ"
+text = "literals only"
+
+[[m]]
+ja = "整形不要"
+text = "no formatting needed"
+
+[[m]]
+ja = "リテラル + 数値トークン(色などの指定は無視)"
+text = "literal + numeric tokens (colors etc. ignored)"
+
+[[m]]
+ja = "  {v:20} {n:>8,} セル"
+text = "  {v:20} {n:>8,} cells"
+
+[[m]]
+ja = "書式"
+text = "format"
+
+[[m]]
+ja = "セル数"
+text = "cells"
+
+[[m]]
+ja = "種別"
+text = "kind"
+
+[[m]]
+ja = "{v!r}(素の値のまま)"
+text = "{v!r} (raw value)"
+
+[[m]]
+ja = "リテラル + 数値トークン({label}は無視)"
+text = "literal + numeric tokens ({label} ignored)"
+
+[[m]]
+ja = "{number}章はありません(在るのは: {have})"
+text = "There is no chapter {number} (available: {have})"
+
+[[m]]
+ja = "エージェント向けリファレンス(入っている版のもの)を表示"
+text = "Show the reference for agents (for the installed version)"
+
+[[m]]
+ja = "章の一覧だけを出す"
+text = "Only list the chapters"
+
+[[m]]
+ja = "N章だけを出す"
+text = "Only show chapter N"
+
+[[m]]
+ja = "ファイルの場所を出す"
+text = "Show the file location"
+
+[[m]]
+ja = "同梱のリファレンス({FILENAME})を読めません: {e}"
+text = "Cannot read the bundled reference ({FILENAME}): {e}"
+
+[[m]]
+ja = "未対応の言語 {lang!r} (使えるのは: {v})"
+text = "Unsupported language {lang!r} (available: {v})"
+
+[[m]]
+ja = "必須NG: {v} → {v2}   任意NG: {v3} → {v4}   余りセル: {v5} → {v6}"
+text = "Required NG: {v} → {v2}   Optional NG: {v3} → {v4}   Unused cells: {v5} → {v6}"
+
+[[m]]
+ja = "悪化: 必須 {v} / 任意 {v2} / 余りセル {v3}"
+text = "Regressed: required {v} / optional {v2} / unused cells {v3}"
+
+[[m]]
+ja = "改善: 必須 {v} / 任意 {v2} / 余りセル {v3}"
+text = "Fixed: required {v} / optional {v2} / unused cells {v3}"
+
+[[m]]
+ja = "変わらず: {v}"
+text = "Unchanged: {v}"
+
+[[m]]
+ja = "注意: 2つは同じ設定で出した結果です(差分は入力の違いによるものです)"
+text = "Note: both reports were made with the same config (the differences come from different inputs)"
+
+[[m]]
+ja = "項目ごと(悪化 / 改善):"
+text = "Per field (regressed / fixed):"
+
+[[m]]
+ja = "悪化した項目:"
+text = "Regressed fields:"
+
+[[m]]
+ja = "2つのNGレポート(_ng.csv)を比べ、改善と悪化を出す。2つは同じ入力から作ったものであること"
+text = "Compare two NG reports (_ng.csv) and show what was fixed and what regressed. Both must come from the same input"
+
+[[m]]
+ja = "直す前の _ng.csv"
+text = "_ng.csv before the fix"
+
+[[m]]
+ja = "直した後の _ng.csv"
+text = "_ng.csv after the fix"
+
+[[m]]
+ja = "明細の上限(悪化・改善それぞれ。既定: {DEFAULT_LIMIT})"
+text = "Maximum number of details (each for regressed and fixed; default: {DEFAULT_LIMIT})"
+
+[[m]]
+ja = "明細を全件出す"
+text = "Show all details"
+
+[[m]]
+ja = "regression: 必須NGの悪化があれば終了コード{EXIT_NG}。any: 任意NGの悪化も含める"
+text = "regression: exit code {EXIT_NG} if any required NG regressed. any: optional NG regressions too"
+
+[[m]]
+ja = "  …(全件は --format json)"
+text = "  … (all of them with --format json)"
+
+[[m]]
+ja = "ファイルがありません: {p}"
+text = "File not found: {p}"
+
+[[m]]
+ja = "プレビュー生成: {0}件 → {1} (workers={2})"
+text = "Preview: {0} files → {1} (workers={2})"
+
+[[m]]
+ja = "プレビュー生成: {0} (シート: {1})"
+text = "Preview: {0} (sheet: {1})"
+
+[[m]]
+ja = "chozu 抽出プレビュー"
+text = "chozu extraction preview"
+
+[[m]]
+ja = "対象シート(省略時は先頭)"
+text = "Target sheet (default: the first)"
+
+[[m]]
+ja = "全シートを一括生成"
+text = "Generate for all sheets"
+
+[[m]]
+ja = "NGシートのみ一括生成"
+text = "Generate only for sheets with NG"
+
+[[m]]
+ja = "未使用セル(取りこぼし候補)のあるシートのみ一括生成"
+text = "Generate only for sheets with unused cells (possible misses)"
+
+[[m]]
+ja = "NG または 未使用セルのあるシートを一括生成"
+text = "Generate for sheets with NG or unused cells"
+
+[[m]]
+ja = "単一シート時の出力ファイル(既定: preview.html)。--format json/jsonl ではトレースの出力ファイル"
+text = "Output file for a single sheet (default: preview.html). With --format json/jsonl, the trace output file"
+
+[[m]]
+ja = "一括生成時の出力ディレクトリ(既定: ./out/preview)。--format json/jsonl では、-o を省略したときに trace.json(l) を置くディレクトリ"
+text = "Output directory for multiple sheets (default: ./out/preview). With --format json/jsonl, the directory for trace.json(l) when -o is omitted"
+
+[[m]]
+ja = "NG1のニアミス提案と、取れなかったセクション見出しのニアミス提案を表示(推定のため誤検出あり)。--format json/jsonl ではトレースに含める"
+text = "Show near-miss suggestions for NG1 and for section headers that were not found (heuristic, may be wrong). With --format json/jsonl, include them in the trace"
+
+[[m]]
+ja = "メッセージとプレビュー画面の言語(ja/en)。省略時、メッセージは環境変数 CHOZU_LANG か OS の言語、プレビュー画面は CHOZU_LANG か ja"
+text = "Language of messages and of the preview page (ja/en). If omitted, messages follow the CHOZU_LANG environment variable or the OS language; the preview page follows CHOZU_LANG or ja"
+
+[[m]]
+ja = "出力形式(既定: html)。json/jsonl は色や配置に符号化しない素のトレースで、機械処理向け"
+text = "Output format (default: html). json/jsonl is the raw trace, not encoded into colors or layout, for machine processing"
+
+[[m]]
+ja = "--format json のとき整形して出力する(人が読む用)"
+text = "Pretty-print with --format json (for people)"
+
+[[m]]
+ja = "トレース出力: {0} ({1}シート)"
+text = "Trace written: {0} ({1} sheets)"
+
+[[m]]
+ja = "{name}: 対象のシートがありません(全てのシートが skip_sheets に入っています)"
+text = "{name}: no sheets to process (all sheets are in skip_sheets)"
+
+[[m]]
+ja = "which が不正です: {which!r} (指定できるのは {v} かシート名のリスト)"
+text = "Invalid which: {which!r} (allowed: {v} or a list of sheet names)"
+
+[[m]]
+ja = "# chozu init による自動生成。推定を含むため、必ず"
+text = "# Generated by chozu init. It contains guesses, so always check it with"
+
+[[m]]
+ja = "# で答え合わせしてから使うこと。"
+text = "# before using it."
+
+[[m]]
+ja = "# v4形式(mark=目印, at=相対位置, name=項目名)。列見出しは name を"
+text = "# v4 format (mark=landmark, at=relative position, name=field name). Column headers use name;"
+
+[[m]]
+ja = "# 使う。別名にしたい場合は column を足す。mode の既定は \"text\"、"
+text = "# add column for a different header. mode defaults to \"text\","
+
+[[m]]
+ja = "# occ の既定は 1、required の既定は true(いずれも省略可)。"
+text = "# occ to 1 and required to true (all optional)."
+
+[[m]]
+ja = "# output_columns は省略(rules の name / column から自動生成)"
+text = "# output_columns omitted (generated from each rule's name / column)"
+
+[[m]]
+ja = "生成: {0} (セクション{1} / ルール{2}件: タグ{3}・推定{4})"
+text = "Generated: {0} ({1} sections / {2} rules: {3} from tags, {4} guessed)"
+
+[[m]]
+ja = "次: chozu check {0} → chozu preview {1} {2} --toml {3}"
+text = "Next: chozu check {0} → chozu preview {1} {2} --toml {3}"
+
+[[m]]
+ja = "教師ブックがありません: {teacher_path}"
+text = "Teacher workbook not found: {teacher_path}"
+
+[[m]]
+ja = " --toml <このファイル>"
+text = " --toml <this file>"
+
+[[m]]
+ja = "  # セクション見出し(「1.」などで始まる行)を検出できませんでした。"
+text = "  # No section header (a row starting with \"1.\" etc.) was found."
+
+[[m]]
+ja = "  # 見出しは1つ以上必要なので、一致しない仮の見出しを置いています。"
+text = "  # At least one header is required, so a placeholder that never matches is used."
+
+[[m]]
+ja = "  # 帳票に区切りがあれば、その見出しの文字列に書き換えてください。"
+text = "  # If the form has sections, replace it with the header text."
+
+[[m]]
+ja = "  [ # セクション{sec}"
+text = "  [ # section {sec}"
+
+[[m]]
+ja = "chozu init — 設定TOMLの雛形生成(要プレビュー確認)"
+text = "chozu init — generate a config TOML skeleton (check it with preview)"
+
+[[m]]
+ja = "対象の帳票Excel"
+text = "Target form Excel"
+
+[[m]]
+ja = "教師シート(塗り/@タグ注釈付きのコピー)"
+text = "Teacher sheet (a copy annotated with fills / @tags)"
+
+[[m]]
+ja = "プロファイル名"
+text = "Profile name"
+
+[[m]]
+ja = "--profile-name {name!r} は使えません({v} は設定用の名前です)"
+text = "--profile-name {name!r} cannot be used ({v} is a reserved name)"
+
+[[m]]
+ja = "{name}: シートがありません"
+text = "{name}: no sheets"
+
+[[m]]
+ja = "ルールを1件も推定できませんでした。--annotated での注釈付けを検討してください。"
+text = "No rule could be inferred. Consider annotating with --annotated."
+
+[[m]]
+ja = "教師シートの読み取りには openpyxl が必要です: pip install openpyxl"
+text = "Reading a teacher sheet requires openpyxl: pip install openpyxl"
+
+[[m]]
+ja = "{name}: 教師ブックを開けません({e})。xlsx / xlsm 形式のブックを指定してください"
+text = "{name}: cannot open the teacher workbook ({e}). Specify an xlsx / xlsm workbook"
+
+[[m]]
+ja = "教師ブックにシート {0!r} がありません。先頭のシート {1!r} を読みます。"
+text = "Sheet {0!r} is not in the teacher workbook. Reading the first sheet {1!r}."
+
+[[m]]
+ja = "タグ @{0} はセルが1つだけです(ラベルと値の両方に付けてください)。無視します。"
+text = "Tag @{0} is on one cell only (put it on both the label and the value). Ignored."
+
+[[m]]
+ja = "タグ @{0} が {1}個のセルに付いています。左上から2つ {2} だけを使い、残りは無視します(ラベルと値の2つに付けてください)。"
+text = "Tag @{0} is on {1} cells. Only the top-left two {2} are used and the rest ignored (put it on the label and the value)."
+
+[[m]]
+ja = "塗りセル({0},{1})の相手が見つかりません。@タグでの明示を検討してください。"
+text = "No partner found for the filled cell ({0},{1}). Consider marking it explicitly with an @tag."
+
+[[m]]
+ja = "#   chozu preview <帳票.xlsx> "
+text = "#   chozu preview <form.xlsx> "
+
+[[m]]
+ja = "セル({0},{1})のコメントに @ がありますが、タグとして読めません: {2!r}(@項目名 または @項目名:L / :V の形で書いてください)"
+text = "The comment on cell ({0},{1}) contains @ but cannot be read as a tag: {2!r} (write @name or @name:L / :V)"
+
+[[m]]
+ja = "未知の正規化戦略 {name!r} (使えるのは: {v})"
+text = "Unknown normalization strategy {name!r} (available: {v})"
+
+[[m]]
+ja = "試行ルールのトレースがありません"
+text = "No trace for the trial rule"
+
+[[m]]
+ja = "ルール: mark={v!r} at={v2} mode={v3} occ={v4} (セクション: {v5})"
+text = "Rule: mark={v!r} at={v2} mode={v3} occ={v4} (section: {v5})"
+
+[[m]]
+ja = "シート {v}枚: 目印が当たった {v2} / 値が取れた {v3}"
+text = "{v} sheets: landmark matched {v2} / value found {v3}"
+
+[[m]]
+ja = "候補数: 0個 {v}枚 / 1個 {v2}枚 / 複数 {v3}枚 (最大 {v4}個)"
+text = "Candidates: 0 on {v} sheets / 1 on {v2} / several on {v3} (max {v4})"
+
+[[m]]
+ja = "値の種類: {v}"
+text = "Distinct values: {v}"
+
+[[m]]
+ja = "--rule はインラインテーブル { mark = ..., at = [...] } です"
+text = "--rule is an inline table { mark = ..., at = [...] }"
+
+[[m]]
+ja = "--section {section!r} がありません (番号 0〜{v} か、名前: {v2})"
+text = "--section {section!r} not found (number 0–{v} or name: {v2})"
+
+[[m]]
+ja = "--replace {name!r}: その name のルールがありません (在るのは: {v})"
+text = "--replace {name!r}: no rule with that name (available: {v})"
+
+[[m]]
+ja = "--replace {0!r}: 同じ name のルールが複数あります({1})。最初の1本を置き換えます"
+text = "--replace {0!r}: several rules have the same name ({1}). Replacing the first one"
+
+[[m]]
+ja = "  {v:>5}枚  {v2!r}"
+text = "  {v:>5} sheets  {v2!r}"
+
+[[m]]
+ja = "今のルール({v!r})との比較: 値が取れた {v2} → {v3}"
+text = "Compared with the current rule ({v!r}): value found {v2} → {v3}"
+
+[[m]]
+ja = "  新たに取れた {v} / 取れなくなった {v2} / 値が変わった {v3} / 同じ {v4}"
+text = "  newly found {v} / no longer found {v2} / value changed {v3} / same {v4}"
+
+[[m]]
+ja = "要確認のシート:"
+text = "Sheets to check:"
+
+[[m]]
+ja = "ルール1本を、設定を書き換えずに全シートで試す"
+text = "Try one rule on all sheets without editing the config"
+
+[[m]]
+ja = "プロファイル名(省略可)。渡すと既存のルール・セクション区切り・正規化方式の下で試す"
+text = "Profile name (optional). If given, the rule is tried with the existing rules, section boundaries and normalization"
+
+[[m]]
+ja = "試すルール。TOMLに書くのと同じインラインテーブル: '{ mark = \"外径$\", at = [0, 2] }'"
+text = "Rule to try, as the same inline table you would write in TOML: '{ mark = \"Length$\", at = [0, 2] }'"
+
+[[m]]
+ja = "目印の正規表現(--rule の代わり)"
+text = "Landmark regex (instead of --rule)"
+
+[[m]]
+ja = "オフセット(--rule の代わり)。例: 0,2 / 0,0,F,1"
+text = "Offsets (instead of --rule). e.g. 0,2 / 0,0,F,1"
+
+[[m]]
+ja = "何番目の一致か"
+text = "Which match to use"
+
+[[m]]
+ja = "ルールを置くセクション(番号 または 名前。既定: 0)"
+text = "Section for the rule (number or name; default: 0)"
+
+[[m]]
+ja = "この name の既存ルールと置き換え、今の結果と比べる"
+text = "Replace the existing rule with this name and compare with the current result"
+
+[[m]]
+ja = "全シートの明細を出す(既定は要確認のシートだけ)"
+text = "Show details for all sheets (default: only sheets to check)"
+
+[[m]]
+ja = "シート明細の上限(既定: {DEFAULT_LIMIT})"
+text = "Maximum number of sheet details (default: {DEFAULT_LIMIT})"
+
+[[m]]
+ja = "プロファイルを渡さないときの正規化方式"
+text = "Normalization when no profile is given"
+
+[[m]]
+ja = "--rule をTOMLとして読めません: {e}\n  例: --rule '{{ mark = \"外径$\", at = [0, 2] }}'"
+text = "Cannot read --rule as TOML: {e}\n  e.g. --rule '{{ mark = \"Length$\", at = [0, 2] }}'"
+
+[[m]]
+ja = "セクション{s}の{v}番目"
+text = "{v}th in section {s}"
+
+[[m]]
+ja = "--replace にはプロファイルの指定が必要です"
+text = "--replace requires a profile"
+
+[[m]]
+ja = "シートがありません: {missing}"
+text = "Sheet not found: {missing}"
+
+[[m]]
+ja = " (今: {v!r})"
+text = " (now: {v!r})"
+
+[[m]]
+ja = "  {v}: {v2} 候補{v3} 値={v4!r}{extra}"
+text = "  {v}: {v2} candidates {v3} value={v4!r}{extra}"
+
+[[m]]
+ja = "試すルールがありません。--rule '{ mark = ..., at = [...] }' か、--mark と --at を指定してください"
+text = "No rule to try. Give --rule '{ mark = ..., at = [...] }', or --mark and --at"
+
+[[m]]
+ja = "ジョブ失敗: {0}"
+text = "Job failed: {0}"
+
+[[m]]
+ja = "0.000123 → 0.0001(桁が消える)"
+text = "0.000123 → 0.0001 (digits lost)"
+
+[[m]]
+ja = "0.5 → 0(値が消える)"
+text = "0.5 → 0 (value lost)"
+
+[[m]]
+ja = "mode=\"date\" を使うべき対象"
+text = "should use mode=\"date\""
+
+[[m]]
+ja = "ロケール/通貨指定"
+text = "locale / currency"
+
+[[m]]
+ja = "不明"
+text = "unknown"
+
+[[m]]
+ja = "丸めのみ・非適用"
+text = "rounding only, not applied"
+
+[[m]]
+ja = "再現済み"
+text = "reproduced"
+
+[[m]]
+ja = "再現済み(数値)"
+text = "reproduced (numeric)"
+
+[[m]]
+ja = "分数表記"
+text = "fraction"
+
+[[m]]
+ja = "和暦"
+text = "Japanese era"
+
+[[m]]
+ja = "影響なし"
+text = "no effect"
+
+[[m]]
+ja = "指定が無視される"
+text = "ignored"
+
+[[m]]
+ja = "指数表記"
+text = "exponent"
+
+[[m]]
+ja = "日付が壊れた文字列になる"
+text = "the date becomes a broken string"
+
+[[m]]
+ja = "日付書式"
+text = "date format"
+
+[[m]]
+ja = "時刻書式"
+text = "time format"
+
+[[m]]
+ja = "記号が落ちる"
+text = "the symbol is dropped"
+
+[[m]]
+ja = "配置指定"
+text = "alignment"
+
+[[m]]
+ja = "非適用(解釈できない)"
+text = "not applied (cannot parse)"

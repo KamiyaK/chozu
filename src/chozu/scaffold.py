@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Optional
 
 from chozu import core
+from chozu.i18n import tr
 
 logger = logging.getLogger("chozu")
 
@@ -183,17 +184,20 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
         from openpyxl import load_workbook
     except ImportError as e:  # pragma: no cover
         raise ImportError(
-            "教師シートの読み取りには openpyxl が必要です: "
-            "pip install openpyxl") from e
+            tr(("教師シートの読み取りには openpyxl が必要です: pip "
+                "install openpyxl"))) from e
 
     if not Path(teacher_path).is_file():
-        raise core.SheetError(f"教師ブックがありません: {teacher_path}")
+        raise core.SheetError(tr("教師ブックがありません: {teacher_path}",
+                                 teacher_path=teacher_path))
     try:
         wb = load_workbook(teacher_path)
     except Exception as e:
         raise core.SheetError(
-            f"{Path(teacher_path).name}: 教師ブックを開けません({e})。"
-            "xlsx / xlsm 形式のブックを指定してください") from e
+            tr(("{name}: 教師ブックを開けません({e})。xlsx "
+                "/ xlsm 形式のブックを指定してください"),
+               name=Path(teacher_path).name,
+               e=e)) from e
     # 教師シートは、雛形の元にするシートと同じものを読む。以前は名前を
     # 省略すると「最後に開いていたシート」を読んでおり、元のブックの
     # 「先頭シート」とずれることがあった(セクション判定と注釈が別のシート
@@ -203,8 +207,8 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
     else:
         ws = wb.worksheets[0]
         if sheet:
-            logger.warning("教師ブックにシート %r がありません。先頭の"
-                           "シート %r を読みます。", sheet, ws.title)
+            logger.warning(tr(("教師ブックにシート {0!r} がありません。先頭のシート "
+                               "{1!r} を読みます。"), sheet, ws.title))
     sections = _detect_sections(index)
 
     tags: dict[str, list[tuple[int, int]]] = {}
@@ -221,10 +225,10 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
                     # 黙って無視すると「タグを付けたのに項目が出ない」理由が
                     # 分からない。読めなかったことを知らせる。
                     logger.warning(
-                        "セル(%d,%d)のコメントに @ がありますが、タグとして"
-                        "読めません: %r(@項目名 または @項目名:L / :V の形で"
-                        "書いてください)", cell.row, cell.column,
-                        text.strip()[:40])
+                        tr("セル({0},{1})のコメントに @ がありますが、タグとして"
+                           "読めません: {2!r}(@項目名 または @項目名:L / :V の形で"
+                           "書いてください)", cell.row, cell.column,
+                           text.strip()[:40]))
             fill = cell.fill
             if (fill is not None and fill.patternType == "solid"
                     and getattr(fill.fgColor, "rgb", None)
@@ -243,15 +247,15 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
 
     for tag, cells in sorted(tags.items()):
         if len(cells) < 2:
-            logger.warning("タグ @%s はセルが1つだけです(ラベルと値の"
-                           "両方に付けてください)。無視します。", tag)
+            logger.warning(tr(("タグ @{0} はセルが1つだけです(ラベルと値の両方に付けてください)"
+                               "。無視します。"), tag))
             continue
         if len(cells) > 2:
             logger.warning(
-                "タグ @%s が %d個のセルに付いています。左上から2つ %s だけを"
-                "使い、残りは無視します(ラベルと値の2つに付けてください)。",
-                tag, len(cells),
-                ", ".join(f"({r},{c})" for r, c, _ in sorted(cells)[:2]))
+                tr("タグ @{0} が {1}個のセルに付いています。左上から2つ {2} "
+                   "だけを使い、残りは無視します(ラベルと値の2つに付けて"
+                   "ください)。", tag, len(cells),
+                   ", ".join(f"({r},{c})" for r, c, _ in sorted(cells)[:2])))
         cells = sorted(cells)[:2]
         # ラベル/値の役割決定: ①:L/:V明示 ②非文字列は値
         # ③日本語比率が高い方がラベル ④同点なら左上がラベル
@@ -302,8 +306,7 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
                     partner = (r2, c)
                     break
         if partner is None:
-            logger.warning("塗りセル(%d,%d)の相手が見つかりません。"
-                           "@タグでの明示を検討してください。", r, c)
+            logger.warning(tr("塗りセル({0},{1})の相手が見つかりません。@タグでの明示を検討してください。", r, c))
             continue
         label = core.normalize_keep_kana(str(ws.cell(r, c).value or ""))
         rules.append(InferredRule(
@@ -355,14 +358,17 @@ def emit_toml(profile_name: str, sections: list,
         sections = [(NO_SECTION_HEADER, 1, 0)]
         max_sec = 1
     lines = [
-        "# chozu init による自動生成。推定を含むため、必ず",
-        "#   chozu preview <帳票.xlsx> " + profile_name +
-        " --toml <このファイル>",
-        "# で答え合わせしてから使うこと。",
+        tr("# chozu init による自動生成。推定を含むため、必ず"),
+        tr("#   chozu preview <帳票.xlsx> ") + profile_name +
+        tr(" --toml <このファイル>"),
+        tr("# で答え合わせしてから使うこと。"),
         "#",
-        "# v4形式(mark=目印, at=相対位置, name=項目名)。列見出しは name を",
-        "# 使う。別名にしたい場合は column を足す。mode の既定は \"text\"、",
-        "# occ の既定は 1、required の既定は true(いずれも省略可)。",
+        tr(("# v4形式(mark=目印, at=相対位置, name=項目名)"
+            "。列見出しは name を")),
+        tr(("# 使う。別名にしたい場合は column を足す。mode "
+            "の既定は \"text\"、")),
+        tr(("# occ の既定は 1、required の既定は true(いずれも省略可)"
+            "。")),
         "",
         "[ini]",
         "schema_version = 4",
@@ -371,19 +377,17 @@ def emit_toml(profile_name: str, sections: list,
         "section_headers = [",
     ]
     if no_sections:
-        lines.append("  # セクション見出し(「1.」などで始まる行)を検出できません"
-                     "でした。")
-        lines.append("  # 見出しは1つ以上必要なので、一致しない仮の見出しを"
-                     "置いています。")
-        lines.append("  # 帳票に区切りがあれば、その見出しの文字列に書き換えて"
-                     "ください。")
+        lines.append(tr("  # セクション見出し(「1.」などで始まる行)を検出できませんでした。"))
+        lines.append(tr("  # 見出しは1つ以上必要なので、一致しない仮の見出しを置いています。"))
+        lines.append(tr("  # 帳票に区切りがあれば、その見出しの文字列に書き換えてください。"))
     for text, n, _r in sections:
         lines.append(f'  ["{_toml_str(text)}", {n}],')
     lines.append("]")
-    lines.append("# output_columns は省略(rules の name / column から自動生成)")
+    lines.append(tr(("# output_columns は省略(rules の name "
+                     "/ column から自動生成)")))
     lines.append("rules = [")
     for sec in range(max_sec + 1):
-        lines.append(f"  [ # セクション{sec}")
+        lines.append(tr("  [ # セクション{sec}", sec=sec))
         for ir in rules:
             if ir.section != sec:
                 continue
@@ -406,12 +410,12 @@ def emit_toml(profile_name: str, sections: list,
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        description="chozu init — 設定TOMLの雛形生成(要プレビュー確認)")
-    ap.add_argument("excel", help="対象の帳票Excel")
-    ap.add_argument("--sheet", default=None, help="対象シート(省略時は先頭)")
+        description=tr("chozu init — 設定TOMLの雛形生成(要プレビュー確認)"))
+    ap.add_argument("excel", help=tr("対象の帳票Excel"))
+    ap.add_argument("--sheet", default=None, help=tr("対象シート(省略時は先頭)"))
     ap.add_argument("--annotated", default=None,
-                    help="教師シート(塗り/@タグ注釈付きのコピー)")
-    ap.add_argument("--profile-name", default="NEW", help="プロファイル名")
+                    help=tr("教師シート(塗り/@タグ注釈付きのコピー)"))
+    ap.add_argument("--profile-name", default="NEW", help=tr("プロファイル名"))
     ap.add_argument("-o", "--out", default="profile_draft.toml")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -420,12 +424,14 @@ def main(argv=None) -> int:
     if (not name.strip() or name in core.RESERVED_TABLES
             or any(ord(ch) < 0x20 for ch in name)):
         raise core.ProfileError(
-            f"--profile-name {name!r} は使えません"
-            f"({', '.join(sorted(core.RESERVED_TABLES))} は設定用の名前です)")
+            tr(("--profile-name {name!r} は使えません({v} "
+                "は設定用の名前です)"),
+               name=name,
+               v=', '.join(sorted(core.RESERVED_TABLES))))
     out_path = core.guard_output(args.out, args.excel, args.annotated)
     reader = core.WorkbookReader(args.excel, need_formats=False)
     if not reader.sheet_names:
-        raise core.SheetError(f"{Path(args.excel).name}: シートがありません")
+        raise core.SheetError(tr("{name}: シートがありません", name=Path(args.excel).name))
     sheet = args.sheet or reader.sheet_names[0]
     index = reader.sheet_index(sheet)
 
@@ -435,18 +441,18 @@ def main(argv=None) -> int:
         sections, rules = infer_plain(index)
 
     if not rules:
-        logger.error("ルールを1件も推定できませんでした。"
-                     "--annotated での注釈付けを検討してください。")
+        logger.error(tr(("ルールを1件も推定できませんでした。--annotated "
+                         "での注釈付けを検討してください。")))
         return 1
 
     text = emit_toml(args.profile_name, sections, rules)
     out_path.write_text(text, encoding="utf-8")
     n_tag = sum(1 for r in rules if r.source.startswith("タグ"))
-    logger.info("生成: %s (セクション%d / ルール%d件: タグ%d・推定%d)",
-                args.out, len(sections), len(rules), n_tag,
-                len(rules) - n_tag)
-    logger.info("次: chozu check %s → chozu preview %s %s --toml %s",
-                args.out, args.excel, args.profile_name, args.out)
+    logger.info(tr("生成: {0} (セクション{1} / ルール{2}件: タグ{3}・推定{4})",
+                   args.out, len(sections), len(rules), n_tag,
+                   len(rules) - n_tag))
+    logger.info(tr(("次: chozu check {0} → chozu preview "
+                    "{1} {2} --toml {3}"), args.out, args.excel, args.profile_name, args.out))
     return 0
 
 

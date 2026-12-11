@@ -20,6 +20,7 @@ import tomllib
 from pathlib import Path
 
 from chozu import core
+from chozu.i18n import tr
 
 
 class Message(tuple):
@@ -96,9 +97,11 @@ def regex_findings(pattern: str) -> "list[tuple[str, str, list[dict]]]":
             alt = "|".join(c for c in cls.split("|") if c)
             notes.append((
                 "regex-pipe-in-class",
-                f"文字クラス [{cls}] の中の '|' は交替ではなく"
-                f"「'|' という1文字」です。"
-                f"「いずれか」を意図しているなら ({alt}) と書きます",
+                tr(("文字クラス [{cls}] の中の '|' は交替ではなく「'|' "
+                    "という1文字」です。「いずれか」を意図しているなら ({alt})"
+                    " と書きます"),
+                   cls=cls,
+                   alt=alt),
                 [_set_mark(pattern,
                            pattern.replace(f"[{cls}]", f"({alt})", 1))]))
 
@@ -109,12 +112,12 @@ def regex_findings(pattern: str) -> "list[tuple[str, str, list[dict]]]":
         head, tail = pattern[:m.start()], pattern[m.end():]
         notes.append((
             "regex-star-after-char",
-            f"'{ch}*' は「{ch} の0回以上の繰り返し」です。"
-            f"「以降は任意」を意図しているなら '{ch}.*'、"
-            f"文字としての '*' なら '\\*' と書きます",
-            [_set_mark(pattern, f"{head}{ch}.*{tail}", "以降は任意"),
+            tr(("'{ch}*' は「{ch} の0回以上の繰り返し」です。「以降は任意」を意図しているなら "
+                "'{ch}.*'、文字としての '*' なら '\\*' と書きます"),
+               ch=ch),
+            [_set_mark(pattern, f"{head}{ch}.*{tail}", tr("以降は任意")),
              _set_mark(pattern, f"{head}{ch}\\*{tail}",
-                       "文字としての *")]))
+                       tr("文字としての *"))]))
 
     return notes
 
@@ -183,7 +186,7 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
 
     # 1) TOML構文
     if not Path(toml_path).is_file():
-        _err(msgs, "(file)", f"ファイルがありません: {toml_path}",
+        _err(msgs, "(file)", tr("ファイルがありません: {toml_path}", toml_path=toml_path),
              "file-not-found")
         return msgs
     try:
@@ -197,38 +200,41 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
     # 2) スキーマバージョン
     ver = core.read_schema_version(params)
     if ver is None:
-        _warn(msgs, "[ini]", "schema_version がありません"
-              f"(v{core.SUPPORTED_SCHEMA} とみなされます)",
+        _warn(msgs, "[ini]", tr(("schema_version がありません(v{SUPPORTED_SCHEMA} "
+                                 "とみなされます)"),
+                                SUPPORTED_SCHEMA=core.SUPPORTED_SCHEMA),
               "schema-version-missing",
               [{"action": "set_key", "table": "ini", "key": "schema_version",
                 "new": core.SUPPORTED_SCHEMA}])
     elif isinstance(ver, bool) or not isinstance(ver, (int, float)):
-        _err(msgs, "[ini]", f"schema_version は整数で書きます: {ver!r}",
+        _err(msgs, "[ini]", tr("schema_version は整数で書きます: {ver!r}", ver=ver),
              "schema-version-unsupported",
              [{"action": "set_key", "table": "ini", "key": "schema_version",
                "new": core.SUPPORTED_SCHEMA}])
     elif ver > core.SUPPORTED_SCHEMA:
-        _err(msgs, "[ini]", f"schema_version {ver} は未対応"
-             f"(対応: {core.SUPPORTED_SCHEMA} 以下)",
+        _err(msgs, "[ini]", tr(("schema_version {ver} は未対応(対応: "
+                                "{SUPPORTED_SCHEMA} 以下)"),
+                               ver=ver,
+                               SUPPORTED_SCHEMA=core.SUPPORTED_SCHEMA),
              "schema-version-unsupported")
 
     profiles = [k for k in params if k not in core.RESERVED_TABLES]
     if not profiles:
-        _err(msgs, "(root)", "プロファイルが1つも定義されていません",
+        _err(msgs, "(root)", tr("プロファイルが1つも定義されていません"),
              "no-profiles")
 
     for name in profiles:
         table = params[name]
         where = f"[{name}]"
         if not isinstance(table, dict):
-            _err(msgs, where, "テーブルではありません", "profile-not-table")
+            _err(msgs, where, tr("テーブルではありません"), "profile-not-table")
             continue
 
         # 3) 未知キー(タイプミス検出)
         for key in table:
             if key not in core.KNOWN_PROFILE_KEYS:
                 near = _closest(key, core.KNOWN_PROFILE_KEYS)
-                _warn(msgs, where, f"未知のキー {key!r}(タイプミス?)",
+                _warn(msgs, where, tr("未知のキー {key!r}(タイプミス?)", key=key),
                       "unknown-key",
                       [{"action": "rename_key", "old": key, "new": near}]
                       if near else None)
@@ -256,15 +262,14 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
         for cname in profile.conditions:
             if cname not in used_conds:
                 _warn(msgs, f"{where}.when.{cname}",
-                      "定義されていますが、どのルールからも参照されていません",
+                      tr("定義されていますが、どのルールからも参照されていません"),
                       "condition-unused")
         for cname, cond in profile.conditions.items():
             if cond.is_composite:
                 continue
             if cond.equals == "" or (cond.in_ and "" in cond.in_):
                 _warn(msgs, f"{where}.when.{cname}",
-                      "空文字との比較は常に不成立です"
-                      "(値なしの場合は条件不成立として扱われるため)",
+                      tr("空文字との比較は常に不成立です(値なしの場合は条件不成立として扱われるため)"),
                       "condition-empty-compare")
 
         # 5b) name の重複検査
@@ -283,16 +288,21 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
             where_list = ", ".join(locs)
             if nm in cond_targets:
                 _err(msgs, where,
-                     f"name {nm!r} が {len(locs)}個のルールで重複しています"
-                     f"({where_list})。when から参照されているため、"
-                     f"どの値で条件を判定するか決まりません。"
-                     f"それぞれ固有の name を付けてください",
+                     tr(("name {nm!r} が {v}個のルールで重複しています({where_list})"
+                         "。when から参照されているため、どの値で条件を判定するか決まりません。"
+                         "それぞれ固有の name を付けてください"),
+                        nm=nm,
+                        v=len(locs),
+                        where_list=where_list),
                      "name-duplicate-in-condition")
             else:
                 _warn(msgs, where,
-                      f"name {nm!r} が {len(locs)}個のルールで重複しています"
-                      f"({where_list})。CSVの列が見分けにくくなります"
-                      f"(列名だけ分けたい場合は column を使えます)",
+                      tr(("name {nm!r} が {v}個のルールで重複しています({where_list})"
+                          "。CSVの列が見分けにくくなります(列名だけ分けたい場合は "
+                          "column を使えます)"),
+                         nm=nm,
+                         v=len(locs),
+                         where_list=where_list),
                       "name-duplicate")
 
         # 5c) 条件が参照する name が存在するか(タイプミス検出)
@@ -303,8 +313,9 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
             if cond.rule not in all_names:
                 near = _closest(cond.rule, all_names)
                 _err(msgs, f"{where}.when.{cname}",
-                     f"rule = {cond.rule!r} に一致するルールがありません"
-                     f"(name のタイプミス?)",
+                     tr(("rule = {rule!r} に一致するルールがありません(name "
+                         "のタイプミス?)"),
+                        rule=cond.rule),
                      "condition-rule-missing",
                      [{"action": "set_condition_key", "condition": cname,
                        "key": "rule", "old": cond.rule, "new": near}]
@@ -314,8 +325,9 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
         n_sections = profile.max_section + 1
         if len(profile.rules) != n_sections:
             _warn(msgs, where,
-                  f"rules グループ数({len(profile.rules)}) ≠ "
-                  f"セクション数({n_sections})",
+                  tr("rules グループ数({v}) ≠ セクション数({n_sections})",
+                     v=len(profile.rules),
+                     n_sections=n_sections),
                   "section-count-mismatch")
         seen: set[tuple] = set()
         for gi, group in enumerate(profile.rules):
@@ -324,20 +336,20 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
                 key = (gi, rule.pattern, rule.name, rule.offsets,
                        rule.mode, rule.occurrence)
                 if key in seen:
-                    _warn(msgs, loc, f"完全重複ルール: {rule.pattern!r}",
+                    _warn(msgs, loc, tr("完全重複ルール: {pattern!r}", pattern=rule.pattern),
                           "rule-duplicate", [{"action": "remove_rule"}],
                           _about(rule))
                 seen.add(key)
                 for pos, ofs in enumerate(rule.offsets[:4]):
                     if ofs == "F" and pos < 2:
                         _warn(msgs, loc,
-                              '"F" は終端側(3・4番目)での使用を想定',
+                              tr("\"F\" は終端側(3・4番目)での使用を想定"),
                               "offset-open-start", rule=_about(rule))
                     elif not isinstance(ofs, int) and ofs != "F":
-                        _err(msgs, loc, f"オフセットが不正: {ofs!r}",
+                        _err(msgs, loc, tr("オフセットが不正: {ofs!r}", ofs=ofs),
                              "offset-invalid", rule=_about(rule))
                 if rule.mode == core.MODE_RANGE and len(rule.offsets) < 4:
-                    _err(msgs, loc, "範囲連結モードはオフセット4要素が必要",
+                    _err(msgs, loc, tr("範囲連結モードはオフセット4要素が必要"),
                          "range-offsets-short", rule=_about(rule))
                 for code, note, fixes in regex_findings(rule.pattern):
                     _warn(msgs, loc, note, code, fixes, _about(rule))
@@ -345,11 +357,16 @@ def check_messages(toml_path: Path) -> "list[tuple[str, str, str]]":
             for ri, rj, label in prefix_shadows(group):
                 rule = group[ri]
                 _warn(msgs, f"{where} rules[{gi}][{ri}]",
-                      f"目印 {rule.pattern!r} は、rules[{gi}][{rj}] の"
-                      f"ラベル {label!r} にも前方一致します。そのセルが先に"
-                      f"現れるシートでは {rule.name!r} が別項目の値を取ります"
-                      f"(NGにはなりません)。このラベルだけに当てるなら "
-                      f"{rule.pattern + '$'!r} と書きます",
+                      tr(("目印 {pattern!r} は、rules[{gi}][{rj}] "
+                          "のラベル {label!r} にも前方一致します。そのセルが先に現れるシートでは "
+                          "{name!r} が別項目の値を取ります(NGにはなりません)"
+                          "。このラベルだけに当てるなら {v!r} と書きます"),
+                         pattern=rule.pattern,
+                         gi=gi,
+                         rj=rj,
+                         label=label,
+                         name=rule.name,
+                         v=rule.pattern + '$'),
                       "mark-prefix-shadow",
                       [_set_mark(rule.pattern, rule.pattern + "$")],
                       _about(rule))
@@ -451,7 +468,11 @@ def check(toml_path: Path) -> int:
     warns = len(msgs) - errors
     for level, where, text in msgs:
         print(f"{level:5s} {where} {text}")
-    print(f"--- {toml_path.name}: エラー {errors}件 / 警告 {warns}件 ---")
+    print(tr(("--- {name}: エラー {errors}件 / 警告 "
+              "{warns}件 ---"),
+             name=toml_path.name,
+             errors=errors,
+             warns=warns))
     return errors
 
 
@@ -466,12 +487,14 @@ def resolve(toml_path: Path, profile_name: str) -> int:
     except (ValueError, KeyError) as e:
         print(f"ERROR: {e}")
         return 1
-    print(f"# 実効プロファイル: [{profile_name}] "
-          f"(include展開済み / {toml_path.name})")
+    print(tr(("# 実効プロファイル: [{profile_name}] (include展開済み "
+              "/ {name})"),
+             profile_name=profile_name,
+             name=toml_path.name))
     for gi, group in enumerate(prof.rules):
         name = (prof.section_names[gi]
                 if gi < len(prof.section_names) else str(gi))
-        print(f"\n[セクション{gi}] {name}  ({len(group)}ルール)")
+        print(tr("\n[セクション{gi}] {name}  ({v}ルール)", gi=gi, name=name, v=len(group)))
         for rule in group:
             src = prof.provenance.get(id(rule), f"[{profile_name}]")
             print(f"  {rule.pattern!r:40s} mode:{rule.mode} "
@@ -484,7 +507,7 @@ def fmt(toml_path: Path, diff_only: bool = False) -> int:
     """taplo で整形する。taplo未導入なら案内を出す。"""
     exe = shutil.which("taplo")
     if exe is None:
-        print("ERROR: taplo が見つかりません。以下でインストールしてください:")
+        print(tr("ERROR: taplo が見つかりません。以下でインストールしてください:"))
         print('    pip install "chozu[fmt]"')
         return 1
     args = [exe, "fmt", str(toml_path)]
@@ -495,25 +518,25 @@ def fmt(toml_path: Path, diff_only: bool = False) -> int:
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
     if proc.returncode == 0 and not diff_only:
-        print(f"整形完了: {toml_path}")
+        print(tr("整形完了: {toml_path}", toml_path=toml_path))
     return proc.returncode
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="chozu 設定TOMLの検証/整形")
+    ap = argparse.ArgumentParser(description=tr("chozu 設定TOMLの検証/整形"))
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p_check = sub.add_parser("check", help="検証")
+    p_check = sub.add_parser("check", help=tr("検証"))
     p_check.add_argument("toml")
     p_check.add_argument("--resolve", metavar="PROFILE", default=None,
-                         help="include展開後の実効プロファイルを表示")
+                         help=tr("include展開後の実効プロファイルを表示"))
     p_check.add_argument("--format", choices=("text", "json"), default="text",
-                         help="出力形式(既定: text)。json は機械処理向け")
+                         help=tr("出力形式(既定: text)。json は機械処理向け"))
     p_check.add_argument("--indent", action="store_true",
-                         help="--format json を整形して出力する")
-    p_fmt = sub.add_parser("fmt", help="taploで整形")
+                         help=tr("--format json を整形して出力する"))
+    p_fmt = sub.add_parser("fmt", help=tr("taploで整形"))
     p_fmt.add_argument("toml")
     p_fmt.add_argument("--diff", action="store_true",
-                       help="上書きせず差分のみ表示")
+                       help=tr("上書きせず差分のみ表示"))
     args = ap.parse_args(argv)
 
     if args.cmd == "check":

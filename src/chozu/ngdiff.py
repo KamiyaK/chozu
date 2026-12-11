@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from chozu import core, trace_json
+from chozu.i18n import tr
 
 #: 出力形式の版。
 SCHEMA_VERSION = 1
@@ -117,53 +118,63 @@ def format_text(d: dict) -> str:
     r, f = d["regressions"], d["fixes"]
     o, n = d["old"]["total"], d["new"]["total"]
     lines = [
-        f"必須NG: {o['required']} → {n['required']}"
-        f"   任意NG: {o['optional']} → {n['optional']}"
-        f"   余りセル: {o['unused']} → {n['unused']}",
-        f"悪化: 必須 {r['required']} / 任意 {r['optional']} / "
-        f"余りセル {r['unused']}",
-        f"改善: 必須 {f['required']} / 任意 {f['optional']} / "
-        f"余りセル {f['unused']}",
-        f"変わらず: {d['common']}",
+        tr(("必須NG: {v} → {v2}   任意NG: {v3} "
+            "→ {v4}   余りセル: {v5} → {v6}"),
+           v=o['required'],
+           v2=n['required'],
+           v3=o['optional'],
+           v4=n['optional'],
+           v5=o['unused'],
+           v6=n['unused']),
+        tr("悪化: 必須 {v} / 任意 {v2} / 余りセル {v3}",
+           v=r['required'],
+           v2=r['optional'],
+           v3=r['unused']),
+        tr("改善: 必須 {v} / 任意 {v2} / 余りセル {v3}",
+           v=f['required'],
+           v2=f['optional'],
+           v3=f['unused']),
+        tr("変わらず: {v}", v=d['common']),
     ]
     if d["same_config"]:
-        lines.append("注意: 2つは同じ設定で出した結果です"
-                     "(差分は入力の違いによるものです)")
+        lines.append(tr("注意: 2つは同じ設定で出した結果です(差分は入力の違いによるものです)"))
     if d["by_item"]:
-        lines.append("項目ごと(悪化 / 改善):")
+        lines.append(tr("項目ごと(悪化 / 改善):"))
         for it in d["by_item"]:
             lines.append(f"  {it['name']}: +{it['regressions']} / "
                          f"-{it['fixes']}")
     shown = [x for x in d["regression_records"] if x["ng_type"] != "UNUSED"]
     if shown:
-        lines.append("悪化した項目:")
+        lines.append(tr("悪化した項目:"))
         for x in shown[:30]:
             lines.append(f"  {x['sheet']}: {x['name']} {x['ng_type']} "
                          f"({x['pattern']})")
         if len(shown) > 30 or d["truncated"]:
-            lines.append("  …(全件は --format json)")
+            lines.append(tr("  …(全件は --format json)"))
     return "\n".join(lines)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="chozu diff",
-        description="2つのNGレポート(_ng.csv)を比べ、改善と悪化を出す。"
-                    "2つは同じ入力から作ったものであること")
-    ap.add_argument("old", help="直す前の _ng.csv")
-    ap.add_argument("new", help="直した後の _ng.csv")
+        description=tr(("2つのNGレポート(_ng.csv)を比べ、改善と悪化を出す。"
+                        "2つは同じ入力から作ったものであること")))
+    ap.add_argument("old", help=tr("直す前の _ng.csv"))
+    ap.add_argument("new", help=tr("直した後の _ng.csv"))
     ap.add_argument("--format", choices=("text", "json"), default="text")
     ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
-                    help=f"明細の上限(悪化・改善それぞれ。既定: {DEFAULT_LIMIT})")
-    ap.add_argument("--all", action="store_true", help="明細を全件出す")
+                    help=tr("明細の上限(悪化・改善それぞれ。既定: {DEFAULT_LIMIT})",
+                            DEFAULT_LIMIT=DEFAULT_LIMIT))
+    ap.add_argument("--all", action="store_true", help=tr("明細を全件出す"))
     ap.add_argument("--fail-on", choices=("regression", "any"), default=None,
-                    help=f"regression: 必須NGの悪化があれば終了コード"
-                         f"{core.EXIT_NG}。any: 任意NGの悪化も含める")
+                    help=tr(("regression: 必須NGの悪化があれば終了コード{EXIT_NG}。"
+                             "any: 任意NGの悪化も含める"),
+                            EXIT_NG=core.EXIT_NG))
     args = ap.parse_args(argv)
 
     for p in (args.old, args.new):
         if not Path(p).is_file():
-            raise core.ChozuError(f"ファイルがありません: {p}")
+            raise core.ChozuError(tr("ファイルがありません: {p}", p=p))
     d = compare(args.old, args.new, limit=None if args.all else args.limit)
     if args.format == "json":
         trace_json.print_json(d, indent=True)

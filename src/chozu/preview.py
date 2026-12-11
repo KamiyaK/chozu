@@ -37,6 +37,7 @@ from typing import Optional
 
 from chozu import core
 from chozu.i18n import t
+from chozu.i18n import tr
 
 logger = logging.getLogger("chozu")
 
@@ -704,8 +705,10 @@ def collect_traces(excel_path, profile_name, toml_path,
     else:
         if which not in SELECT_MODES:
             raise ValueError(
-                f"which が不正です: {which!r} "
-                f"(指定できるのは {', '.join(SELECT_MODES)} かシート名のリスト)")
+                tr(("which が不正です: {which!r} (指定できるのは "
+                    "{v} かシート名のリスト)"),
+                   which=which,
+                   v=', '.join(SELECT_MODES)))
         targets = [s for s in reader.sheet_names if s not in skip]
         select = which
 
@@ -770,8 +773,10 @@ def build_previews(excel_path, profile_name, toml_path,
         # 各シートのトレースを見る _wanted() が行う。
         if which not in SELECT_MODES:
             raise ValueError(
-                f"which が不正です: {which!r} "
-                f"(指定できるのは {', '.join(SELECT_MODES)} かシート名のリスト)")
+                tr(("which が不正です: {which!r} (指定できるのは "
+                    "{v} かシート名のリスト)"),
+                   which=which,
+                   v=', '.join(SELECT_MODES)))
         reader = core.WorkbookReader(
             excel_path, need_formats=profile.uses_format_mode,
             **profile.read_limits)
@@ -822,47 +827,50 @@ def build_previews(excel_path, profile_name, toml_path,
                 if progress is not None:
                     progress(done, total, ch[-1] if ch else "")
 
-    logger.info("プレビュー生成: %d件 → %s (workers=%d)",
-                len(written), out_dir, workers)
+    logger.info(tr("プレビュー生成: {0}件 → {1} (workers={2})", len(written), out_dir, workers))
     return written
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="chozu 抽出プレビュー")
+    ap = argparse.ArgumentParser(description=tr("chozu 抽出プレビュー"))
     ap.add_argument("excel")
     ap.add_argument("profile")
     ap.add_argument("--toml", default=core.DEFAULT_TOML,
-                    help=f"設定TOMLファイル(既定: {core.DEFAULT_TOML})")
-    ap.add_argument("--sheet", default=None, help="対象シート(省略時は先頭)")
-    ap.add_argument("--all", action="store_true", help="全シートを一括生成")
-    ap.add_argument("--ng", action="store_true", help="NGシートのみ一括生成")
+                    help=tr("設定TOMLファイル(既定: {DEFAULT_TOML})",
+                            DEFAULT_TOML=core.DEFAULT_TOML))
+    ap.add_argument("--sheet", default=None, help=tr("対象シート(省略時は先頭)"))
+    ap.add_argument("--all", action="store_true", help=tr("全シートを一括生成"))
+    ap.add_argument("--ng", action="store_true", help=tr("NGシートのみ一括生成"))
     ap.add_argument("--unused", action="store_true",
-                    help="未使用セル(取りこぼし候補)のあるシートのみ一括生成")
+                    help=tr("未使用セル(取りこぼし候補)のあるシートのみ一括生成"))
     ap.add_argument("--ng-unused", action="store_true",
-                    help="NG または 未使用セルのあるシートを一括生成")
+                    help=tr("NG または 未使用セルのあるシートを一括生成"))
     # 既定値は使う場所で補う(None のままなら「指定されなかった」と分かる)
     ap.add_argument("-o", "--out", default=None,
-                    help="単一シート時の出力ファイル(既定: preview.html)。"
-                         "--format json/jsonl ではトレースの出力ファイル")
+                    help=tr(("単一シート時の出力ファイル(既定: preview.html)"
+                             "。--format json/jsonl ではトレースの出力ファイル")))
     ap.add_argument("--out-dir", default=None,
-                    help="一括生成時の出力ディレクトリ(既定: ./out/preview)。"
-                         "--format json/jsonl では、-o を省略したときに "
-                         "trace.json(l) を置くディレクトリ")
+                    help=tr(("一括生成時の出力ディレクトリ(既定: ./out/preview)"
+                             "。--format json/jsonl では、-o を省略したときに "
+                             "trace.json(l) を置くディレクトリ")))
     ap.add_argument("--workers", type=int, default=None,
-                    help="並列プロセス数(既定: 自動 / 1で逐次)")
+                    help=tr("並列プロセス数(既定: 自動 / 1で逐次)"))
     ap.add_argument("--suggest", action="store_true",
-                    help="NG1のニアミス提案と、取れなかったセクション見出しの"
-                         "ニアミス提案を表示(推定のため誤検出あり)。"
-                         "--format json/jsonl ではトレースに含める")
+                    help=tr(("NG1のニアミス提案と、取れなかったセクション見出しのニアミス提案を表示(推定のため誤検出あり)"
+                             "。--format json/jsonl ではトレースに含める")))
     ap.add_argument("--lang", default=None,
-                    help="プレビュー画面文言の言語(既定: 表示言語と同じ。ja/en)")
+                    help=tr("メッセージとプレビュー画面の言語(ja/en)。"
+                         "省略時、メッセージは環境変数 CHOZU_LANG か OS の言語、"
+                         "プレビュー画面は CHOZU_LANG か ja"))
     ap.add_argument("--format", choices=("html", "json", "jsonl"),
                     default="html",
-                    help="出力形式(既定: html)。json/jsonl は色や配置に"
-                         "符号化しない素のトレースで、機械処理向け")
+                    help=tr(("出力形式(既定: html)。json/jsonl は色や配置に符号化しない素のトレースで、"
+                             "機械処理向け")))
     ap.add_argument("--indent", action="store_true",
-                    help="--format json のとき整形して出力する(人が読む用)")
+                    help=tr("--format json のとき整形して出力する(人が読む用)"))
     args = ap.parse_args(argv)
+    from chozu.i18n import output_language
+    out_lang = output_language(args.lang)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     if args.format in ("json", "jsonl"):
@@ -875,7 +883,7 @@ def main(argv=None) -> int:
         if args.out is not None:
             core.guard_output(args.out, args.excel, args.toml)
         recs = collect_traces(args.excel, args.profile, args.toml,
-                              which=which, sheets=sheets, lang=args.lang,
+                              which=which, sheets=sheets, lang=out_lang,
                               suggest=args.suggest)
         # 出力先: -o が最優先。無ければ --out-dir の中、どちらも無ければ
         # カレント。以前は --out-dir を指定しても無視してカレントに書いていた。
@@ -884,7 +892,7 @@ def main(argv=None) -> int:
             out = Path(args.out_dir or ".") / f"trace.{args.format}"
         trace_json.write_traces(out, recs, jsonl=(args.format == "jsonl"),
                                 indent=args.indent)
-        logger.info("トレース出力: %s (%dシート)", out, len(recs))
+        logger.info(tr("トレース出力: {0} ({1}シート)", out, len(recs)))
         return 0
 
     if args.all or args.ng or args.unused or args.ng_unused:
@@ -895,7 +903,7 @@ def main(argv=None) -> int:
                        which=which,
                        out_dir=args.out_dir or "./out/preview",
                        workers=args.workers,
-                       suggest=args.suggest, lang=args.lang)
+                       suggest=args.suggest, lang=out_lang)
         return 0
 
     profile = core.load_profile(args.toml, args.profile)
@@ -907,8 +915,9 @@ def main(argv=None) -> int:
                   if s not in profile.skip_sheets]
     if not args.sheet and not candidates:
         raise core.SheetError(
-            f"{Path(args.excel).name}: 対象のシートがありません"
-            "(全てのシートが skip_sheets に入っています)")
+            tr(("{name}: 対象のシートがありません(全てのシートが skip_sheets "
+                "に入っています)"),
+               name=Path(args.excel).name))
     sheet = args.sheet or candidates[0]
     out_html = core.guard_output(args.out or "preview.html",
                                  args.excel, args.toml)
@@ -918,9 +927,9 @@ def main(argv=None) -> int:
             if args.suggest else None)
     out_html.write_text(
         render_preview(index, trace, profile, suggestions=sug,
-                       lang=args.lang, header_suggestions=hsug),
+                       lang=out_lang, header_suggestions=hsug),
         encoding="utf-8")
-    logger.info("プレビュー生成: %s (シート: %s)", out_html, sheet)
+    logger.info(tr("プレビュー生成: {0} (シート: {1})", out_html, sheet))
     return 0
 
 

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from chozu import core, text_normalize, trace_json
+from chozu.i18n import tr
 
 logger = logging.getLogger("chozu.dump")
 
@@ -48,9 +49,11 @@ def _parse_rows(spec: Optional[str]) -> "Optional[tuple[int, int]]":
             lo = hi = int(text)
     except ValueError:
         raise core.ChozuError(
-            f"--rows の指定が読めません: {spec!r} (例: 10-40 / 10- / -40)")
+            tr(("--rows の指定が読めません: {spec!r} (例:"
+                " 10-40 / 10- / -40)"),
+               spec=spec))
     if lo < 1 or hi < lo:
-        raise core.ChozuError(f"--rows の範囲が不正です: {spec!r}")
+        raise core.ChozuError(tr("--rows の範囲が不正です: {spec!r}", spec=spec))
     return lo, hi
 
 
@@ -153,8 +156,9 @@ def iter_dump(excel_path: "str | Path", *,
         missing = [s for s in sheets if s not in reader.sheet_names]
         if missing:
             raise core.ChozuError(
-                f"シートがありません: {missing} "
-                f"(在るのは: {reader.sheet_names})")
+                tr("シートがありません: {missing} (在るのは: {sheet_names})",
+                   missing=missing,
+                   sheet_names=reader.sheet_names))
         targets = list(sheets)
     else:
         skip = profile.skip_sheets if profile is not None else frozenset()
@@ -182,29 +186,30 @@ def list_sheets(excel_path: "str | Path",
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="chozu dump",
-        description="シートを chozu が見ているとおり(正規化後の文字列・"
-                    "座標・表示形式つき)にJSONLで書き出す。抽出はしない")
+        description=tr(("シートを chozu が見ているとおり(正規化後の文字列・座標・表示形式つき)"
+                        "にJSONLで書き出す。抽出はしない")))
     ap.add_argument("excel")
     ap.add_argument("profile", nargs="?", default=None,
-                    help="プロファイル名(省略可)。渡すとその設定の正規化"
-                         "方式・セクション区切り・skip_sheets を反映する")
+                    help=tr(("プロファイル名(省略可)。渡すとその設定の正規化方式・セクション区切り・skip_sheets "
+                             "を反映する")))
     ap.add_argument("--toml", default=core.DEFAULT_TOML,
-                    help=f"設定TOMLファイル(既定: {core.DEFAULT_TOML})")
+                    help=tr("設定TOMLファイル(既定: {DEFAULT_TOML})",
+                            DEFAULT_TOML=core.DEFAULT_TOML))
     ap.add_argument("--sheet", action="append", default=None,
-                    help="対象シート(複数回指定可。省略時は全シート)")
+                    help=tr("対象シート(複数回指定可。省略時は全シート)"))
     ap.add_argument("--rows", default=None,
-                    help="行の範囲(例: 1-40 / 10- / -40)")
+                    help=tr("行の範囲(例: 1-40 / 10- / -40)"))
     ap.add_argument("--list", action="store_true",
-                    help="シート名の一覧だけを出す")
+                    help=tr("シート名の一覧だけを出す"))
     ap.add_argument("--formats", action="store_true",
-                    help="セルの表示形式も読む(mode=\"format\" で取れる値を"
-                         "見たいとき。設定に format のルールがあれば自動)")
+                    help=tr(("セルの表示形式も読む(mode=\"format\" で取れる値を見たいとき。"
+                             "設定に format のルールがあれば自動)")))
     ap.add_argument("--normalize", default=None,
                     choices=text_normalize.available(),
-                    help="プロファイルを渡さないときの正規化方式"
-                         f"(既定: {text_normalize.DEFAULT_STRATEGY})")
+                    help=tr("プロファイルを渡さないときの正規化方式(既定: {DEFAULT_STRATEGY})",
+                            DEFAULT_STRATEGY=text_normalize.DEFAULT_STRATEGY))
     ap.add_argument("-o", "--out", default=None,
-                    help="出力ファイル(省略時は標準出力)")
+                    help=tr("出力ファイル(省略時は標準出力)"))
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
@@ -233,7 +238,7 @@ def main(argv=None) -> int:
             for rec in recs:
                 f.write(trace_json.dumps(rec) + "\n")
                 n += 1
-        logger.info("ダンプ出力: %s (%dシート)", out, n)
+        logger.info(tr("ダンプ出力: {0} ({1}シート)", out, n))
     else:
         for rec in recs:
             trace_json.print_json(rec)

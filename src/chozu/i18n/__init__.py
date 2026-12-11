@@ -25,10 +25,18 @@ CSVの列名(output_columns)やプロファイル名など、TOMLでユーザー
 from __future__ import annotations
 
 import locale as _locale
+import os as _os
 
-from chozu.i18n.catalog import available_locales, load_catalog
+from chozu.i18n.catalog import available_locales, load_catalog, load_messages
 
-_current = "ja"
+
+def _env_language() -> str | None:
+    """環境変数 CHOZU_LANG で指定された言語(未指定・未対応なら None)。"""
+    code = (_os.environ.get("CHOZU_LANG") or "").strip().lower()
+    return code if code and code in available_locales() else None
+
+
+_current = _env_language() or "ja"
 
 
 def available_languages() -> list[str]:
@@ -100,8 +108,63 @@ def t(key: str, lang: str | None = None, **kwargs) -> str:
     return text.format(**kwargs) if kwargs else text
 
 
+def tr(msgid: str, *args, **kwargs) -> str:
+    """ログ・エラー・ヘルプの文言を、現在の言語で返す。
+
+    msgid は日本語の原文(gettext 方式)。日本語以外のときは
+    messages/<lang>.toml の訳を使い、訳が無ければ原文のまま返す。
+    args / kwargs があるときだけ str.format で埋め込む(原文に波かっこが
+    そのまま入っていても、引数が無ければ壊れない)。
+    """
+    text = msgid
+    if _current != "ja":
+        text = load_messages(_current).get(msgid, msgid)
+    return text.format(*args, **kwargs) if (args or kwargs) else text
+
+
+def resolve_cli_language(argv: list[str] | None = None) -> str:
+    """CLIのメッセージ言語を決める。
+
+    優先順位: 引数の --lang > 環境変数 CHOZU_LANG > OSのロケール。
+    OSのロケールが日本語なら ja、それ以外(英語・C・不明)は en。
+    AIエージェントやCIは英語の環境で動くことが多いので、日本語と
+    分からなければ英語にする。
+    """
+    argv = list(argv or [])
+    for i, a in enumerate(argv):
+        code = None
+        if a.startswith("--lang="):
+            code = a.split("=", 1)[1]
+        elif a == "--lang" and i + 1 < len(argv):
+            code = argv[i + 1]
+        if code and code in available_locales():
+            return code
+    return _env_language() or detect_language(default="en")
+
+
+def output_language(explicit: str | None = None) -> str:
+    """CSV見出し・プレビューなど、ファイルに残す出力の言語。
+
+    メッセージと違って OS のロケールでは変えない。英語の環境で動かした
+    CIやエージェントが、いつのまにか英語の見出しのCSVを作って、後ろの
+    処理(列名で読むスクリプトなど)を壊さないようにするため。
+    優先順位: 明示の指定 > 環境変数 CHOZU_LANG > ja。
+    """
+    if explicit and explicit in available_locales():
+        return explicit
+    return _env_language() or "ja"
+
+
 def detect_language(default: str = "ja") -> str:
     """OSのロケールから言語を推定する(対応外なら default)。"""
+    # Linux / macOS では環境変数が本来の指定。その言語のロケールが入って
+    # いない環境(コンテナなど)では getlocale() が "C" を返してしまうので、
+    # 先に環境変数を見る。
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = _os.environ.get(var)
+        if value:
+            code = value[:2].lower()
+            return code if code in available_languages() else default
     try:
         # Python 3.15 で getdefaultlocale() は削除予定のため getlocale() を
         # 優先し、未設定環境向けに getdefaultlocale() をフォールバックに残す。
@@ -117,6 +180,7 @@ def detect_language(default: str = "ja") -> str:
 
 
 __all__ = [
-    "t", "set_language", "get_language", "available_languages",
+    "t", "tr", "resolve_cli_language", "output_language",
+    "set_language", "get_language", "available_languages",
     "detect_language", "LANGUAGE_NAMES", "language_name", "language_code_of",
 ]

@@ -19,6 +19,7 @@ from __future__ import annotations
 import sys
 
 import chozu
+from chozu.i18n import tr
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,11 +37,10 @@ def main(argv: list[str] | None = None) -> int:
         # 設定ミスと同じくメッセージだけを表示する。
         message = str(e)
         if isinstance(e, OSError):
-            message = f"ファイルを読み書きできません: {message}"
+            message = tr("ファイルを読み書きできません: {message}", message=message)
         if isinstance(e, PermissionError):
-            message += ("\n(出力先のファイルをExcel等で開いている場合は"
-                        "閉じてから実行してください)")
-        print(f"エラー: {message}", file=sys.stderr)
+            message += (tr("\n(出力先のファイルをExcel等で開いている場合は閉じてから実行してください)"))
+        print(tr("エラー: {message}", message=message), file=sys.stderr)
         if _wants_json(sys.argv[1:] if argv is None else argv):
             # JSONを頼んだ呼び出し側は標準出力をJSONとして読む。何も出さ
             # ないと「空の出力」になり、失敗の理由を取り出せない。
@@ -62,14 +62,22 @@ def _wants_json(argv) -> bool:
     return False
 
 
+#: --lang を自分の引数として持つコマンド(出力の言語にも使う)。
+_OWN_LANG = ("extract", "preview")
+
+
 def _dispatch(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    from chozu import i18n
+    i18n.set_language(i18n.resolve_cli_language(argv))
+    if not argv or argv[0] not in _OWN_LANG:
+        argv = _strip_lang(argv)
 
     if argv and argv[0] in ("--version", "-V"):
         print(f"chozu {chozu.__version__}")
         return 0
 
-    usage = (
+    usage = tr(
         "使い方: chozu <コマンド> [引数...]\n"
         "  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n"
         "  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n"
@@ -83,7 +91,8 @@ def _dispatch(argv: list[str] | None = None) -> int:
         "  ui       GUIを起動\n"
         "  agent-guide  エージェント向けリファレンスを表示\n"
         "  --version バージョン表示\n"
-        "各コマンドの詳細: chozu <コマンド> --help")
+        "各コマンドの詳細: chozu <コマンド> --help\n"
+        "メッセージの言語: --lang ja/en または環境変数 CHOZU_LANG")
 
     if not argv or argv[0] in ("-h", "--help"):
         print(usage)
@@ -122,8 +131,28 @@ def _dispatch(argv: list[str] | None = None) -> int:
         ui.main()
         return 0
 
-    print(f"不明なコマンド: {cmd}\n\n{usage}", file=sys.stderr)
+    print(tr("不明なコマンド: {cmd}\n\n{usage}", cmd=cmd, usage=usage), file=sys.stderr)
     return 2
+
+
+def _strip_lang(argv: list[str]) -> list[str]:
+    """--lang X / --lang=X を取り除く(メッセージの言語は決定済み)。
+
+    どのコマンドでも --lang でメッセージの言語を選べるようにする。
+    extract / preview 以外は自分では --lang を受け取らないので、ここで外す。
+    """
+    out, skip = [], False
+    for a in argv:
+        if skip:
+            skip = False
+            continue
+        if a == "--lang":
+            skip = True
+            continue
+        if a.startswith("--lang="):
+            continue
+        out.append(a)
+    return out
 
 
 def _entry() -> int:

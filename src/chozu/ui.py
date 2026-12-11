@@ -28,6 +28,7 @@ from chozu import dashboard as chozu_dashboard
 from chozu import preview as chozu_preview
 from chozu.check import check_messages, split_by_profile
 from chozu.i18n import t
+from chozu.i18n import tr
 
 logger = logging.getLogger("chozu")
 
@@ -552,7 +553,7 @@ class App(tk.Tk):
                         logger.info("%s", e)
                         break
                     except Exception as e:  # ジョブ単位で継続
-                        logger.exception("ジョブ失敗: %s", job["path"])
+                        logger.exception(tr("ジョブ失敗: {0}", job["path"]))
                         self.q.put(("status", job["iid"],
                                    t("status.error", e=e)))
                 # 全ジョブ分を束ねてダッシュボード/差分へ渡す

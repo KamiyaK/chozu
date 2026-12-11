@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Optional
 
 from chozu import core
+from chozu.i18n import tr
 
 _NS = core._NS
 _CELL_REF_RE = core._CELL_REF_RE
@@ -91,10 +92,11 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
       unknown   … 書式が取得できない
     """
     if not fmt:
-        return "unknown", "書式が取得できない"
+        return "unknown", tr("書式が取得できない")
     section = fmt.split(";")[0]           # 正数用の第1セクションのみ見る
 
     for rx, label, harm in _KNOWN_UNSUPPORTED:
+        label, harm = tr(label), tr(harm)   # 表は日本語の原文で持ち、使うときに訳す
         # 引用リテラルの中身は文字としてそのまま出るので判定から除く
         stripped = re.sub(r'"[^"]*"', "", section)
         if rx.search(stripped):
@@ -102,7 +104,7 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
                 # 配置指定(_ *)やロケール指定([$-411])は値を変えないので、
                 # リテラル付きの書式なら core はそのまま再現している。
                 # ここを「非適用」と表示すると実際の挙動と食い違う。
-                return "literal", f"リテラル + 数値トークン({label}は無視)"
+                return "literal", tr("リテラル + 数値トークン({label}は無視)", label=label)
             return "risky", f"{label}({harm})"
 
     # 引用リテラルとエスケープ(\x)はどちらも「そのまま出る文字」。
@@ -110,22 +112,22 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
     has_literal = '"' in section or "\\" in section
     body = re.sub(r'"[^"]*"|\\.', "", section)
     if not re.search(r"[0#?]", body):
-        return ("literal", "リテラルのみ") if has_literal else ("plain", "整形不要")
+        return ("literal", tr("リテラルのみ")) if has_literal else ("plain", tr("整形不要"))
 
     unknown_chars = {ch for ch in body if not ch.isspace()
                      and ch not in _SAFE_NUMBER_CHARS}
     if unknown_chars:
         if _reproduced(fmt):
             # [Red] のような色指定など。値は変えないので core は再現している。
-            return "literal", "リテラル + 数値トークン(色などの指定は無視)"
-        return "risky", f"未知の記号 {''.join(sorted(unknown_chars))}"
+            return "literal", tr("リテラル + 数値トークン(色などの指定は無視)")
+        return "risky", tr("未知の記号 {v}", v=''.join(sorted(unknown_chars)))
     if has_literal:
-        return "literal", "リテラル + 数値トークン"
+        return "literal", tr("リテラル + 数値トークン")
     if not _reproduced(fmt):
         # 純粋な数値書式だが再現対象外。実データでは "0"(整数丸め)が該当し、
         # 適用すると 211.2 → 211 と有効数字が落ちるため意図的に外している。
-        return "rounding", "整数への丸めのみ(有効数字が落ちるため適用しない)"
-    return "numeric", "数値トークンのみ"
+        return "rounding", tr("整数への丸めのみ(有効数字が落ちるため適用しない)")
+    return "numeric", tr("数値トークンのみ")
 
 
 class FormatSurvey:
@@ -168,7 +170,7 @@ def survey_workbook(path: "str | Path",
     sv = FormatSurvey(path)
     p = Path(path)
     if p.suffix.lower() not in (".xlsx", ".xlsm"):
-        sv.error = f"{p.suffix} は対象外です(xlsx/xlsmのみ)"
+        sv.error = tr("{suffix} は対象外です(xlsx/xlsmのみ)", suffix=p.suffix)
         return sv
     try:
         with zipfile.ZipFile(p) as z:
@@ -221,7 +223,7 @@ def survey_workbook(path: "str | Path",
                 for fmt in seen_here:
                     sv.sheets[fmt] += 1
     except (KeyError, zipfile.BadZipFile, ET.ParseError) as e:
-        sv.error = f"読み取りに失敗しました: {e}"
+        sv.error = tr("読み取りに失敗しました: {e}", e=e)
     return sv
 
 
@@ -267,28 +269,29 @@ _KIND_LABEL = {
 def render_text(rep: dict) -> str:
     """人が読む要約。"""
     out = []
-    out.append(f"対象ファイル: {len(rep['files'])}件")
+    out.append(tr("対象ファイル: {v}件", v=len(rep['files'])))
     out.append("")
-    out.append("種別ごとのセル数:")
+    out.append(tr("種別ごとのセル数:"))
     for kind in ("literal", "numeric", "rounding", "risky", "plain",
                  "unknown"):
         n = rep["by_kind"].get(kind, 0)
         if n:
-            out.append(f"  {_KIND_LABEL[kind]:20} {n:>8,} セル")
+            out.append(tr("  {v:20} {n:>8,} セル", v=tr(_KIND_LABEL[kind]), n=n))
     out.append("")
-    out.append(f"表示形式が効いているセル : {rep['formatted_cells']:,}")
-    out.append(f"素の値のまま出るセル     : {rep['not_applied_cells']:,}"
-               f"(うち日付等 {rep['risky_cells']:,})")
+    out.append(tr("表示形式が効いているセル : {v:,}", v=rep['formatted_cells']))
+    out.append(tr("素の値のまま出るセル     : {v:,}(うち日付等 {v2:,})",
+                  v=rep['not_applied_cells'],
+                  v2=rep['risky_cells']))
     out.append("")
-    out.append(f"{'書式':28} {'セル数':>8} {'種別':20} 例(値 → 出力)")
+    out.append(tr("{v:28} {v2:>8} {v3:20} 例(値 → 出力)", v=tr("書式"), v2=tr("セル数"), v3=tr("種別")))
     out.append("-" * 100)
     for r in rep["formats"]:
         ex = ""
         if r["samples"]:
             ex = (f"{r['raw'][0]!r} → {r['current'][0]!r}" if r["changes"]
-                  else f"{r['current'][0]!r}(素の値のまま)")
+                  else tr("{v!r}(素の値のまま)", v=r['current'][0]))
         out.append(f"{r['format'][:28]:28} {r['cells']:>8,} "
-                   f"{_KIND_LABEL[r['kind']]:20} {ex}")
+                   f"{tr(_KIND_LABEL[r['kind']]):20} {ex}")
         if r["kind"] == "risky":
             out.append(f"{'':28} {'':>8} └ {r['reason']}")
     return "\n".join(out)
@@ -299,12 +302,11 @@ def main(argv=None) -> int:
     import logging
     ap = argparse.ArgumentParser(
         prog="chozu formats",
-        description="帳票の表示形式(number format)を調査する(診断専用・"
-                    "抽出の挙動は変えません)")
-    ap.add_argument("excel", nargs="+", help="対象のxlsx/xlsm(複数可)")
+        description=tr("帳票の表示形式(number format)を調査する(診断専用・抽出の挙動は変えません)"))
+    ap.add_argument("excel", nargs="+", help=tr("対象のxlsx/xlsm(複数可)"))
     ap.add_argument("--format", choices=("text", "json"), default="text",
-                    help="出力形式(既定: text)")
-    ap.add_argument("--indent", action="store_true", help="JSONを整形する")
+                    help=tr("出力形式(既定: text)"))
+    ap.add_argument("--indent", action="store_true", help=tr("JSONを整形する"))
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 

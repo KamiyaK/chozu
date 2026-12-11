@@ -28,6 +28,7 @@ import re
 import unicodedata
 from functools import lru_cache
 from typing import Callable
+from chozu.i18n import tr
 
 #: ひらがな/カタカナ/長音符(NFKC正規化から保護する範囲)
 _KANA_RE = re.compile(r"[\u3040-\u309F\u30A0-\u30FF\u30FC]")
@@ -96,8 +97,7 @@ def get(name: str) -> Callable[[str], str]:
     """
     if name not in _STRATEGIES:
         raise KeyError(
-            f"未知の正規化戦略 {name!r} "
-            f"(使えるのは: {', '.join(available())})")
+            tr("未知の正規化戦略 {name!r} (使えるのは: {v})", name=name, v=', '.join(available())))
     fn = _STRATEGIES[name]
     # セル値は同じ文字列が何度も現れるのでキャッシュが効く
     return lru_cache(maxsize=65536)(fn)

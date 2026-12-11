@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from chozu import core, trace_json
+from chozu.i18n import tr
 
 logger = logging.getLogger("chozu.trial")
 
@@ -51,11 +52,13 @@ def parse_rule(text: str) -> dict:
         spec = tomllib.loads("r = " + text.strip())["r"]
     except tomllib.TOMLDecodeError as e:
         raise core.ProfileError(
-            f"--rule をTOMLとして読めません: {e}\n"
-            '  例: --rule \'{ mark = "外径$", at = [0, 2] }\'') from e
+            tr(("--rule をTOMLとして読めません: {e}\n"
+                "  例: --rule '{{ mark = \"外径$\", at = [0, 2] }}'"),
+               e=e)) from e
     if not isinstance(spec, dict):
         raise core.ProfileError(
-            "--rule はインラインテーブル { mark = ..., at = [...] } です")
+            tr(("--rule はインラインテーブル { mark = ..., at = [...] } "
+                "です")))
     return spec
 
 
@@ -92,9 +95,11 @@ def _resolve_section(profile: core.Profile, section) -> int:
         n = -1
     if not 0 <= n < len(profile.rules):
         raise core.ProfileError(
-            f"--section {section!r} がありません "
-            f"(番号 0〜{len(profile.rules) - 1} か、名前: "
-            f"{', '.join(profile.section_names)})")
+            tr(("--section {section!r} がありません (番号 "
+                "0〜{v} か、名前: {v2})"),
+               section=section,
+               v=len(profile.rules) - 1,
+               v2=', '.join(profile.section_names)))
     return n
 
 
@@ -107,12 +112,14 @@ def _find_rule(profile: core.Profile, name: str,
     if not hits:
         names = sorted({r.name for g in profile.rules for r in g})
         raise core.ProfileError(
-            f"--replace {name!r}: その name のルールがありません "
-            f"(在るのは: {', '.join(names)})")
+            tr(("--replace {name!r}: その name のルールがありません "
+                "(在るのは: {v})"),
+               name=name,
+               v=', '.join(names)))
     if len(hits) > 1:
-        where = ", ".join(f"セクション{s}の{i + 1}番目" for s, i in hits)
-        logger.warning("--replace %r: 同じ name のルールが複数あります(%s)。"
-                       "最初の1本を置き換えます", name, where)
+        where = ", ".join(tr("セクション{s}の{v}番目", s=s, v=i + 1) for s, i in hits)
+        logger.warning(tr(("--replace {0!r}: 同じ name のルールが複数あります({1})"
+                           "。最初の1本を置き換えます"), name, where))
     return hits[0]
 
 
@@ -129,7 +136,7 @@ def make_trial(profile: "Optional[core.Profile]", rule: core.Rule, *,
     if profile is None:
         if replace:
             raise core.ProfileError(
-                "--replace にはプロファイルの指定が必要です")
+                tr("--replace にはプロファイルの指定が必要です"))
         return _bare_profile(rule, normalize), None, None, 0
 
     fmt = profile.uses_format_mode or rule.mode in (core.MODE_FORMAT,
@@ -159,7 +166,7 @@ def _rule_trace(index, sheet, profile, rule) -> core.RuleTrace:
     for rt in trace.rule_traces:
         if rt.rule is rule:
             return rt
-    raise AssertionError("試行ルールのトレースがありません")   # 到達しない
+    raise AssertionError(tr("試行ルールのトレースがありません"))   # 到達しない
 
 
 def _value(rt: core.RuleTrace) -> Optional[str]:
@@ -232,7 +239,7 @@ def run_trial(excel_path: "str | Path", rule: core.Rule, *,
     if sheets:
         missing = [s for s in sheets if s not in reader.sheet_names]
         if missing:
-            raise core.ChozuError(f"シートがありません: {missing}")
+            raise core.ChozuError(tr("シートがありません: {missing}", missing=missing))
         targets = list(sheets)
     else:
         targets = [s for s in reader.sheet_names
@@ -301,67 +308,87 @@ def format_text(d: dict) -> str:
     r = d["result"]
     c = r["candidates"]
     lines = [
-        f"ルール: mark={d['rule']['pattern']!r} at={d['rule']['offsets']} "
-        f"mode={d['rule']['mode']} occ={d['rule']['occurrence']} "
-        f"(セクション: {d['section']})",
-        f"シート {r['sheets']}枚: 目印が当たった {r['hits']} / "
-        f"値が取れた {r['filled']}",
-        f"候補数: 0個 {c['zero']}枚 / 1個 {c['one']}枚 / "
-        f"複数 {c['many']}枚 (最大 {c['max']}個)",
-        f"値の種類: {r['distinct_values']}",
+        tr(("ルール: mark={v!r} at={v2} mode={v3} "
+            "occ={v4} (セクション: {v5})"),
+           v=d['rule']['pattern'],
+           v2=d['rule']['offsets'],
+           v3=d['rule']['mode'],
+           v4=d['rule']['occurrence'],
+           v5=d['section']),
+        tr("シート {v}枚: 目印が当たった {v2} / 値が取れた {v3}",
+           v=r['sheets'],
+           v2=r['hits'],
+           v3=r['filled']),
+        tr(("候補数: 0個 {v}枚 / 1個 {v2}枚 / 複数 {v3}枚 "
+            "(最大 {v4}個)"),
+           v=c['zero'],
+           v2=c['one'],
+           v3=c['many'],
+           v4=c['max']),
+        tr("値の種類: {v}", v=r['distinct_values']),
     ]
     for tv in r["top_values"][:5]:
-        lines.append(f"  {tv['count']:>5}枚  {tv['value']!r}")
+        lines.append(tr("  {v:>5}枚  {v2!r}", v=tv['count'], v2=tv['value']))
     if "changes" in d:
         ch, b = d["changes"], d["before"]
         lines.append(
-            f"今のルール({d['replaces']['pattern']!r})との比較: "
-            f"値が取れた {b['filled']} → {r['filled']}")
+            tr("今のルール({v!r})との比較: 値が取れた {v2} → {v3}",
+               v=d['replaces']['pattern'],
+               v2=b['filled'],
+               v3=r['filled']))
         lines.append(
-            f"  新たに取れた {ch['gained']} / 取れなくなった {ch['lost']} / "
-            f"値が変わった {ch['changed']} / 同じ {ch['same']}")
+            tr(("  新たに取れた {v} / 取れなくなった {v2} / "
+                "値が変わった {v3} / 同じ {v4}"),
+               v=ch['gained'],
+               v2=ch['lost'],
+               v3=ch['changed'],
+               v4=ch['same']))
     if d["sheets"] and d["sheets_listed"] == "notable":
-        lines.append("要確認のシート:")
+        lines.append(tr("要確認のシート:"))
         for s in d["sheets"][:20]:
-            extra = f" (今: {s['before']!r})" if "before" in s else ""
-            lines.append(f"  {s['sheet']}: {s['status']} 候補"
-                         f"{s['candidate_count']} 値={s['value']!r}{extra}")
+            extra = tr(" (今: {v!r})", v=s['before']) if "before" in s else ""
+            lines.append(tr("  {v}: {v2} 候補{v3} 値={v4!r}{extra}",
+                            v=s['sheet'],
+                            v2=s['status'],
+                            v3=s['candidate_count'],
+                            v4=s['value'],
+                            extra=extra))
         rest = len(d["sheets"]) - 20
         if rest > 0 or d["sheets_truncated"]:
-            lines.append("  …(全件は --format json)")
+            lines.append(tr("  …(全件は --format json)"))
     return "\n".join(lines)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="chozu try",
-        description="ルール1本を、設定を書き換えずに全シートで試す")
+        description=tr("ルール1本を、設定を書き換えずに全シートで試す"))
     ap.add_argument("excel")
     ap.add_argument("profile", nargs="?", default=None,
-                    help="プロファイル名(省略可)。渡すと既存のルール・"
-                         "セクション区切り・正規化方式の下で試す")
+                    help=tr("プロファイル名(省略可)。渡すと既存のルール・セクション区切り・正規化方式の下で試す"))
     ap.add_argument("--toml", default=core.DEFAULT_TOML,
-                    help=f"設定TOMLファイル(既定: {core.DEFAULT_TOML})")
+                    help=tr("設定TOMLファイル(既定: {DEFAULT_TOML})",
+                            DEFAULT_TOML=core.DEFAULT_TOML))
     ap.add_argument("--rule", default=None,
-                    help="試すルール。TOMLに書くのと同じインラインテーブル: "
-                         "'{ mark = \"外径$\", at = [0, 2] }'")
-    ap.add_argument("--mark", default=None, help="目印の正規表現(--rule の代わり)")
+                    help=tr("試すルール。TOMLに書くのと同じインラインテーブル: '{ mark = \"外径$\", at = [0, 2] }'"))
+    ap.add_argument("--mark", default=None, help=tr("目印の正規表現(--rule の代わり)"))
     ap.add_argument("--at", default=None,
-                    help="オフセット(--rule の代わり)。例: 0,2 / 0,0,F,1")
+                    help=tr("オフセット(--rule の代わり)。例: 0,2 / 0,0,F,1"))
     ap.add_argument("--mode", default=None, help="text/date/format/range")
-    ap.add_argument("--occ", type=int, default=None, help="何番目の一致か")
+    ap.add_argument("--occ", type=int, default=None, help=tr("何番目の一致か"))
     ap.add_argument("--section", default=None,
-                    help="ルールを置くセクション(番号 または 名前。既定: 0)")
+                    help=tr("ルールを置くセクション(番号 または 名前。既定: 0)"))
     ap.add_argument("--replace", default=None, metavar="NAME",
-                    help="この name の既存ルールと置き換え、今の結果と比べる")
+                    help=tr("この name の既存ルールと置き換え、今の結果と比べる"))
     ap.add_argument("--sheet", action="append", default=None,
-                    help="対象シート(複数回指定可。省略時は全シート)")
+                    help=tr("対象シート(複数回指定可。省略時は全シート)"))
     ap.add_argument("--all-sheets", action="store_true",
-                    help="全シートの明細を出す(既定は要確認のシートだけ)")
+                    help=tr("全シートの明細を出す(既定は要確認のシートだけ)"))
     ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
-                    help=f"シート明細の上限(既定: {DEFAULT_LIMIT})")
+                    help=tr("シート明細の上限(既定: {DEFAULT_LIMIT})",
+                            DEFAULT_LIMIT=DEFAULT_LIMIT))
     ap.add_argument("--normalize", default=None,
-                    help="プロファイルを渡さないときの正規化方式")
+                    help=tr("プロファイルを渡さないときの正規化方式"))
     ap.add_argument("--format", choices=("text", "json"), default="text")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -379,8 +406,8 @@ def main(argv=None) -> int:
         spec = {"mark": args.mark, "at": at}
     else:
         raise core.ProfileError(
-            "試すルールがありません。--rule '{ mark = ..., at = [...] }' "
-            "か、--mark と --at を指定してください")
+            tr(("試すルールがありません。--rule '{ mark = ..., at = [...] }' "
+                "か、--mark と --at を指定してください")))
     if args.mode is not None:
         spec["mode"] = args.mode
     if args.occ is not None:

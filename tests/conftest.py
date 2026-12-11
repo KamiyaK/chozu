@@ -9,10 +9,24 @@
     pytest
 """
 
+import os
 import textwrap
 import time
 
 import pytest
+
+# メッセージの言語を日本語に固定する。CLI は OS のロケールが日本語でなければ
+# 英語でメッセージを出すので、英語の環境(GitHub Actions など)でも日本語の
+# 文言を確かめるテストが通るようにする。子プロセスにも引き継がれる。
+os.environ["CHOZU_LANG"] = "ja"
+
+
+@pytest.fixture(autouse=True)
+def _reset_message_language():
+    """--lang en を渡したテストの後に、言語を日本語へ戻す。"""
+    yield
+    from chozu import i18n
+    i18n.set_language("ja")
 
 
 # Tcl・Tk の起動用ファイル(init.tcl など)が一時的に読めなかったときのメッセージ

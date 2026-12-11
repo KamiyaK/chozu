@@ -14,6 +14,14 @@
 ## [Unreleased]
 
 ### 追加
+- ログ・エラーメッセージ・`--help`・`check` の指摘・各コマンドの結果表示を英語でも出せるようにした。
+  どのコマンドでも `--lang ja/en` が使え、省略時は環境変数 `CHOZU_LANG`、それも無ければOSの言語
+  (日本語なら日本語、それ以外は英語)に合わせる
+- CSVの見出しとプレビュー画面は、`--lang` か `CHOZU_LANG` で明示しない限り日本語のまま
+  (動かした環境で出力ファイルの中身が変わらないように)
+- 英訳は `chozu/i18n/messages/en.toml`(日本語の原文をキーにする方式)
+
+### 追加
 - 同梱サンプルに、現場の帳票に近い `examples/realistic_sample.xlsx` と設定 `realistic_sample.toml`、作り直し用の `make_realistic_sample.py` を追加。README のスクリーンショットと同じサンプル
 - `examples/README.md`(サンプルの説明と、出るはずのNG一覧)
 
