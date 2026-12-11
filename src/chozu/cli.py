@@ -19,6 +19,7 @@ from __future__ import annotations
 import sys
 
 import chozu
+from chozu.i18n import tr
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,11 +37,10 @@ def main(argv: list[str] | None = None) -> int:
         # 設定ミスと同じくメッセージだけを表示する。
         message = str(e)
         if isinstance(e, OSError):
-            message = f"ファイルを読み書きできません: {message}"
+            message = tr("ファイルを読み書きできません: {message}", message=message)
         if isinstance(e, PermissionError):
-            message += ("\n(出力先のファイルをExcel等で開いている場合は"
-                        "閉じてから実行してください)")
-        print(f"エラー: {message}", file=sys.stderr)
+            message += (tr("\n(出力先のファイルをExcel等で開いている場合は閉じてから実行してください)"))
+        print(tr("エラー: {message}", message=message), file=sys.stderr)
         if _wants_json(sys.argv[1:] if argv is None else argv):
             # JSONを頼んだ呼び出し側は標準出力をJSONとして読む。何も出さ
             # ないと「空の出力」になり、失敗の理由を取り出せない。
@@ -70,20 +70,24 @@ def _dispatch(argv: list[str] | None = None) -> int:
         return 0
 
     usage = (
-        "使い方: chozu <コマンド> [引数...]\n"
-        "  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n"
-        "  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n"
-        "  check    設定TOMLを検証\n"
-        "  dump     シートをchozuが見ているとおりに書き出す(JSONL)\n"
-        "  try      ルール1本を設定に入れずに全シートで試す\n"
-        "  diff     2つの _ng.csv を比べる(改善・悪化)\n"
-        "  formats  帳票の表示形式を調査(診断)\n"
-        "  init     帳票から設定TOMLの雛形を生成\n"
-        "  fmt      設定TOMLをtaploで整形\n"
-        "  ui       GUIを起動\n"
-        "  agent-guide  エージェント向けリファレンスを表示\n"
-        "  --version バージョン表示\n"
-        "各コマンドの詳細: chozu <コマンド> --help")
+        tr(("使い方: chozu <コマンド> [引数...]\n"
+            "  extract  Excelを抽出してCSV出力   (chozu "
+            "extract 入力.xlsx SPEC ...)\n"
+            "  preview  抽出プレビューHTMLを生成 (chozu "
+            "preview 入力.xlsx SPEC ...)\n"
+            "  check    設定TOMLを検証\n"
+            "  dump     シートをchozuが見ているとおりに書き出す(JSONL)"
+            "\n"
+            "  try      ルール1本を設定に入れずに全シートで試す\n"
+            "  diff     2つの _ng.csv を比べる(改善・悪化)"
+            "\n"
+            "  formats  帳票の表示形式を調査(診断)\n"
+            "  init     帳票から設定TOMLの雛形を生成\n"
+            "  fmt      設定TOMLをtaploで整形\n"
+            "  ui       GUIを起動\n"
+            "  agent-guide  エージェント向けリファレンスを表示\n"
+            "  --version バージョン表示\n"
+            "各コマンドの詳細: chozu <コマンド> --help")))
 
     if not argv or argv[0] in ("-h", "--help"):
         print(usage)
@@ -122,7 +126,7 @@ def _dispatch(argv: list[str] | None = None) -> int:
         ui.main()
         return 0
 
-    print(f"不明なコマンド: {cmd}\n\n{usage}", file=sys.stderr)
+    print(tr("不明なコマンド: {cmd}\n\n{usage}", cmd=cmd, usage=usage), file=sys.stderr)
     return 2
 
 

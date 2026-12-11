@@ -37,12 +37,41 @@ def load_catalog(lang: str) -> dict[str, str]:
     """
     path = _LOCALES_DIR / f"{lang}.toml"
     if not path.exists():
+        from chozu.i18n import tr      # 循環importを避けて遅延
         raise KeyError(
-            f"未対応の言語 {lang!r} (使えるのは: "
-            f"{', '.join(available_locales())})")
+            tr("未対応の言語 {lang!r} (使えるのは: {v})",
+               lang=lang,
+               v=', '.join(available_locales())))
     with open(path, "rb") as f:
         nested = tomllib.load(f)
     return _flatten(nested)
+
+
+_MESSAGES_DIR = Path(__file__).parent / "messages"
+
+
+@lru_cache(maxsize=None)
+def load_messages(lang: str) -> dict[str, str]:
+    """messages/<lang>.toml を読み、{日本語の原文: 訳文} の辞書で返す。
+
+    ログ・エラー・ヘルプの文言は、日本語の原文そのものをキーにする
+    (gettext と同じ方式)。原文はコードの中にそのまま残るので、読むときも
+    直すときもキーを引き直す必要がない。ファイルが無い言語は空の辞書
+    (= すべて日本語のまま表示)。
+
+    書式::
+
+        [[m]]
+        ja = "設定ファイルが見つかりません: {toml_path}"
+        text = "Config file not found: {toml_path}"
+    """
+    path = _MESSAGES_DIR / f"{lang}.toml"
+    if not path.exists():
+        return {}
+    with open(path, "rb") as f:
+        data = tomllib.load(f)
+    return {e["ja"]: e["text"] for e in data.get("m", [])
+            if e.get("ja") and e.get("text")}
 
 
 def available_locales() -> list[str]:

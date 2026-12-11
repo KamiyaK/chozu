@@ -63,6 +63,8 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 import warnings
+
+from chozu.i18n import tr
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import (ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal,
@@ -75,7 +77,8 @@ try:
     from python_calamine import CalamineWorkbook
 except ImportError as e:  # pragma: no cover
     raise ImportError(
-        "python-calamine が必要です: pip install python-calamine"
+        tr(("python-calamine が必要です: pip install "
+            "python-calamine"))
     ) from e
 
 from chozu import text_normalize
@@ -143,12 +146,12 @@ def guard_output(out: "str | Path", *inputs: "str | Path | None") -> Path:
             continue
         if _same_file(out, Path(src)):
             raise ChozuError(
-                f"出力先が入力ファイルと同じです: {out}\n"
-                "上書きすると入力が失われるので中止しました。別の出力先を"
-                "指定してください")
+                tr(("出力先が入力ファイルと同じです: {out}\n"
+                    "上書きすると入力が失われるので中止しました。別の出力先を指定してください"),
+                   out=out))
     if out.is_dir():
         raise ChozuError(
-            f"出力先がフォルダです: {out}\nファイル名まで指定してください")
+            tr("出力先がフォルダです: {out}\nファイル名まで指定してください", out=out))
     return out
 
 
@@ -194,7 +197,10 @@ class ConfigStamp:
 
     def oneline(self) -> str:
         """1行表記。ログや出力の先頭に刻む用。"""
-        return f"{self.path} (更新 {self.mtime} / sha256:{self.digest})"
+        return tr("{path} (更新 {mtime} / sha256:{digest})",
+                  path=self.path,
+                  mtime=self.mtime,
+                  digest=self.digest)
 
     @staticmethod
     def of(toml_path: "str | Path") -> "Optional[ConfigStamp]":
@@ -493,9 +499,9 @@ def _warn_date_format_once(rule_name: str, fmt: Optional[str]) -> None:
         return
     _warned_date_formats.add(key)
     logger.warning(
-        "ルール %r: 日付/時刻の表示形式 %r に mode=\"format\" を使っています。"
-        "日付は数値として整形できないため、シリアル値がそのまま出ます。"
-        "mode = \"date\" を使ってください。", rule_name, fmt)
+        tr(("ルール {0!r}: 日付/時刻の表示形式 {1!r} に "
+            "mode=\"format\" を使っています。日付は数値として整形できないため、"
+            "シリアル値がそのまま出ます。mode = \"date\" を使ってください。"), rule_name, fmt))
 
 
 def format_number(raw, fmt: Optional[str]) -> str:
@@ -602,7 +608,7 @@ class Condition:
         """
         if self.is_composite:
             raise ValueError(
-                f"合成条件 {self.name!r} は holds_composite で評価します")
+                tr("合成条件 {name!r} は holds_composite で評価します", name=self.name))
         if value is None:
             return False            # 参照先が非検出 → 条件不成立
         if self.equals is not None:
@@ -662,7 +668,9 @@ def _resolve_condition_order(conditions: "dict[str, Condition]",
         if st == 1:                                  # 訪問中に再訪 = 循環
             cycle = path[path.index(name):] + [name]
             raise ProfileError(
-                f"[{profile}.when.{name}]: 条件の参照が循環しています: "
+                tr("[{profile}.when.{name}]: 条件の参照が循環しています: ",
+                   profile=profile,
+                   name=name)
                 + " → ".join(cycle))
         if st == 2:
             return depth_of[name]
@@ -674,9 +682,13 @@ def _resolve_condition_order(conditions: "dict[str, Condition]",
             for ref in getattr(cond, key):
                 if ref not in conditions:
                     raise ProfileError(
-                        f"[{profile}.when.{name}] {key}: 条件 {ref!r} が"
-                        f"ありません(定義済み: "
-                        f"{', '.join(sorted(conditions)) or 'なし'})")
+                        tr(("[{profile}.when.{name}] {key}:"
+                            " 条件 {ref!r} がありません(定義済み: {v})"),
+                           profile=profile,
+                           name=name,
+                           key=key,
+                           ref=ref,
+                           v=', '.join(sorted(conditions)) or tr("なし")))
                 deepest = max(deepest, visit(ref, path + [name]) + 1)
         state[name] = 2
         depth_of[name] = deepest
@@ -689,9 +701,8 @@ def _resolve_condition_order(conditions: "dict[str, Condition]",
     for name, d in sorted(depth_of.items()):
         if d > MAX_CONDITION_DEPTH:
             logger.warning(
-                "[%s.when.%s]: 条件の入れ子が %d 段あります"
-                "(推奨は %d 段まで)。部品に名前を付けて分けると読みやすく"
-                "なります。", profile, name, d, MAX_CONDITION_DEPTH)
+                tr(("[{0}.when.{1}]: 条件の入れ子が {2} 段あります(推奨は "
+                    "{3} 段まで)。部品に名前を付けて分けると読みやすくなります。"), profile, name, d, MAX_CONDITION_DEPTH))
     return order
 
 
@@ -860,25 +871,27 @@ def read_toml(toml_path: str | Path) -> dict:
         # 既定名のまま実行したときにトレースバックを見せない ―― 次に何を
         # すればよいか(指定するか雛形を作るか)を示す。
         raise ProfileError(
-            f"設定ファイルが見つかりません: {toml_path}\n"
-            f"--toml で設定ファイルを指定するか、"
-            f"chozu init で雛形を作成してください。") from None
+            tr(("設定ファイルが見つかりません: {toml_path}\n"
+                "--toml で設定ファイルを指定するか、chozu init "
+                "で雛形を作成してください。"),
+               toml_path=toml_path)) from None
     except OSError as e:
         raise ProfileError(
-            f"設定ファイルを読めません: {toml_path} ({e})") from None
+            tr("設定ファイルを読めません: {toml_path} ({e})", toml_path=toml_path, e=e)) from None
     if data.startswith(b"\xef\xbb\xbf"):
         data = data[3:]
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise ProfileError(
-            f"{toml_path.name}: UTF-8 で保存されていません"
-            "(Shift_JIS や UTF-16 は読めません)。エディタの保存時に "
-            "UTF-8 を選んで保存し直してください") from None
+            tr(("{name}: UTF-8 で保存されていません(Shift_JIS "
+                "や UTF-16 は読めません)。エディタの保存時に UTF-8 "
+                "を選んで保存し直してください"),
+               name=toml_path.name)) from None
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        raise ProfileError(f"{toml_path.name}: TOML構文エラー: {e}") from None
+        raise ProfileError(tr("{name}: TOML構文エラー: {e}", name=toml_path.name, e=e)) from None
 
 
 def list_profiles(toml_path: str | Path) -> list[str]:
@@ -922,63 +935,82 @@ def _rule_shape_problems(row, where: str) -> list[str]:
         return []       # _parse_rule が形式の説明つきで報告する
     def want_str(key, allow_empty=True):
         if key in row and not isinstance(row[key], str):
-            out.append(f"{where}: {key} は文字列です: {row[key]!r}")
+            out.append(tr("{where}: {key} は文字列です: {v!r}",
+                          where=where,
+                          key=key,
+                          v=row[key]))
         elif key in row and not allow_empty and not row[key].strip():
-            out.append(f"{where}: {key} が空です")
+            out.append(tr("{where}: {key} が空です", where=where, key=key))
     want_str("mark")
     want_str("name", allow_empty=False)
     want_str("column")
     want_str("sep")
     want_str("mode")
     if "occ" in row and not _is_int(row["occ"]):
-        out.append(f"{where}: occ は 0 以外の整数です: {row['occ']!r}")
+        out.append(tr("{where}: occ は 0 以外の整数です: {v!r}", where=where, v=row['occ']))
     req = row.get("required")
     if isinstance(req, str) and not req.strip():
-        out.append(f"{where}: required の条件名が空です")
+        out.append(tr("{where}: required の条件名が空です", where=where))
     at = row.get("at")
     if "at" in row:
         is_range = row.get("mode") == "range"
         if not isinstance(at, (list, tuple)):
-            out.append(f"{where}: at は配列です(例: at = [0, 1]): {at!r}")
+            out.append(tr(("{where}: at は配列です(例: at = [0, "
+                           "1]): {at!r}"),
+                          where=where,
+                          at=at))
         elif is_range and len(at) < 4:
             out.append(
-                f'{where}: mode = "range" の at は4要素です'
-                f"(開始行, 開始列, 終了行, 終了列 の差分): {list(at)!r}")
+                tr(("{where}: mode = \"range\" の at は4要素です(開始行, "
+                    "開始列, 終了行, 終了列 の差分): {v!r}"),
+                   where=where,
+                   v=list(at)))
         elif len(at) < 2:
-            out.append(f"{where}: at は [行の差分, 列の差分] の2要素です: "
-                       f"{list(at)!r}")
+            out.append(tr("{where}: at は [行の差分, 列の差分] の2要素です: {v!r}",
+                          where=where,
+                          v=list(at)))
         else:
             for i, v in enumerate(at[:4]):
                 if v == "F" and isinstance(v, str):
                     if not is_range:
                         out.append(
-                            f'{where}: at の "F" は mode = "range" でだけ'
-                            f"使えます: {list(at)!r}")
+                            tr(("{where}: at の \"F\" は mode = \"range\" "
+                                "でだけ使えます: {v!r}"),
+                               where=where,
+                               v=list(at)))
                         break
                     continue
                 if not _is_int(v):
                     out.append(
-                        f"{where}: at の要素は整数です"
-                        + ('(範囲の終端には "F" も可)' if is_range else "")
+                        tr("{where}: at の要素は整数です", where=where)
+                        + (tr("(範囲の終端には \"F\" も可)") if is_range else "")
                         + f": {v!r}")
                     break
                 if abs(v) > MAX_OFFSET:
                     out.append(
-                        f"{where}: at の値が大きすぎます"
-                        f"(±{MAX_OFFSET:,} まで): {v!r}")
+                        tr(("{where}: at の値が大きすぎます(±{MAX_OFFSET:,} "
+                            "まで): {v!r}"),
+                           where=where,
+                           MAX_OFFSET=MAX_OFFSET,
+                           v=v))
                     break
     return out
 
 
 def _rules_shape_problems(rules, where: str) -> list[str]:
     if not isinstance(rules, (list, tuple)):
-        return [f"{where} は「セクションごとのルールの配列」の配列です"
-                f"(例: rules = [[ {{ mark = ..., at = [0, 1], name = ... }} ]]): "
-                f"{rules!r:.80}"]
+        return [tr(("{where} は「セクションごとのルールの配列」の配列です(例:"
+                    " rules = [[ {{ mark = ..., at = [0, 1], name = ... }} "
+                    "]]): {rules!r:.80}"),
+                   where=where,
+                   rules=rules)]
     out: list[str] = []
     for gi, group in enumerate(rules):
         if not isinstance(group, (list, tuple)):
-            out.append(f"{where}[{gi}] はルールの配列です: {group!r:.80}")
+            out.append(tr("{where}[{gi}] はルールの配列です: {group!r:.80}",
+                          where=where,
+                          gi=gi,
+                          group=group))
             continue
         for ri, row in enumerate(group):
             out.extend(_rule_shape_problems(row, f"{where}[{gi}][{ri}]"))
@@ -990,39 +1022,56 @@ def _shape_problems(params: dict, profile: str) -> list[str]:
     out: list[str] = []
     p = params.get(profile)
     if not isinstance(p, dict):
-        return [f"[{profile}] はテーブルではありません"
-                f"([{profile}] の下にキーを書きます)"]
+        return [tr(("[{profile}] はテーブルではありません([{profile}] "
+                    "の下にキーを書きます)"),
+                   profile=profile)]
     w = f"[{profile}]"
 
-    def str_list(key, what="文字列"):
+    def str_list(key, what=None):
+        what = what or tr("文字列")
         v = p.get(key)
         if v is None:
             return
         if not isinstance(v, (list, tuple)):
-            out.append(f'{w} {key} は配列です(例: {key} = ["..."]): {v!r:.80}')
+            out.append(tr(("{w} {key} は配列です(例: {key} = [\"...\"])"
+                           ": {v!r:.80}"),
+                          w=w,
+                          key=key,
+                          v=v))
             return
         for x in v:
             if not isinstance(x, str):
-                out.append(f"{w} {key} の要素は{what}です"
-                           f"(数値も引用符で囲みます): {x!r:.80}")
+                out.append(tr(("{w} {key} の要素は{what}です(数値も引用符で囲みます)"
+                               ": {x!r:.80}"),
+                              w=w,
+                              key=key,
+                              what=what,
+                              x=x))
                 return
 
     sh = p.get("section_headers")
     if sh is not None:
         if not isinstance(sh, (list, tuple)):
-            out.append(f'{w} section_headers は [["見出し", 番号], ...] の'
-                       f"形です: {sh!r:.80}")
+            out.append(tr(("{w} section_headers は [[\"見出し\", "
+                           "番号], ...] の形です: {sh!r:.80}"),
+                          w=w,
+                          sh=sh))
         else:
             for row in sh:
                 if (not isinstance(row, (list, tuple)) or len(row) != 2
                         or not _is_scalar_text(row[0])
                         or not _is_int(row[1])):
-                    out.append(f'{w} section_headers の行は ["見出し", 番号] '
-                               f"の形です: {row!r:.80}")
+                    out.append(tr(("{w} section_headers の行は [\"見出し\", "
+                                   "番号] の形です: {row!r:.80}"),
+                                  w=w,
+                                  row=row))
                 elif not 1 <= row[1] <= MAX_SECTION_INDEX:
                     out.append(
-                        f"{w} section_headers の番号は 1〜{MAX_SECTION_INDEX} "
-                        f"です(0 は見出しより前の部分で、書けません): {row!r}")
+                        tr(("{w} section_headers の番号は 1〜{MAX_SECTION_INDEX} "
+                            "です(0 は見出しより前の部分で、書けません): {row!r}"),
+                           w=w,
+                           MAX_SECTION_INDEX=MAX_SECTION_INDEX,
+                           row=row))
     if "rules" in p:
         out.extend(_rules_shape_problems(p["rules"], f"{w} rules"))
 
@@ -1031,33 +1080,45 @@ def _shape_problems(params: dict, profile: str) -> list[str]:
         if not isinstance(iw, (list, tuple)) or any(
                 not isinstance(g, (list, tuple))
                 or any(not _is_scalar_text(x) for x in g) for g in iw):
-            out.append(f'{w} ignore_words は セクションごとの語の配列です'
-                       f'(例: ignore_words = [["以上"], []]): {iw!r:.80}')
-    str_list("skip_sheets", "シート名(文字列)")
+            out.append(tr(("{w} ignore_words は セクションごとの語の配列です(例:"
+                           " ignore_words = [[\"以上\"], []]):"
+                           " {iw!r:.80}"),
+                          w=w,
+                          iw=iw))
+    str_list("skip_sheets", tr("シート名(文字列)"))
     str_list("cleanup")
-    str_list("include", "部品名(文字列)")
+    str_list("include", tr("部品名(文字列)"))
     vr = p.get("value_replacements")
     if vr is not None:
         if not isinstance(vr, (list, tuple)) or any(
                 not isinstance(r, (list, tuple)) or len(r) != 2
                 or not all(isinstance(x, str) for x in r) for r in vr):
-            out.append(f'{w} value_replacements は [["正規表現", "置換後"], ...] '
-                       f"の形です: {vr!r:.80}")
+            out.append(tr(("{w} value_replacements は [[\"正規表現\", "
+                           "\"置換後\"], ...] の形です: {vr!r:.80}"),
+                          w=w,
+                          vr=vr))
     if "text_normalize" in p and not isinstance(p["text_normalize"], str):
-        out.append(f"{w} text_normalize は文字列です: {p['text_normalize']!r}")
+        out.append(tr("{w} text_normalize は文字列です: {v!r}", w=w, v=p['text_normalize']))
     ini = params.get("ini") if isinstance(params.get("ini"), dict) else {}
     for where, table in (("[ini]", ini), (w, p)):
-        for key, eg in (("max_row", "max_row = 200"), ("max_col", 'max_col = "AZ" または max_col = 52')):
+        for key, eg in (("max_row", "max_row = 200"), ("max_col", tr('max_col = "AZ" または max_col = 52'))):
             if key in table and read_limit_value(key, table[key]) is None:
                 top = (f"{EXCEL_MAX_ROW:,}" if key == "max_row"
                        else f"{EXCEL_MAX_COL:,}(XFD)")
-                out.append(f"{where} {key} は 1〜{top} の整数"
-                           f"{'か列記号' if key == 'max_col' else ''}です"
-                           f"(例: {eg}): {table[key]!r:.80}")
+                out.append(tr(("{where} {key} は 1〜{top} の整数{v}です(例:"
+                               " {eg}): {v2!r:.80}"),
+                              where=where,
+                              key=key,
+                              top=top,
+                              v=tr("か列記号") if key == 'max_col' else '',
+                              eg=eg,
+                              v2=table[key]))
     if ("scan_missing_sections" in p
             and not isinstance(p["scan_missing_sections"], bool)):
-        out.append(f"{w} scan_missing_sections は true / false です: "
-                   f"{p['scan_missing_sections']!r:.80}")
+        out.append(tr(("{w} scan_missing_sections は true "
+                       "/ false です: {v!r:.80}"),
+                      w=w,
+                      v=p['scan_missing_sections']))
     oc = p.get("output_columns")
     if oc is not None:
         if not isinstance(oc, (list, tuple)) or any(
@@ -1065,53 +1126,65 @@ def _shape_problems(params: dict, profile: str) -> list[str]:
                 or not isinstance(r[0], str)
                 or not isinstance(r[1], (list, tuple))
                 or any(not isinstance(c, str) for c in r[1]) for r in oc):
-            out.append(f'{w} output_columns は [["区分名", ["列名", ...]], ...] '
-                       f"の形です: {oc!r:.80}")
+            out.append(tr(("{w} output_columns は [[\"区分名\", "
+                           "[\"列名\", ...]], ...] の形です: {oc!r:.80}"),
+                          w=w,
+                          oc=oc))
 
     when = p.get("when")
     if when is not None:
         if not isinstance(when, dict):
-            out.append(f"{w} when はテーブルです([{profile}.when.<条件名>] と"
-                       f"書きます): {when!r:.80}")
+            out.append(tr(("{w} when はテーブルです([{profile}.when.<条件名>] "
+                           "と書きます): {when!r:.80}"),
+                          w=w,
+                          profile=profile,
+                          when=when))
         else:
             for cname, ct in when.items():
                 cw = f"[{profile}.when.{cname}]"
                 if not isinstance(ct, dict):
-                    out.append(f"{cw} はテーブルです: {ct!r:.80}")
+                    out.append(tr("{cw} はテーブルです: {ct!r:.80}", cw=cw, ct=ct))
                     continue
                 if "rule" in ct and not isinstance(ct["rule"], str):
-                    out.append(f"{cw} rule はルールの name(文字列)です: "
-                               f"{ct['rule']!r:.80}")
+                    out.append(tr("{cw} rule はルールの name(文字列)です: {v!r:.80}",
+                                  cw=cw,
+                                  v=ct['rule']))
                 if "equals" in ct and not isinstance(ct["equals"], str):
                     out.append(
-                        f"{cw} equals は文字列です(セルの値は文字列として"
-                        f"比べるので、数値も引用符で囲みます): "
-                        f"{ct['equals']!r:.80}")
+                        tr(("{cw} equals は文字列です(セルの値は文字列として比べるので、"
+                            "数値も引用符で囲みます): {v!r:.80}"),
+                           cw=cw,
+                           v=ct['equals']))
                 if "matches" in ct and not isinstance(ct["matches"], str):
-                    out.append(f"{cw} matches は正規表現(文字列)です: "
-                               f"{ct['matches']!r:.80}")
+                    out.append(tr("{cw} matches は正規表現(文字列)です: {v!r:.80}",
+                                  cw=cw,
+                                  v=ct['matches']))
                 if "in" in ct and (
                         not isinstance(ct["in"], (list, tuple))
                         or any(not isinstance(x, str) for x in ct["in"])):
-                    out.append(f'{cw} in は文字列の配列です(例: in = ["a", "b"]): '
-                               f"{ct['in']!r:.80}")
+                    out.append(tr(("{cw} in は文字列の配列です(例: in = [\"a\", "
+                                   "\"b\"]): {v!r:.80}"),
+                                  cw=cw,
+                                  v=ct['in']))
                 for key in COMPOSE_KEYS:
                     if key in ct and (
                             not isinstance(ct[key], (list, tuple))
                             or any(not isinstance(x, str) for x in ct[key])):
-                        out.append(f"{cw} {key} は条件名(文字列)の配列です: "
-                                   f"{ct[key]!r:.80}")
+                        out.append(tr("{cw} {key} は条件名(文字列)の配列です: {v!r:.80}",
+                                      cw=cw,
+                                      key=key,
+                                      v=ct[key]))
 
     groups = params.get("rule_groups")
     if groups is not None:
         if not isinstance(groups, dict):
-            out.append("[rule_groups] はテーブルです"
-                       "([rule_groups.<部品名>] と書きます)")
+            out.append(tr(("[rule_groups] はテーブルです([rule_groups.<部品名>] "
+                           "と書きます)")))
         else:
             for gname, g in groups.items():
                 gw = f"[rule_groups.{gname}]"
                 if not isinstance(g, dict):
-                    out.append(f"{gw} はテーブルです: {g!r:.80}")
+                    out.append(tr("{gw} はテーブルです: {g!r:.80}", gw=gw, g=g))
                 elif "rules" in g:
                     out.extend(_rules_shape_problems(g["rules"],
                                                      f"{gw} rules"))
@@ -1131,26 +1204,43 @@ def _rule_from_fields(pattern, mode, offsets, name, occ, required, column,
         req = required              # 条件名(load_profile で存在を検証)
     else:
         raise ProfileError(
-            f"{where}: required は true/false か条件名(文字列)です: "
-            f"{required!r}")
+            tr(("{where}: required は true/false "
+                "か条件名(文字列)です: {required!r}"),
+               where=where,
+               required=required))
     if not isinstance(allow_empty, bool):
         raise ProfileError(
-            f"{where}: allow_empty は true/false です: {allow_empty!r}")
+            tr(("{where}: allow_empty は true/false "
+                "です: {allow_empty!r}"),
+               where=where,
+               allow_empty=allow_empty))
     if not isinstance(output, bool):
         raise ProfileError(
-            f"{where}: output は true/false です: {output!r}")
+            tr(("{where}: output は true/false です:"
+                " {output!r}"),
+               where=where,
+               output=output))
     if occ == 0:
         raise ProfileError(
-            f"{where}: occ に 0 は使えません"
-            f"(正=先頭から何番目, 負=末尾から何番目)")
+            tr(("{where}: occ に 0 は使えません(正=先頭から何番目, "
+                "負=末尾から何番目)"),
+               where=where))
     try:
         regex = re.compile(pattern)
     except re.error as e:
-        raise ProfileError(f"{where}: 正規表現エラー {pattern!r}: {e}") from e
+        raise ProfileError(tr("{where}: 正規表現エラー {pattern!r}: {e}",
+                              where=where,
+                              pattern=pattern,
+                              e=e)) from e
     if mode not in _VALID_MODES:
-        raise ProfileError(f"{where}: 未知の検出モード {mode!r} ({pattern!r})")
+        raise ProfileError(tr("{where}: 未知の検出モード {mode!r} ({pattern!r})",
+                              where=where,
+                              mode=mode,
+                              pattern=pattern))
     if not isinstance(offsets, (list, tuple)) or len(offsets) < 2:
-        raise ProfileError(f"{where}: オフセットが不正です: {offsets!r}")
+        raise ProfileError(tr("{where}: オフセットが不正です: {offsets!r}",
+                              where=where,
+                              offsets=offsets))
     return Rule(pattern, regex, int(mode), tuple(offsets), str(name),
                 occ, req, str(column), bool(allow_empty), bool(output))
 
@@ -1183,20 +1273,25 @@ def _parse_rule_v4(spec: dict, where: str) -> Rule:
     unknown = set(spec) - _V4_KEYS
     if unknown:
         raise ProfileError(
-            f"{where}: 未知のキー {sorted(unknown)} "
-            f"(使えるのは: {', '.join(sorted(_V4_KEYS))})")
+            tr("{where}: 未知のキー {v} (使えるのは: {v2})",
+               where=where,
+               v=sorted(unknown),
+               v2=', '.join(sorted(_V4_KEYS))))
     if "mark" not in spec:
-        raise ProfileError(f"{where}: mark(ランドマーク)は必須です")
+        raise ProfileError(tr("{where}: mark(ランドマーク)は必須です", where=where))
     if "at" not in spec:
-        raise ProfileError(f"{where}: at(オフセット)は必須です")
+        raise ProfileError(tr("{where}: at(オフセット)は必須です", where=where))
     if "name" not in spec:
-        raise ProfileError(f"{where}: name(項目名)は必須です")
+        raise ProfileError(tr("{where}: name(項目名)は必須です", where=where))
 
     mode_raw = spec.get("mode", "text")
     if mode_raw not in MODE_NAMES:
         raise ProfileError(
-            f"{where}: 未知のモード {mode_raw!r} "
-            f"(使えるのは: {', '.join(MODE_NAMES)})")
+            tr(("{where}: 未知のモード {mode_raw!r} (使えるのは:"
+                " {v})"),
+               where=where,
+               mode_raw=mode_raw,
+               v=', '.join(MODE_NAMES)))
     mode = MODE_NAMES[mode_raw]
 
     offsets = list(spec["at"])
@@ -1223,8 +1318,9 @@ def _parse_rule(row, where: str) -> Rule:
     """
     if not isinstance(row, dict):
         raise ProfileError(
-            f"{where}: ルールはインラインテーブル形式です "
-            "{{ mark, at, name }}: " + repr(row))
+            tr(("{where}: ルールはインラインテーブル形式です {{{{ mark, at, name }}}}:"
+                " "),
+               where=where) + repr(row))
     return _parse_rule_v4(row, where)
 
 
@@ -1241,9 +1337,12 @@ def load_profile(toml_path: str | Path, profile: str) -> Profile:
         # 型の検証をすり抜けた想定外の形。内部の例外をそのまま見せても
         # 直し方が分からないので、設定の誤りとして報告する。
         raise ProfileError(
-            f"[{profile}] 設定の形が正しくありません"
-            f"({type(e).__name__}: {e})。chozu check で確認するか、"
-            "docs/USER_GUIDE.md の書式と見比べてください") from e
+            tr(("[{profile}] 設定の形が正しくありません({v}:"
+                " {e})。chozu check で確認するか、docs/USER_GUIDE.md "
+                "の書式と見比べてください"),
+               profile=profile,
+               v=type(e).__name__,
+               e=e)) from e
 
 
 def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
@@ -1251,27 +1350,36 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
     if ver is not None and (isinstance(ver, bool)
                             or not isinstance(ver, (int, float))):
         raise ProfileError(
-            f"{toml_path.name}: [ini] schema_version は整数で書きます"
-            f"(schema_version = {SUPPORTED_SCHEMA})。現在: {ver!r}")
+            tr(("{name}: [ini] schema_version は整数で書きます(schema_version "
+                "= {SUPPORTED_SCHEMA})。現在: {ver!r}"),
+               name=toml_path.name,
+               SUPPORTED_SCHEMA=SUPPORTED_SCHEMA,
+               ver=ver))
     if ver is None:
-        logger.warning("%s: [ini] schema_version がありません"
-                       "(v%d とみなします)", toml_path.name, SUPPORTED_SCHEMA)
+        logger.warning(tr(("{0}: [ini] schema_version がありません(v{1} "
+                           "とみなします)"), toml_path.name, SUPPORTED_SCHEMA))
     elif ver != SUPPORTED_SCHEMA:
         raise ProfileError(
-            f"{toml_path.name}: schema_version {ver} は未対応です"
-            f"(対応: {SUPPORTED_SCHEMA})。設定を v{SUPPORTED_SCHEMA} 形式"
-            "(インラインテーブル)へ更新してください。")
+            tr(("{name}: schema_version {ver} は未対応です(対応:"
+                " {SUPPORTED_SCHEMA})。設定を v{SUPPORTED_SCHEMA} "
+                "形式(インラインテーブル)へ更新してください。"),
+               name=toml_path.name,
+               ver=ver,
+               SUPPORTED_SCHEMA=SUPPORTED_SCHEMA))
 
     if profile in RESERVED_TABLES:
-        raise ProfileError(f"{profile!r} は設定用テーブルであり"
-                       "プロファイルとして読み出しできません")
+        raise ProfileError(tr("{profile!r} は設定用テーブルでありプロファイルとして読み出しできません",
+                              profile=profile))
     if profile not in params:
         raise ProfileError(
-            f"プロファイル {profile!r} が {toml_path.name} にありません "
-            f"(定義済み: {', '.join(list_profiles(toml_path))})")
+            tr(("プロファイル {profile!r} が {name} にありません "
+                "(定義済み: {v})"),
+               profile=profile,
+               name=toml_path.name,
+               v=', '.join(list_profiles(toml_path))))
     problems = _shape_problems(params, profile)
     if problems:
-        more = (f"\n(ほか {len(problems) - 5} 件)"
+        more = (tr("\n(ほか {n} 件)", n=len(problems) - 5)
                 if len(problems) > 5 else "")
         raise ProfileError("\n".join(problems[:5]) + more)
     p = params[profile]
@@ -1281,7 +1389,9 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
     rules_src = p.get("rules")
     if section_headers is None or rules_src is None:
         raise ProfileError(
-            f"[{profile}] section_headers / rules は必須です")
+            tr(("[{profile}] section_headers / "
+                "rules は必須です"),
+               profile=profile))
     ignore_words = p.get("ignore_words", [])
     skip_sheets = frozenset(p.get("skip_sheets", []))
 
@@ -1291,9 +1401,11 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
                             "notes_header_labels") if k in p]
     if _removed:
         raise ProfileError(
-            f"[{profile}] {', '.join(_removed)} は廃止されました"
-            "(特記事項の別CSV分離は削除)。該当ルールは通常の項目として"
-            "output_columns / rules に含めてください。")
+            tr(("[{profile}] {v} は廃止されました(特記事項の別CSV分離は削除)"
+                "。該当ルールは通常の項目としてoutput_columns "
+                "/ rules に含めてください。"),
+               profile=profile,
+               v=', '.join(_removed)))
 
     # 正規化戦略(未指定なら既定 = 日本語帳票向け)
     text_normalize_name = str(p.get("text_normalize",
@@ -1308,8 +1420,11 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
     for st in cleanup_steps:
         if st not in CLEANUP_STEPS:
             raise ProfileError(
-                f"[{profile}] cleanup の未知のステップ {st!r} "
-                f"(使えるのは {', '.join(CLEANUP_STEPS)})")
+                tr(("[{profile}] cleanup の未知のステップ {st!r} "
+                    "(使えるのは {v})"),
+                   profile=profile,
+                   st=st,
+                   v=', '.join(CLEANUP_STEPS)))
 
     reps = []
     for ri, rr in enumerate(p.get("value_replacements", [])):
@@ -1319,7 +1434,11 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
             reps.append((rx, str(rr[1])))
         except (re.error, IndexError) as e:
             raise ProfileError(
-                f"[{profile}] value_replacements[{ri}] 正規表現エラー: {e}"
+                tr(("[{profile}] value_replacements[{ri}] "
+                    "正規表現エラー: {e}"),
+                   profile=profile,
+                   ri=ri,
+                   e=e)
             ) from e
 
     # 見出し文字列は、セル値と同じ正規化をかけてから持つ。セル側だけを
@@ -1333,19 +1452,28 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
 
     if not section_headers:
         raise ProfileError(
-            f"[{profile}] section_headers が空です。見出しを1つ以上"
-            f'指定してください(例: [["1.部品", 1]])')
+            tr(("[{profile}] section_headers が空です。"
+                "見出しを1つ以上指定してください(例: [[\"1.部品\", "
+                "1]])"),
+               profile=profile))
     header_to_section: dict[str, int] = {}
     for row in section_headers:
         if len(row) != 2 or not isinstance(row[1], int):
-            raise ProfileError(f"[{profile}] section_headers 行が不正: {row!r}")
+            raise ProfileError(tr(("[{profile}] section_headers 行が不正:"
+                                   " {row!r}"),
+                                  profile=profile,
+                                  row=row))
         key = _norm_key(row[0])
         if header_to_section.get(key, row[1]) != row[1]:
             raise ProfileError(
-                f"[{profile}] section_headers: 見出し {str(row[0])!r} が"
-                f"正規化後に別の見出しと同じ文字列 {key!r} になり、"
-                f"セクション番号が食い違っています"
-                f"({header_to_section[key]} と {row[1]})")
+                tr(("[{profile}] section_headers: 見出し "
+                    "{v!r} が正規化後に別の見出しと同じ文字列 {key!r} "
+                    "になり、セクション番号が食い違っています({v2} と {v3})"),
+                   profile=profile,
+                   v=str(row[0]),
+                   key=key,
+                   v2=header_to_section[key],
+                   v3=row[1]))
         header_to_section[key] = row[1]
     max_section = max(header_to_section.values())
 
@@ -1372,20 +1500,26 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
                             existing.occurrence)
                     if key == ekey:
                         raise ProfileError(
-                            f"{where}[{gi}][{ri}]: 同一ルールが二重定義"
-                            f"されています(既出: "
-                            f"{provenance.get(id(existing), '?')})。"
-                            f"includeの重複か、部品と本体の重複です: "
-                            f"{rule.pattern!r}")
+                            tr(("{where}[{gi}][{ri}]: 同一ルールが二重定義されています(既出:"
+                                " {v})。includeの重複か、部品と本体の重複です: "
+                                "{pattern!r}"),
+                               where=where,
+                               gi=gi,
+                               ri=ri,
+                               v=provenance.get(id(existing), '?'),
+                               pattern=rule.pattern))
                 rules[gi].append(rule)
                 provenance[id(rule)] = where
 
     for inc in p.get("include", []):
         if inc not in groups_table:
             raise ProfileError(
-                f"[{profile}] include = {inc!r} に対応する "
-                f"[rule_groups.{inc}] がありません "
-                f"(定義済み: {', '.join(groups_table) or 'なし'})")
+                tr(("[{profile}] include = {inc!r} "
+                    "に対応する [rule_groups.{inc}] がありません "
+                    "(定義済み: {v})"),
+                   profile=profile,
+                   inc=inc,
+                   v=', '.join(groups_table) or tr("なし")))
         _merge(groups_table[inc].get("rules", []),
                f"[rule_groups.{inc}] rules")
     _merge(rules_src, f"[{profile}] rules")
@@ -1398,16 +1532,18 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
         # 見出しだけは全グループ分できてしまい、ヘッダとデータの列数が
         # 食い違う。値が別の見出しの下に入るCSVを黙って出すより止める。
         raise ProfileError(
-            f"[{profile}] rules のグループ数({len(rules)})が セクション数"
-            f"({n_sections} = section_headers の最大番号 + 1)より多いです。"
-            f"余ったグループは評価されず、CSVの列がずれます。"
-            f"section_headers に見出しを足すか、rules のグループを減らして"
-            f"ください")
+            tr(("[{profile}] rules のグループ数({v})が "
+                "セクション数({n_sections} = section_headers "
+                "の最大番号 + 1)より多いです。余ったグループは評価されず、"
+                "CSVの列がずれます。section_headers に見出しを足すか、"
+                "rules のグループを減らしてください"),
+               profile=profile,
+               v=len(rules),
+               n_sections=n_sections))
     if len(rules) < n_sections:
         logger.warning(
-            "[%s] rules グループ数(%d) が セクション数(%d) より少ないです。"
-            "ルールの無いセクションは抽出されません。",
-            profile, len(rules), n_sections)
+            tr(("[{0}] rules グループ数({1}) が セクション数({2})"
+                " より少ないです。ルールの無いセクションは抽出されません。"), profile, len(rules), n_sections))
     if len(ignore_words) < n_sections:
         ignore_words = list(ignore_words) + [[]] * (n_sections
                                                     - len(ignore_words))
@@ -1426,19 +1562,25 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
         # セクション数と、セクションごとの列数の両方を読み込み時に確かめる。
         if len(col_source) != len(rules):
             raise ProfileError(
-                f"[{profile}] output_columns のセクション数"
-                f"({len(col_source)})が rules のグループ数({len(rules)})と"
-                f"一致しません。CSVの列がずれます")
+                tr(("[{profile}] output_columns のセクション数({v})"
+                    "が rules のグループ数({v2})と一致しません。CSVの列がずれます"),
+                   profile=profile,
+                   v=len(col_source),
+                   v2=len(rules)))
         for si, ((sec_name, cols), group) in enumerate(zip(col_source,
                                                            rules)):
             n_out = sum(1 for r in group if r.output)
             if len(cols) != n_out:
                 raise ProfileError(
-                    f"[{profile}] output_columns[{si}]({sec_name!r})の列数"
-                    f"({len(cols)})が、rules[{si}] の出力ルール数({n_out})と"
-                    f"一致しません。CSVの列がずれます。列見出しを直すか、"
-                    f"output_columns を省略してルールの column / name から"
-                    f"自動生成させてください")
+                    tr(("[{profile}] output_columns[{si}]({sec_name!r})"
+                        "の列数({v})が、rules[{si}] の出力ルール数({n_out})"
+                        "と一致しません。CSVの列がずれます。列見出しを直すか、output_columns "
+                        "を省略してルールの column / name から自動生成させてください"),
+                       profile=profile,
+                       si=si,
+                       sec_name=sec_name,
+                       v=len(cols),
+                       n_out=n_out))
         # 消化専用ルールの列名が書かれていると、ヘッダに在るのに値が
         # 出ない列ができて桁がずれる。読み込み時に弾く。
         listed = {str(c) for _sec, cols in output_columns for c in cols}
@@ -1446,9 +1588,13 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
             for r in group:
                 if not r.output and r.column_name in listed:
                     raise ProfileError(
-                        f"[{profile}] rules[{si}] {r.name!r}: "
-                        f"output = false のルールの列名 {r.column_name!r} は "
-                        f"output_columns に書けません(列を作らないため)")
+                        tr(("[{profile}] rules[{si}] {name!r}:"
+                            " output = false のルールの列名 {column_name!r} "
+                            "は output_columns に書けません(列を作らないため)"),
+                           profile=profile,
+                           si=si,
+                           name=r.name,
+                           column_name=r.column_name))
     else:
         # v4: セクション見出しと各ルールの column_name から自動生成。
         # セクション見出しは section_headers の記述順で、同じ番号の最初の
@@ -1473,7 +1619,9 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
     for cname, ctable in (p.get("when") or {}).items():
         if not isinstance(ctable, dict):
             raise ProfileError(
-                f"[{profile}.when.{cname}] はテーブルで書いてください")
+                tr("[{profile}.when.{cname}] はテーブルで書いてください",
+                   profile=profile,
+                   cname=cname))
         ops = [k for k in ("equals", "in", "matches") if k in ctable]
         comp = [k for k in COMPOSE_KEYS if k in ctable]
 
@@ -1482,10 +1630,12 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
             # 「引き金と採用値」も1つに定まらなくなる。部品に名前を付けて
             # 分ければ、各段が1つの明確な意味を持ち、判定の内訳も辿れる。
             raise ProfileError(
-                f"[{profile}.when.{cname}]: 自前の比較"
-                f"(rule / equals / in / matches)と合成"
-                f"({' / '.join(COMPOSE_KEYS)})は同じ条件に混ぜられません。"
-                f"部品に名前を付けて分けてください")
+                tr(("[{profile}.when.{cname}]: 自前の比較(rule "
+                    "/ equals / in / matches)と合成({v})"
+                    "は同じ条件に混ぜられません。部品に名前を付けて分けてください"),
+                   profile=profile,
+                   cname=cname,
+                   v=' / '.join(COMPOSE_KEYS)))
 
         if comp:
             members: dict[str, tuple] = {}
@@ -1493,7 +1643,10 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
                 raw = ctable[key]
                 if not isinstance(raw, (list, tuple)) or not raw:
                     raise ProfileError(
-                        f"[{profile}.when.{cname}] {key} は空でない配列です")
+                        tr("[{profile}.when.{cname}] {key} は空でない配列です",
+                           profile=profile,
+                           cname=cname,
+                           key=key))
                 members[key] = tuple(str(x) for x in raw)
             conditions[cname] = Condition(
                 name=cname,
@@ -1506,18 +1659,29 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
         target = ctable.get("rule")
         if not target:
             raise ProfileError(
-                f"[{profile}.when.{cname}]: 参照先の rule は必須です")
+                tr(("[{profile}.when.{cname}]: 参照先の "
+                    "rule は必須です"),
+                   profile=profile,
+                   cname=cname))
         if len(ops) != 1:
             raise ProfileError(
-                f"[{profile}.when.{cname}]: equals / in / matches の"
-                f"いずれか1つだけを指定してください(現在: {ops or 'なし'})")
+                tr(("[{profile}.when.{cname}]: equals "
+                    "/ in / matches のいずれか1つだけを指定してください(現在:"
+                    " {v})"),
+                   profile=profile,
+                   cname=cname,
+                   v=ops or tr("なし")))
         rx = None
         if "matches" in ctable:
             try:
                 rx = re.compile(str(ctable["matches"]))
             except re.error as e:
                 raise ProfileError(
-                    f"[{profile}.when.{cname}] matches 正規表現エラー: {e}"
+                    tr(("[{profile}.when.{cname}] matches "
+                        "正規表現エラー: {e}"),
+                       profile=profile,
+                       cname=cname,
+                       e=e)
                 ) from e
         conditions[cname] = Condition(
             name=cname,
@@ -1538,16 +1702,23 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
             cond = r.conditional
             if cond and cond not in conditions:
                 raise ProfileError(
-                    f"[{profile}] ルール {r.name!r} の required = {cond!r} に"
-                    f"対応する [{profile}.when.{cond}] がありません"
-                    f"(定義済み: {', '.join(conditions) or 'なし'})")
+                    tr(("[{profile}] ルール {name!r} の required "
+                        "= {cond!r} に対応する [{profile}.when.{cond}] "
+                        "がありません(定義済み: {v})"),
+                       profile=profile,
+                       name=r.name,
+                       cond=cond,
+                       v=', '.join(conditions) or tr("なし")))
     for cname, cond in conditions.items():
         if cond.is_composite:
             continue                # 合成条件はルールを直接参照しない
         if cond.rule not in all_rule_names:
             raise ProfileError(
-                f"[{profile}.when.{cname}]: 参照先ルール {cond.rule!r} が"
-                f"存在しません")
+                tr(("[{profile}.when.{cname}]: 参照先ルール "
+                    "{rule!r} が存在しません"),
+                   profile=profile,
+                   cname=cname,
+                   rule=cond.rule))
 
     return Profile(
         name=profile,
@@ -1624,17 +1795,14 @@ class NumberFormatReader:
         self._unsupported = xlsx_path.suffix.lower() not in self.SUPPORTED_EXTENSIONS
         if self._unsupported:
             logger.warning(
-                "%s: 表示形式の再現(MODE_FORMAT)は %s 形式に対応していません"
-                "(xlsx/xlsmのみ)。該当ルールは書式なしの値をそのまま"
-                "出力します。", xlsx_path.name, xlsx_path.suffix)
+                tr(("{0}: 表示形式の再現(MODE_FORMAT)は {1} "
+                    "形式に対応していません(xlsx/xlsmのみ)。該当ルールは書式なしの値をそのまま出力します。"), xlsx_path.name, xlsx_path.suffix))
             return
         try:
             self._load_meta()
         except (KeyError, zipfile.BadZipFile, ET.ParseError) as e:
             logger.warning(
-                "%s: 表示形式の読み取りに失敗しました(%s)。"
-                "該当ルールは書式なしの値をそのまま出力します。",
-                xlsx_path.name, e)
+                tr("{0}: 表示形式の読み取りに失敗しました({1})。該当ルールは書式なしの値をそのまま出力します。", xlsx_path.name, e))
             self._unsupported = True
 
     def _load_meta(self) -> None:
@@ -1797,20 +1965,22 @@ class WorkbookReader:
         # 利用者には意味が伝わらず、--format json の呼び出し側は空の出力を
         # 受け取る。想定内の失敗として SheetError にまとめる。
         if not self.path.exists():
-            raise SheetError(f"入力ファイルがありません: {self.path}")
+            raise SheetError(tr("入力ファイルがありません: {path}", path=self.path))
         if self.path.is_dir():
             raise SheetError(
-                f"入力がフォルダです: {self.path}\n"
-                f"ブックを指定してください(例: {self.path}/*.xlsx)")
+                tr(("入力がフォルダです: {path}\n"
+                    "ブックを指定してください(例: {path}/*.xlsx)"),
+                   path=self.path))
         try:
             self.wb = CalamineWorkbook.from_path(str(self.path))
             self.sheet_names: list[str] = self.wb.sheet_names
         except Exception as e:
             raise SheetError(
-                f"{self.path.name}: ブックを開けません({e})。\n"
-                "対応している形式(xlsx / xlsm / xls / ods)か、壊れていないか、"
-                "パスワードで保護されて"
-                "いないかを確認してください") from e
+                tr(("{name}: ブックを開けません({e})。\n"
+                    "対応している形式(xlsx / xlsm / xls / ods)"
+                    "か、壊れていないか、パスワードで保護されていないかを確認してください"),
+                   name=self.path.name,
+                   e=e)) from e
         self._extents: Optional[dict[str, Optional[tuple[int, int]]]] = None
         self.formats = NumberFormatReader(self.path) if need_formats else None
         # セル値の正規化戦略(プロファイルの text_normalize で決まる)
@@ -1856,20 +2026,27 @@ class WorkbookReader:
     def sheet_index(self, name: str) -> "SheetIndex":
         if name not in self.sheet_names:
             raise SheetError(
-                f"{self.path.name}: シート {name!r} がありません"
-                f"(在るのは: {', '.join(map(repr, self.sheet_names))})")
+                tr("{name}: シート {name2!r} がありません(在るのは: {v})",
+                   name=self.path.name,
+                   name2=name,
+                   v=', '.join(map(repr, self.sheet_names))))
         ext = self._extent_of(name)
         # 読み取る範囲の上限(max_row / max_col)を書いても、calamine はシートを
         # 開いた時点で使用範囲全体を確保する。だからこの確認は使用範囲そのもので行う
         if ext is not None and ext[0] * ext[1] > MAX_SHEET_CELLS:
             raise SheetError(
-                f"{self.path.name}: シート {name!r} の使用範囲が広すぎて"
-                f"読めません(A1:{_num_to_col(ext[1])}{ext[0]} = "
-                f"{ext[0] * ext[1]:,}セル、上限 {MAX_SHEET_CELLS:,})。\n"
-                "帳票から離れた右端・下端にセルが残っています。Excelで"
-                "不要な行・列を削除して保存し直すか、このシートを "
-                "skip_sheets に入れてください(max_row / max_col では"
-                "読めるようになりません)")
+                tr(("{name}: シート {name2!r} の使用範囲が広すぎて読めません(A1:"
+                    "{v}{v2} = {v3:,}セル、上限 {MAX_SHEET_CELLS:,})"
+                    "。\n"
+                    "帳票から離れた右端・下端にセルが残っています。Excelで不要な行・列を削除して保存し直すか、"
+                    "このシートを skip_sheets に入れてください(max_row "
+                    "/ max_col では読めるようになりません)"),
+                   name=self.path.name,
+                   name2=name,
+                   v=_num_to_col(ext[1]),
+                   v2=ext[0],
+                   v3=ext[0] * ext[1],
+                   MAX_SHEET_CELLS=MAX_SHEET_CELLS))
         try:
             sheet = self.wb.get_sheet_by_name(name)
             if self.max_row is None and self.max_col is None:
@@ -1878,8 +2055,11 @@ class WorkbookReader:
                 grid = _read_limited(sheet, self.max_row, self.max_col)
         except Exception as e:
             raise SheetError(
-                f"{self.path.name}: シート {name!r} を読めません({e})。"
-                "ブックが壊れている可能性があります") from e
+                tr(("{name}: シート {name2!r} を読めません({e})"
+                    "。ブックが壊れている可能性があります"),
+                   name=self.path.name,
+                   name2=name,
+                   e=e)) from e
         fmts = self.formats.formats_for(name) if self.formats else {}
         return SheetIndex(grid, fmts, self.normalizer)
 
@@ -2928,8 +3108,7 @@ def extract_workbook(
     profile_ref = profile          # 並列ワーカーへ渡す元の指定(名前 or Profile)
     if isinstance(profile, str):
         if toml_path is None:
-            raise TypeError("プロファイルを名前で指定する場合は "
-                            "toml_path が必要です")
+            raise TypeError(tr("プロファイルを名前で指定する場合は toml_path が必要です"))
         profile = load_profile(toml_path, profile)
     opt = options or ExtractOptions()
     t0 = time.perf_counter()
@@ -2965,8 +3144,9 @@ def extract_workbook(
         # 逐次: reader を1度だけ使い全シート処理
         for i, name in enumerate(sheet_names, start=1):
             if should_cancel is not None and should_cancel():
-                raise Cancelled(f"中止しました({i - 1}/{len(sheet_names)}シート"
-                                f"処理済み)")
+                raise Cancelled(tr("中止しました({v}/{v2}シート処理済み)",
+                                   v=i - 1,
+                                   v2=len(sheet_names)))
             index = reader.sheet_index(name)
             row, sheet_ngs, stat = extract_sheet(name, index, profile, opt,
                                                  stats=run_stats)
@@ -2981,8 +3161,7 @@ def extract_workbook(
             pname = profile.name
             tref = toml_path
             if tref is None:
-                raise TypeError("並列抽出には toml_path が必要です"
-                                "(Profileオブジェクトのみでは不可)")
+                raise TypeError(tr("並列抽出には toml_path が必要です(Profileオブジェクトのみでは不可)"))
         else:
             pname, tref = profile_ref, toml_path
         # チャンクはワーカー数より多めに刻む。ワーカー数と同数(=巨大な
@@ -3010,7 +3189,9 @@ def extract_workbook(
                     if should_cancel is not None and should_cancel():
                         # 実行中のチャンクは走り切るが、未着手のチャンクは
                     # 下の except で取り消す
-                        raise Cancelled(f"中止しました({done}/{len(sheet_names)}シート処理済み)")
+                        raise Cancelled(tr("中止しました({done}/{v}シート処理済み)",
+                                           done=done,
+                                           v=len(sheet_names)))
                     if run_stats is not None and c_run is not None:
                         run_stats.merge(c_run)
                     ngs_by_sheet: dict[str, list] = {}
@@ -3076,8 +3257,7 @@ def run_extraction(
     opt = ExtractOptions(debug=debug, ng_placeholders=ng_placeholders,
                          clean_values=clean_values,
                          collect_stats=collect_stats)
-    logger.info("読み込み中: %s (プロファイル=%s)",
-                excel_path.name, profile_name)
+    logger.info(tr("読み込み中: {0} (プロファイル={1})", excel_path.name, profile_name))
     res = extract_workbook(excel_path, profile_name, toml_path,
                            options=opt, progress=progress, workers=workers,
                            should_cancel=should_cancel)
@@ -3085,15 +3265,14 @@ def run_extraction(
     # 使った設定の素性をログに刻む(設定の取り違え/未保存の検知)
     stamp = res.profile.stamp
     if stamp is not None:
-        logger.info("設定: %s", stamp.oneline())
+        logger.info(tr("設定: {0}", stamp.oneline()))
 
     save_csv(csv_path, _csv_header(res.header_rows, lang), res.rows)
     save_ng_csv(ng_path, res.ngs, lang=lang, stamp=stamp)
 
     logger.info(
-        "完了: %dシート処理 (%d除外, NG %d件, %.1f秒) → %s",
-        res.sheets_done, res.sheets_skipped, len(res.ngs), res.elapsed_sec,
-        " / ".join(p.name for p in (csv_path, ng_path)))
+        tr(("完了: {0}シート処理 ({1}除外, NG {2}件, "
+            "{3:.1f}秒) → {4}"), res.sheets_done, res.sheets_skipped, len(res.ngs), res.elapsed_sec, " / ".join(p.name for p in (csv_path, ng_path))))
     return RunResult(csv_path, ng_path, res.sheets_done,
                      res.sheets_skipped, len(res.ngs), res.elapsed_sec,
                      res.ng_sheets, ngs=res.ngs, coverage=res.coverage,
@@ -3164,9 +3343,9 @@ def run_batch(
     files = expand_inputs(patterns)
     if not files:
         raise SheetError(
-            f"入力に一致するファイルがありません: "
-            f"{[str(p) for p in patterns]}"
-            "(Excelのロックファイル ~$*.xlsx は対象外です)")
+            tr(("入力に一致するファイルがありません: {v}(Excelのロックファイル "
+                "~$*.xlsx は対象外です)"),
+               v=[str(p) for p in patterns]))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     profile = load_profile(toml_path, profile_name)
@@ -3184,10 +3363,9 @@ def run_batch(
         out_stems[f] = stem
         if n > 1 and not merge:
             logger.warning(
-                "同じ名前のブックが複数あります: %s の出力名を %s として"
-                "区別します", f, f"output_{profile_name}_{stem}.csv")
+                tr("同じ名前のブックが複数あります: {0} の出力名を {1} として区別します", f, f"output_{profile_name}_{stem}.csv"))
     if profile.stamp is not None:
-        logger.info("設定: %s", profile.stamp.oneline())
+        logger.info(tr("設定: {0}", profile.stamp.oneline()))
     # 1回の実行では同じ日時サフィックスを使う(ファイル間のまとまりを保つ)
     stamp_sfx = f"_{timestamp_suffix()}" if timestamp else ""
     opt = ExtractOptions(debug=debug, ng_placeholders=ng_placeholders,
@@ -3216,7 +3394,7 @@ def run_batch(
             # 呼び出し元へそのまま伝播させる。
             raise
         except Exception as e:  # ファイル単位で継続(壊れたブック等)
-            logger.error("失敗: %s (%s)", f.name, e)
+            logger.error(tr("失敗: {0} ({1})", f.name, e))
             failed.append((f, str(e)))
             continue
         succeeded.append((f, res))
@@ -3246,9 +3424,9 @@ def run_batch(
         merged_ng = out_dir / f"output_{tag}_ng.csv"
         save_ng_csv(merged_ng, merged_ngs, lang=lang, stamp=profile.stamp)
 
-    logger.info("一括処理: %d成功 / %d失敗", len(succeeded), len(failed))
+    logger.info(tr("一括処理: {0}成功 / {1}失敗", len(succeeded), len(failed)))
     for f, msg in failed:
-        logger.info("  失敗: %s — %s", f.name, msg)
+        logger.info(tr("  失敗: {0} — {1}", f.name, msg))
     return BatchResult(succeeded, failed, merged_csv, merged_ng, outputs)
 
 
@@ -3364,11 +3542,11 @@ def load_ng_csv(path: "str | Path", strict: bool = False
             rows = list(reader)
     except UnicodeDecodeError:
         raise ChozuError(
-            f"{name}: UTF-8 で読めません。chozu が出力した _ng.csv を"
-            "指定してください(Excelで開いて別の文字コードで保存し直すと"
-            "読めなくなります)") from None
+            tr(("{name}: UTF-8 で読めません。chozu が出力した "
+                "_ng.csv を指定してください(Excelで開いて別の文字コードで保存し直すと読めなくなります)"),
+               name=name)) from None
     except csv.Error as e:
-        raise ChozuError(f"{name}: CSVとして読めません({e})") from None
+        raise ChozuError(tr("{name}: CSVとして読めません({e})", name=name, e=e)) from None
     if strict:
         body_ = rows
         while body_ and body_[0] and str(body_[0][0]).startswith(_STAMP_PREFIX):
@@ -3378,9 +3556,12 @@ def load_ng_csv(path: "str | Path", strict: bool = False
                 continue
             if len(row) < 5 or row[3] not in NG_TYPES:
                 raise ChozuError(
-                    f"{name}: {i}行目がNGレポートの形ではありません"
-                    f"(4列目のNG種別は {' / '.join(NG_TYPES)} のいずれか)。"
-                    "chozu extract が出力した _ng.csv を指定してください")
+                    tr(("{name}: {i}行目がNGレポートの形ではありません(4列目のNG種別は "
+                        "{v} のいずれか)。chozu extract が出力した "
+                        "_ng.csv を指定してください"),
+                       name=name,
+                       i=i,
+                       v=' / '.join(NG_TYPES)))
     # 先頭には素性行(# chozu: ...)と見出し行が来る。どちらも読み飛ばす。
     # 素性行は後から足したので、無い古いCSVもそのまま読める。
     # 読み飛ばすのは **先頭の** 素性行だけ。全行から "#" 始まりを除くと、
@@ -3536,38 +3717,36 @@ EXIT_NG = 3
 def main(argv=None) -> int:
     from chozu import summary, trace_json   # 循環importを避けて遅延
     ap = argparse.ArgumentParser(
-        description="chozu — 帳票型ExcelからのCSV抽出")
+        description=tr("chozu — 帳票型ExcelからのCSV抽出"))
     ap.add_argument("excel", nargs="+",
-                    help="入力Excelファイル(複数可、globパターン可: "
-                         "'./in/*.xlsx')")
-    ap.add_argument("profile", help="プロファイル名(例: SPEC)")
+                    help=tr("入力Excelファイル(複数可、globパターン可: './in/*.xlsx')"))
+    ap.add_argument("profile", help=tr("プロファイル名(例: SPEC)"))
     ap.add_argument("--toml", default=DEFAULT_TOML,
-                    help=f"設定TOMLファイル(既定: {DEFAULT_TOML})")
-    ap.add_argument("--out-dir", default="./out", help="出力先ディレクトリ")
+                    help=tr("設定TOMLファイル(既定: {DEFAULT_TOML})", DEFAULT_TOML=DEFAULT_TOML))
+    ap.add_argument("--out-dir", default="./out", help=tr("出力先ディレクトリ"))
     ap.add_argument("--no-stats", action="store_true",
-                    help="分析用の集計を行わない(大量処理での数%%の短縮)")
+                    help=tr("分析用の集計を行わない(大量処理での数%%の短縮)"))
     ap.add_argument("--timestamp", action="store_true",
-                    help="出力ファイル名の末尾に日時を付ける(上書きせず履歴を残す)")
-    ap.add_argument("--tag", default=None, help="出力ファイル名タグ")
+                    help=tr("出力ファイル名の末尾に日時を付ける(上書きせず履歴を残す)"))
+    ap.add_argument("--tag", default=None, help=tr("出力ファイル名タグ"))
     ap.add_argument("--no-ng-in-csv", action="store_true",
-                    help="NG1/NG2プレースホルダを本体CSVに入れない")
+                    help=tr("NG1/NG2プレースホルダを本体CSVに入れない"))
     ap.add_argument("--no-clean-values", action="store_true",
-                    help="図番表記等のクリーンアップを無効化")
+                    help=tr("図番表記等のクリーンアップを無効化"))
     ap.add_argument("--merge", action="store_true",
-                    help="全入力を1つのCSVへ結合(「元ファイル」列を追加)")
+                    help=tr("全入力を1つのCSVへ結合(「元ファイル」列を追加)"))
     ap.add_argument("--workers", type=int, default=None,
-                    help="並列プロセス数(既定: 自動 / 1で逐次)")
+                    help=tr("並列プロセス数(既定: 自動 / 1で逐次)"))
     ap.add_argument("--lang", default=None,
-                    help="出力CSVの見出し言語(既定: 表示言語と同じ。ja/en)")
-    ap.add_argument("--debug", action="store_true", help="デバッグログ出力")
+                    help=tr("出力CSVの見出し言語(既定: 表示言語と同じ。ja/en)"))
+    ap.add_argument("--debug", action="store_true", help=tr("デバッグログ出力"))
     ap.add_argument("--format", choices=("text", "json"), default="text",
-                    help="json: 実行結果(カバレッジ・NG件数・要注意ルール・"
-                         "出力先)を1つのJSONで標準出力へ出す。ログは標準"
-                         "エラーに出るので混ざらない")
+                    help=tr(("json: 実行結果(カバレッジ・NG件数・要注意ルール・出力先)"
+                             "を1つのJSONで標準出力へ出す。ログは標準エラーに出るので混ざらない")))
     ap.add_argument("--fail-on", choices=("ng", "any"), default=None,
-                    help=f"ng: 必須NG(NG1/NG2)があれば終了コード"
-                         f"{EXIT_NG}。any: 任意NG(NG11/NG12)も含める。"
-                         "既定はNGがあっても0")
+                    help=tr(("ng: 必須NG(NG1/NG2)があれば終了コード{EXIT_NG}。"
+                             "any: 任意NG(NG11/NG12)も含める。既定はNGがあっても0"),
+                            EXIT_NG=EXIT_NG))
     args = ap.parse_args(argv)
 
     logging.basicConfig(
@@ -3576,11 +3755,13 @@ def main(argv=None) -> int:
     if args.lang is not None:
         from chozu.i18n import available_languages
         if args.lang not in available_languages():
-            ap.error(f"--lang {args.lang!r} は使えません"
-                     f"(使えるのは: {', '.join(available_languages())})")
+            ap.error(tr("--lang {lang!r} は使えません(使えるのは: {v})",
+                        lang=args.lang,
+                        v=', '.join(available_languages())))
     if args.tag and safe_filename(args.tag) != args.tag:
-        ap.error(f"--tag {args.tag!r} はファイル名に使えない文字を含みます"
-                 "(フォルダは --out-dir で指定します)")
+        ap.error(tr(("--tag {tag!r} はファイル名に使えない文字を含みます(フォルダは "
+                     "--out-dir で指定します)"),
+                    tag=args.tag))
     try:
         files = expand_inputs(args.excel)
         if len(files) == 1 and not args.merge:
@@ -3615,7 +3796,7 @@ def main(argv=None) -> int:
         # がメッセージだけを表示する(--format json ならJSONでも返す)。
         raise
     except Exception:
-        logger.exception("処理に失敗しました")
+        logger.exception(tr("処理に失敗しました"))
         return 1
     return 0
 

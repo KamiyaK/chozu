@@ -24,6 +24,7 @@ from importlib import resources
 from pathlib import Path
 
 from chozu import core
+from chozu.i18n import tr
 
 #: 同梱しているファイル名。
 FILENAME = "AGENT_REFERENCE.md"
@@ -43,7 +44,7 @@ def text() -> str:
             encoding="utf-8")
     except OSError as e:
         raise core.ChozuError(
-            f"同梱のリファレンス({FILENAME})を読めません: {e}") from e
+            tr("同梱のリファレンス({FILENAME})を読めません: {e}", FILENAME=FILENAME, e=e)) from e
 
 
 def toc(doc: "str | None" = None) -> "list[tuple[int, str]]":
@@ -64,7 +65,7 @@ def section(number: int, doc: "str | None" = None) -> str:
             # 章の区切り線(---)は次の章の前置きなので落とす
             return re.sub(r"\n+---$", "", body) + "\n"
     have = ", ".join(str(n) for n, _ in toc(doc))
-    raise core.ChozuError(f"{number}章はありません(在るのは: {have})")
+    raise core.ChozuError(tr("{number}章はありません(在るのは: {have})", number=number, have=have))
 
 
 def _write(out: str) -> None:
@@ -81,12 +82,12 @@ def _write(out: str) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="chozu agent-guide",
-        description="エージェント向けリファレンス(入っている版のもの)を表示")
-    ap.add_argument("--toc", action="store_true", help="章の一覧だけを出す")
+        description=tr("エージェント向けリファレンス(入っている版のもの)を表示"))
+    ap.add_argument("--toc", action="store_true", help=tr("章の一覧だけを出す"))
     ap.add_argument("--section", type=int, default=None, metavar="N",
-                    help="N章だけを出す")
+                    help=tr("N章だけを出す"))
     ap.add_argument("--path", action="store_true",
-                    help="ファイルの場所を出す")
+                    help=tr("ファイルの場所を出す"))
     args = ap.parse_args(argv)
 
     if args.path:
