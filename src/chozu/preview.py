@@ -859,7 +859,9 @@ def main(argv=None) -> int:
                     help=tr(("NG1のニアミス提案と、取れなかったセクション見出しのニアミス提案を表示(推定のため誤検出あり)"
                              "。--format json/jsonl ではトレースに含める")))
     ap.add_argument("--lang", default=None,
-                    help=tr("プレビュー画面文言の言語(既定: 表示言語と同じ。ja/en)"))
+                    help=tr("メッセージとプレビュー画面の言語(ja/en)。"
+                         "省略時、メッセージは環境変数 CHOZU_LANG か OS の言語、"
+                         "プレビュー画面は CHOZU_LANG か ja"))
     ap.add_argument("--format", choices=("html", "json", "jsonl"),
                     default="html",
                     help=tr(("出力形式(既定: html)。json/jsonl は色や配置に符号化しない素のトレースで、"
@@ -867,6 +869,8 @@ def main(argv=None) -> int:
     ap.add_argument("--indent", action="store_true",
                     help=tr("--format json のとき整形して出力する(人が読む用)"))
     args = ap.parse_args(argv)
+    from chozu.i18n import output_language
+    out_lang = output_language(args.lang)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     if args.format in ("json", "jsonl"):
@@ -879,7 +883,7 @@ def main(argv=None) -> int:
         if args.out is not None:
             core.guard_output(args.out, args.excel, args.toml)
         recs = collect_traces(args.excel, args.profile, args.toml,
-                              which=which, sheets=sheets, lang=args.lang,
+                              which=which, sheets=sheets, lang=out_lang,
                               suggest=args.suggest)
         # 出力先: -o が最優先。無ければ --out-dir の中、どちらも無ければ
         # カレント。以前は --out-dir を指定しても無視してカレントに書いていた。
@@ -899,7 +903,7 @@ def main(argv=None) -> int:
                        which=which,
                        out_dir=args.out_dir or "./out/preview",
                        workers=args.workers,
-                       suggest=args.suggest, lang=args.lang)
+                       suggest=args.suggest, lang=out_lang)
         return 0
 
     profile = core.load_profile(args.toml, args.profile)
@@ -923,7 +927,7 @@ def main(argv=None) -> int:
             if args.suggest else None)
     out_html.write_text(
         render_preview(index, trace, profile, suggestions=sug,
-                       lang=args.lang, header_suggestions=hsug),
+                       lang=out_lang, header_suggestions=hsug),
         encoding="utf-8")
     logger.info(tr("プレビュー生成: {0} (シート: {1})", out_html, sheet))
     return 0

@@ -232,7 +232,9 @@ chozu は「拾えたもの」だけでなく「拾えなかったもの」を�
   (`mode = "format"`)は `.xlsx` / `.xlsm` だけです
   ([詳細](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#対応ファイル形式))
 - 整形(`chozu fmt`)を使うときは `pip install "chozu[fmt]"`
-- 表示言語は日本語と英語を同梱。翻訳の追加方法は下の FAQ を参照
+- 表示は日本語と英語。GUI・ログ・エラー・ヘルプは `--lang ja/en` か環境変数
+  `CHOZU_LANG` で切り替えられ、指定しなければOSの言語に合わせます(CSVの見出しは
+  明示しない限り日本語)。翻訳の追加方法は下の FAQ を参照
 
 ## FAQ
 

@@ -225,8 +225,10 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
                     # 黙って無視すると「タグを付けたのに項目が出ない」理由が
                     # 分からない。読めなかったことを知らせる。
                     logger.warning(
-                        tr(("セル({0},{1})のコメントに @ がありますが、タグとして読めません:"
-                            " {2!r}(@項目名 または @項目名:L / :V の形で書いてください)"), cell.row, cell.column, text.strip()[:40]))
+                        tr("セル({0},{1})のコメントに @ がありますが、タグとして"
+                           "読めません: {2!r}(@項目名 または @項目名:L / :V の形で"
+                           "書いてください)", cell.row, cell.column,
+                           text.strip()[:40]))
             fill = cell.fill
             if (fill is not None and fill.patternType == "solid"
                     and getattr(fill.fgColor, "rgb", None)
@@ -250,9 +252,10 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
             continue
         if len(cells) > 2:
             logger.warning(
-                tr(("タグ @{0} が {1}個のセルに付いています。左上から2つ "
-                    "{2} だけを使い、残りは無視します(ラベルと値の2つに付けてください)"
-                    "。"), tag, len(cells), ", ".join(f"({r},{c})" for r, c, _ in sorted(cells)[:2])))
+                tr("タグ @{0} が {1}個のセルに付いています。左上から2つ {2} "
+                   "だけを使い、残りは無視します(ラベルと値の2つに付けて"
+                   "ください)。", tag, len(cells),
+                   ", ".join(f"({r},{c})" for r, c, _ in sorted(cells)[:2])))
         cells = sorted(cells)[:2]
         # ラベル/値の役割決定: ①:L/:V明示 ②非文字列は値
         # ③日本語比率が高い方がラベル ④同点なら左上がラベル
@@ -445,7 +448,9 @@ def main(argv=None) -> int:
     text = emit_toml(args.profile_name, sections, rules)
     out_path.write_text(text, encoding="utf-8")
     n_tag = sum(1 for r in rules if r.source.startswith("タグ"))
-    logger.info(tr("生成: {0} (セクション{1} / ルール{2}件: タグ{3}・推定{4})", args.out, len(sections), len(rules), n_tag, len(rules) - n_tag))
+    logger.info(tr("生成: {0} (セクション{1} / ルール{2}件: タグ{3}・推定{4})",
+                   args.out, len(sections), len(rules), n_tag,
+                   len(rules) - n_tag))
     logger.info(tr(("次: chozu check {0} → chozu preview "
                     "{1} {2} --toml {3}"), args.out, args.excel, args.profile_name, args.out))
     return 0

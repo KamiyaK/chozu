@@ -51,4 +51,4 @@ chozu-ui = "chozu.ui:main"    # Windowsでコンソール窓を出さずGUI起�
 where = ["src"]
 
 [tool.setuptools.package-data]
-chozu = ["py.typed", "i18n/locales/*.toml", "AGENT_REFERENCE.md"]
+chozu = ["py.typed", "i18n/locales/*.toml", "i18n/messages/*.toml", "AGENT_REFERENCE.md"]

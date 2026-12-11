@@ -62,32 +62,37 @@ def _wants_json(argv) -> bool:
     return False
 
 
+#: --lang を自分の引数として持つコマンド(出力の言語にも使う)。
+_OWN_LANG = ("extract", "preview")
+
+
 def _dispatch(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    from chozu import i18n
+    i18n.set_language(i18n.resolve_cli_language(argv))
+    if not argv or argv[0] not in _OWN_LANG:
+        argv = _strip_lang(argv)
 
     if argv and argv[0] in ("--version", "-V"):
         print(f"chozu {chozu.__version__}")
         return 0
 
-    usage = (
-        tr(("使い方: chozu <コマンド> [引数...]\n"
-            "  extract  Excelを抽出してCSV出力   (chozu "
-            "extract 入力.xlsx SPEC ...)\n"
-            "  preview  抽出プレビューHTMLを生成 (chozu "
-            "preview 入力.xlsx SPEC ...)\n"
-            "  check    設定TOMLを検証\n"
-            "  dump     シートをchozuが見ているとおりに書き出す(JSONL)"
-            "\n"
-            "  try      ルール1本を設定に入れずに全シートで試す\n"
-            "  diff     2つの _ng.csv を比べる(改善・悪化)"
-            "\n"
-            "  formats  帳票の表示形式を調査(診断)\n"
-            "  init     帳票から設定TOMLの雛形を生成\n"
-            "  fmt      設定TOMLをtaploで整形\n"
-            "  ui       GUIを起動\n"
-            "  agent-guide  エージェント向けリファレンスを表示\n"
-            "  --version バージョン表示\n"
-            "各コマンドの詳細: chozu <コマンド> --help")))
+    usage = tr(
+        "使い方: chozu <コマンド> [引数...]\n"
+        "  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n"
+        "  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n"
+        "  check    設定TOMLを検証\n"
+        "  dump     シートをchozuが見ているとおりに書き出す(JSONL)\n"
+        "  try      ルール1本を設定に入れずに全シートで試す\n"
+        "  diff     2つの _ng.csv を比べる(改善・悪化)\n"
+        "  formats  帳票の表示形式を調査(診断)\n"
+        "  init     帳票から設定TOMLの雛形を生成\n"
+        "  fmt      設定TOMLをtaploで整形\n"
+        "  ui       GUIを起動\n"
+        "  agent-guide  エージェント向けリファレンスを表示\n"
+        "  --version バージョン表示\n"
+        "各コマンドの詳細: chozu <コマンド> --help\n"
+        "メッセージの言語: --lang ja/en または環境変数 CHOZU_LANG")
 
     if not argv or argv[0] in ("-h", "--help"):
         print(usage)
@@ -128,6 +133,26 @@ def _dispatch(argv: list[str] | None = None) -> int:
 
     print(tr("不明なコマンド: {cmd}\n\n{usage}", cmd=cmd, usage=usage), file=sys.stderr)
     return 2
+
+
+def _strip_lang(argv: list[str]) -> list[str]:
+    """--lang X / --lang=X を取り除く(メッセージの言語は決定済み)。
+
+    どのコマンドでも --lang でメッセージの言語を選べるようにする。
+    extract / preview 以外は自分では --lang を受け取らないので、ここで外す。
+    """
+    out, skip = [], False
+    for a in argv:
+        if skip:
+            skip = False
+            continue
+        if a == "--lang":
+            skip = True
+            continue
+        if a.startswith("--lang="):
+            continue
+        out.append(a)
+    return out
 
 
 def _entry() -> int:

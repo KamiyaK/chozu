@@ -455,6 +455,22 @@ chozu ui
 | `try` | xlsx (+ toml) | stdout | evaluate one rule on every sheet without editing the toml (§6.6) |
 | `diff` | two NG CSVs | stdout | confirm an edit fixed things without breaking others (§6.7) |
 
+### Language of messages and outputs
+
+Every command accepts `--lang ja|en` (anywhere on the command line).
+
+| What | Decided by (first match wins) |
+|---|---|
+| Messages: logs, errors, `--help`, `check` messages, text reports | `--lang` > env `CHOZU_LANG` > OS locale (Japanese → `ja`, anything else → `en`) |
+| Files: CSV headers, preview HTML | `--lang` > env `CHOZU_LANG` > `ja` (the OS locale is **not** used) |
+
+So an agent in an English environment gets English messages, while the CSVs it writes keep
+the same headers as on a Japanese PC. Set `CHOZU_LANG=en` to make files English as well.
+The `# chozu:` stamp on line 1 of the NG CSV never changes with the language. NG codes,
+`check` codes and JSON keys are ASCII and never translated; cell values and names from the
+config are never translated either. In Python, `chozu.i18n.set_language("en")` switches
+messages (the default is `CHOZU_LANG`, else `ja`).
+
 `dump`, `try`, `diff`, `check`, `formats`, `agent-guide` never write to the config or to
 the extraction outputs. `try` and `dump` take the profile as an **optional** positional.
 
@@ -477,7 +493,7 @@ the extraction outputs. `try` and `dump` take the profile as an **optional** pos
 Logs go to **stderr**. With `--format json` stdout carries JSON only, always UTF-8
 (on Japanese Windows the locale default is cp932 — do not decode with it).
 
-Expected failures print a message to stderr (`エラー: ...`), no traceback, exit code 1.
+Expected failures print a message to stderr (`Error: ...` / `エラー: ...`), no traceback, exit code 1.
 If the command line asked for `--format json` (not `jsonl`), the same error is also written
 to stdout so a JSON reader never sees empty output:
 
@@ -1074,6 +1090,9 @@ their output as a draft to verify (steps 2–5), never as a result.
   cause is editing a different file than the one being run.
 - Locale files: dropping `<code>.toml` into `chozu/i18n/locales/` adds a UI language at
   startup; missing keys fall back to Japanese; `[meta] language_name` sets the display name.
+  Messages are translated separately in `chozu/i18n/messages/<code>.toml`, keyed by the
+  Japanese source text (`[[m]] ja = "..." text = "..."`); an untranslated message is
+  shown in Japanese.
 - **Used range limit.** A sheet whose used range exceeds 100,000,000 cells
   (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
   one stray cell at the far right and one at the far bottom (`A1:XFD1048576`). Fix the

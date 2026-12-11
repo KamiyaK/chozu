@@ -195,8 +195,14 @@ class ConfigStamp:
     digest: str          # 内容ハッシュの先頭12桁(sha256)
     size: int            # バイト数
 
-    def oneline(self) -> str:
-        """1行表記。ログや出力の先頭に刻む用。"""
+    def oneline(self, translate: bool = True) -> str:
+        """1行表記。ログや出力の先頭に刻む用。
+
+        ファイル(_ng.csv の1行目)に刻むときは translate=False で常に同じ
+        文言にする。実行した環境の言語で出力ファイルの中身が変わらないように。
+        """
+        if not translate:
+            return f"{self.path} (更新 {self.mtime} / sha256:{self.digest})"
         return tr("{path} (更新 {mtime} / sha256:{digest})",
                   path=self.path,
                   mtime=self.mtime,
@@ -1101,7 +1107,9 @@ def _shape_problems(params: dict, profile: str) -> list[str]:
         out.append(tr("{w} text_normalize は文字列です: {v!r}", w=w, v=p['text_normalize']))
     ini = params.get("ini") if isinstance(params.get("ini"), dict) else {}
     for where, table in (("[ini]", ini), (w, p)):
-        for key, eg in (("max_row", "max_row = 200"), ("max_col", tr('max_col = "AZ" または max_col = 52'))):
+        examples = (("max_row", "max_row = 200"),
+                    ("max_col", tr('max_col = "AZ" または max_col = 52')))
+        for key, eg in examples:
             if key in table and read_limit_value(key, table[key]) is None:
                 top = (f"{EXCEL_MAX_ROW:,}" if key == "max_row"
                        else f"{EXCEL_MAX_COL:,}(XFD)")
@@ -1795,8 +1803,9 @@ class NumberFormatReader:
         self._unsupported = xlsx_path.suffix.lower() not in self.SUPPORTED_EXTENSIONS
         if self._unsupported:
             logger.warning(
-                tr(("{0}: 表示形式の再現(MODE_FORMAT)は {1} "
-                    "形式に対応していません(xlsx/xlsmのみ)。該当ルールは書式なしの値をそのまま出力します。"), xlsx_path.name, xlsx_path.suffix))
+                tr("{0}: 表示形式の再現(mode=\"format\")は {1} 形式に"
+                   "対応していません(xlsx/xlsmのみ)。該当ルールは書式なしの"
+                   "値をそのまま出力します。", xlsx_path.name, xlsx_path.suffix))
             return
         try:
             self._load_meta()
@@ -3271,8 +3280,9 @@ def run_extraction(
     save_ng_csv(ng_path, res.ngs, lang=lang, stamp=stamp)
 
     logger.info(
-        tr(("完了: {0}シート処理 ({1}除外, NG {2}件, "
-            "{3:.1f}秒) → {4}"), res.sheets_done, res.sheets_skipped, len(res.ngs), res.elapsed_sec, " / ".join(p.name for p in (csv_path, ng_path))))
+        tr("完了: {0}シート処理 ({1}除外, NG {2}件, {3:.1f}秒) → {4}",
+           res.sheets_done, res.sheets_skipped, len(res.ngs),
+           res.elapsed_sec, " / ".join(p.name for p in (csv_path, ng_path))))
     return RunResult(csv_path, ng_path, res.sheets_done,
                      res.sheets_skipped, len(res.ngs), res.elapsed_sec,
                      res.ng_sheets, ngs=res.ngs, coverage=res.coverage,
@@ -3363,7 +3373,8 @@ def run_batch(
         out_stems[f] = stem
         if n > 1 and not merge:
             logger.warning(
-                tr("同じ名前のブックが複数あります: {0} の出力名を {1} として区別します", f, f"output_{profile_name}_{stem}.csv"))
+                tr("同じ名前のブックが複数あります: {0} の出力名を {1} として"
+                   "区別します", f, f"output_{profile_name}_{stem}.csv"))
     if profile.stamp is not None:
         logger.info(tr("設定: {0}", profile.stamp.oneline()))
     # 1回の実行では同じ日時サフィックスを使う(ファイル間のまとまりを保つ)
@@ -3687,7 +3698,7 @@ def save_ng_csv(path: Path, ngs: list[NgRecord],
         if stamp is not None:
             # 素性行: CSVの1行目に「どの設定で出したか」を残す。
             # 先頭を # にして、表計算ソフトでも一目で注記と分かるようにする。
-            w.writerow([f"{_STAMP_PREFIX} {stamp.oneline()}"])
+            w.writerow([f"{_STAMP_PREFIX} {stamp.oneline(translate=False)}"])
         w.writerow([_t("report.sheet_name", lang=lang),
                     _t("report.section", lang=lang),
                     _t("report.item_name", lang=lang),
@@ -3738,7 +3749,9 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=None,
                     help=tr("並列プロセス数(既定: 自動 / 1で逐次)"))
     ap.add_argument("--lang", default=None,
-                    help=tr("出力CSVの見出し言語(既定: 表示言語と同じ。ja/en)"))
+                    help=tr("メッセージと出力CSVの見出しの言語(ja/en)。"
+                         "省略時、メッセージは環境変数 CHOZU_LANG か OS の言語、"
+                         "CSVの見出しは CHOZU_LANG か ja"))
     ap.add_argument("--debug", action="store_true", help=tr("デバッグログ出力"))
     ap.add_argument("--format", choices=("text", "json"), default="text",
                     help=tr(("json: 実行結果(カバレッジ・NG件数・要注意ルール・出力先)"
@@ -3748,6 +3761,8 @@ def main(argv=None) -> int:
                              "any: 任意NG(NG11/NG12)も含める。既定はNGがあっても0"),
                             EXIT_NG=EXIT_NG))
     args = ap.parse_args(argv)
+    from chozu.i18n import output_language
+    out_lang = output_language(args.lang)
 
     logging.basicConfig(
         level=logging.DEBUG if args.debug else logging.INFO,
@@ -3772,7 +3787,7 @@ def main(argv=None) -> int:
                                  debug=args.debug,
                                  ng_placeholders=not args.no_ng_in_csv,
                                  clean_values=not args.no_clean_values,
-                                 workers=args.workers, lang=args.lang)
+                                 workers=args.workers, lang=out_lang)
             report = summary.from_run(files[0], run)
         else:
             res = run_batch(args.excel, args.profile, args.toml,
@@ -3780,7 +3795,7 @@ def main(argv=None) -> int:
                             merge_tag=args.tag, debug=args.debug,
                             ng_placeholders=not args.no_ng_in_csv,
                             clean_values=not args.no_clean_values,
-                            workers=args.workers, lang=args.lang,
+                            workers=args.workers, lang=out_lang,
                             timestamp=args.timestamp,
                             collect_stats=not args.no_stats)
             report = summary.from_batch(res)

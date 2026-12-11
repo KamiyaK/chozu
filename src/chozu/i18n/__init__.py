@@ -142,8 +142,29 @@ def resolve_cli_language(argv: list[str] | None = None) -> str:
     return _env_language() or detect_language(default="en")
 
 
+def output_language(explicit: str | None = None) -> str:
+    """CSV見出し・プレビューなど、ファイルに残す出力の言語。
+
+    メッセージと違って OS のロケールでは変えない。英語の環境で動かした
+    CIやエージェントが、いつのまにか英語の見出しのCSVを作って、後ろの
+    処理(列名で読むスクリプトなど)を壊さないようにするため。
+    優先順位: 明示の指定 > 環境変数 CHOZU_LANG > ja。
+    """
+    if explicit and explicit in available_locales():
+        return explicit
+    return _env_language() or "ja"
+
+
 def detect_language(default: str = "ja") -> str:
     """OSのロケールから言語を推定する(対応外なら default)。"""
+    # Linux / macOS では環境変数が本来の指定。その言語のロケールが入って
+    # いない環境(コンテナなど)では getlocale() が "C" を返してしまうので、
+    # 先に環境変数を見る。
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = _os.environ.get(var)
+        if value:
+            code = value[:2].lower()
+            return code if code in available_languages() else default
     try:
         # Python 3.15 で getdefaultlocale() は削除予定のため getlocale() を
         # 優先し、未設定環境向けに getdefaultlocale() をフォールバックに残す。
@@ -159,6 +180,7 @@ def detect_language(default: str = "ja") -> str:
 
 
 __all__ = [
-    "t", "tr", "resolve_cli_language", "set_language", "get_language", "available_languages",
+    "t", "tr", "resolve_cli_language", "output_language",
+    "set_language", "get_language", "available_languages",
     "detect_language", "LANGUAGE_NAMES", "language_name", "language_code_of",
 ]
