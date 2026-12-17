@@ -151,7 +151,9 @@ format IDs. NOT applied:
 |---|---|---|
 | bare `0` (integer rounding would drop significant digits) | raw value (`211.2`) | none |
 | date / time / 和暦 | ISO form: `2026-04-01`, `12:00:00`, `2026-04-01 12:00:00` | once per (rule, format); its text wrongly says "the serial value is output" |
-| exponent, fraction, currency (`¥#,##0`), conditional, alignment | raw value | **none** |
+| exponent, fraction (even with a quoted literal) | raw value | **none** |
+| only currency / color / alignment / conditional, no literal (`¥#,##0`, `[Red]0`) | raw value | **none** |
+| with a quoted literal: unquoted currency, color, alignment are dropped | partly reproduced (`¥#,##0"円"`→`1,235円`, `0"mm"_);(0"mm")`→`35mm`) | **none** |
 | any format in `.xls` / `.ods` | raw value | once per workbook, log only |
 
 Use `mode = "date"` for dates. `chozu formats` surveys which formats a workbook
@@ -1100,11 +1102,12 @@ their output as a draft to verify (steps 2–5), never as a result.
   Messages are translated separately in `chozu/i18n/messages/<code>.toml`, keyed by the
   Japanese source text (`[[m]] ja = "..." text = "..."`); an untranslated message is
   shown in Japanese.
-- **Silent cases (no NG, no warning) — check them in the preview / trace:**
+- **Easy to miss — no NG, and no warning unless stated; check the preview / trace:**
   `mode = "date"` on a non-date number converts it anyway (`1234567` → `5280-02-15`);
-  `mode = "format"` on exponent / fraction / currency formats returns the raw value;
-  `.xls` / `.ods` format loss is logged once per workbook and is not in the run JSON
-  or the trace. Hidden sheets are processed like any other (use `skip_sheets`).
+  `mode = "format"` on exponent / fraction / currency formats returns the raw value, and
+  drops unquoted currency / color / alignment when a literal is present; `.xls` / `.ods`
+  format loss is logged once per workbook (a warning) but is not in the run JSON or the
+  trace. By design, hidden sheets are processed like any other (use `skip_sheets`).
 - **Used range limit.** A sheet whose used range exceeds 100,000,000 cells
   (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
   one stray cell at the far right and one at the far bottom (`A1:XFD1048576`). Fix the
