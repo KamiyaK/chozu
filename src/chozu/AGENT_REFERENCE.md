@@ -145,11 +145,18 @@ Unknown keys → ERROR from `chozu check`. Valid set:
 **`mode = "format"` scope.** Applied: quoted literals (`0"mm"`→`35mm`),
 backslash escapes (`0"±"\1`→`590±1`), decimals / grouping / percent
 (`0.000`→`8.500`, `#,##0`→`1,234,567`, `0%`→`20%`), including Excel built-in
-format IDs. NOT applied — the raw value is returned instead:
-date/time formats (a warning names the rule; use `mode = "date"`),
-unparseable formats (exponent, fraction, conditional, alignment), and bare
-`0` (integer rounding would drop significant digits). Use `chozu formats`
-to survey which formats a real workbook actually contains.
+format IDs. NOT applied:
+
+| Format | Output | Warning |
+|---|---|---|
+| bare `0` (integer rounding would drop significant digits) | raw value (`211.2`) | none |
+| date / time / 和暦 | ISO form: `2026-04-01`, `12:00:00`, `2026-04-01 12:00:00` | once per (rule, format); its text wrongly says "the serial value is output" |
+| exponent, fraction, currency (`¥#,##0`), conditional, alignment | raw value | **none** |
+| any format in `.xls` / `.ods` | raw value | once per workbook, log only |
+
+Use `mode = "date"` for dates. `chozu formats` surveys which formats a workbook
+contains; its examples for date/time rows show the serial (`'46113'`), not the ISO
+form extraction produces.
 
 **`mode = "range"`.** `at = [dRow_start, dCol_start, dRow_end, dCol_end]` — two corners,
 each an offset from the landmark cell, **both inclusive**. Not height/width.
@@ -1093,6 +1100,11 @@ their output as a draft to verify (steps 2–5), never as a result.
   Messages are translated separately in `chozu/i18n/messages/<code>.toml`, keyed by the
   Japanese source text (`[[m]] ja = "..." text = "..."`); an untranslated message is
   shown in Japanese.
+- **Silent cases (no NG, no warning) — check them in the preview / trace:**
+  `mode = "date"` on a non-date number converts it anyway (`1234567` → `5280-02-15`);
+  `mode = "format"` on exponent / fraction / currency formats returns the raw value;
+  `.xls` / `.ods` format loss is logged once per workbook and is not in the run JSON
+  or the trace. Hidden sheets are processed like any other (use `skip_sheets`).
 - **Used range limit.** A sheet whose used range exceeds 100,000,000 cells
   (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
   one stray cell at the far right and one at the far bottom (`A1:XFD1048576`). Fix the

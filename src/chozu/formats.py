@@ -105,7 +105,7 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
                 # リテラル付きの書式なら core はそのまま再現している。
                 # ここを「非適用」と表示すると実際の挙動と食い違う。
                 return "literal", tr("リテラル + 数値トークン({label}は無視)", label=label)
-            return "risky", f"{label}({harm})"
+            return "risky", tr("{label}({harm})", label=label, harm=harm)
 
     # 引用リテラルとエスケープ(\x)はどちらも「そのまま出る文字」。
     # 判定からは取り除き、残りが数値トークンだけかを見る。

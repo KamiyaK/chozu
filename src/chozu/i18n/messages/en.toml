@@ -181,7 +181,7 @@ text = "Reading: {0} (profile={1})"
 
 [[m]]
 ja = "完了: {0}シート処理 ({1}除外, NG {2}件, {3:.1f}秒) → {4}"
-text = "Done: {0} sheets ({1} skipped, {2} NG, {3:.1f}s) → {4}"
+text = "Done: {0} sheet(s) ({1} skipped, {2} NG, {3:.1f}s) → {4}"
 
 [[m]]
 ja = "一括処理: {0}成功 / {1}失敗"
@@ -1141,11 +1141,11 @@ text = "Rule: mark={v!r} at={v2} mode={v3} occ={v4} (section: {v5})"
 
 [[m]]
 ja = "シート {v}枚: 目印が当たった {v2} / 値が取れた {v3}"
-text = "{v} sheets: landmark matched {v2} / value found {v3}"
+text = "Sheets: {v} / landmark matched: {v2} / value found: {v3}"
 
 [[m]]
 ja = "候補数: 0個 {v}枚 / 1個 {v2}枚 / 複数 {v3}枚 (最大 {v4}個)"
-text = "Candidates: 0 on {v} sheets / 1 on {v2} / several on {v3} (max {v4})"
+text = "Sheets by number of candidates: 0 → {v} / 1 → {v2} / 2 or more → {v3} (max {v4})"
 
 [[m]]
 ja = "値の種類: {v}"
@@ -1169,7 +1169,7 @@ text = "--replace {0!r}: several rules have the same name ({1}). Replacing the f
 
 [[m]]
 ja = "  {v:>5}枚  {v2!r}"
-text = "  {v:>5} sheets  {v2!r}"
+text = "  {v:>5} sheet(s)  {v2!r}"
 
 [[m]]
 ja = "今のルール({v!r})との比較: 値が取れた {v2} → {v3}"
@@ -1334,3 +1334,7 @@ text = "alignment"
 [[m]]
 ja = "非適用(解釈できない)"
 text = "not applied (cannot parse)"
+
+[[m]]
+ja = "{label}({harm})"
+text = "{label} ({harm})"
