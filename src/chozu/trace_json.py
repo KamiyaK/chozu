@@ -79,6 +79,14 @@ def rule_to_dict(rt: "core.RuleTrace") -> dict:
         "value": rt.cleaned_value if rt.cleaned_value is not None
         else rt.raw_value,
         "ng": rt.ng,
+        # 値の申告。NG とは別に、黙って通さず知らせること。
+        # value が空で notices に date-unconvertible があれば、
+        # 「空欄だった」のではなく「値はあったが日付にできなかった」。
+        "notices": [
+            {"kind": n.kind, "row": n.row, "col": n.col,
+             "a1": _a1((n.row, n.col)), "raw": n.raw, "output": n.output,
+             "note": n.note}
+            for n in getattr(rt, "notices", ())],
     }
 
 

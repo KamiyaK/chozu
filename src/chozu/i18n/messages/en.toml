@@ -164,10 +164,6 @@ ja = "{path} (更新 {mtime} / sha256:{digest})"
 text = "{path} (modified {mtime} / sha256:{digest})"
 
 [[m]]
-ja = "ルール {0!r}: 日付/時刻の表示形式 {1!r} に mode=\"format\" を使っています。日付は数値として整形できないため、シリアル値がそのまま出ます。mode = \"date\" を使ってください。"
-text = "Rule {0!r}: mode=\"format\" is used with the date/time format {1!r}. Dates cannot be formatted as numbers, so the serial value is output as is. Use mode = \"date\"."
-
-[[m]]
 ja = "シート名(文字列)"
 text = "sheet names (strings)"
 
@@ -1338,3 +1334,31 @@ text = "not applied (cannot parse)"
 [[m]]
 ja = "{label}({harm})"
 text = "{label} ({harm})"
+
+[[m]]
+ja = "ルール {rule!r}: 日付の書式が付いていない数値を、mode=\"date\" で日付に変換しました({count}件)。部品番号や数量など、日付でない値を拾っていないか確認してください"
+text = "Rule {rule!r}: numbers without a date format were converted to dates by mode=\"date\" ({count}). Check that the rule does not pick up non-date values such as part numbers or quantities"
+
+[[m]]
+ja = "ルール {rule!r}: シリアル値が 1〜60 の数値を日付に変換しました({count}件)。Excel の1900年日付システムのブックでは、Excel の表示と1日ずれる可能性があります(60 は実在しない 1900-02-29)"
+text = "Rule {rule!r}: numbers with a serial value of 1–60 were converted to dates ({count}). In workbooks using Excel's 1900 date system, this can be one day off from what Excel shows (60 is the non-existent 1900-02-29)"
+
+[[m]]
+ja = "ルール {rule!r}: 日付として表せない数値があったため、値を空にしました({count}件)"
+text = "Rule {rule!r}: some numbers cannot be represented as dates, so the value was left empty ({count})"
+
+[[m]]
+ja = "ルール {rule!r}: 真偽値(TRUE/FALSE)は日付にできないため、値を空にしました({count}件)"
+text = "Rule {rule!r}: TRUE/FALSE cannot be a date, so the value was left empty ({count})"
+
+[[m]]
+ja = "ルール {rule!r}: 時刻・経過時間の値は日付ではないため、そのまま出しました({count}件)"
+text = "Rule {rule!r}: time or duration values are not dates, so they were output as read ({count})"
+
+[[m]]
+ja = "ルール {rule!r}: 日付・時刻の表示形式に mode=\"format\" を使っています({count}件)。表示形式は再現せず、2026-04-01 のような日付の形で出しました。mode = \"date\" を使ってください"
+text = "Rule {rule!r}: mode=\"format\" is used on a date/time format ({count}). The format is not reproduced; the value is output as a date such as 2026-04-01. Use mode = \"date\""
+
+[[m]]
+ja = "ルール {rule!r}: このブックからは表示形式を読めないため、mode=\"format\" の値を書式なしで出しました({count}件)"
+text = "Rule {rule!r}: number formats cannot be read from this workbook, so mode=\"format\" values were output without formatting ({count})"

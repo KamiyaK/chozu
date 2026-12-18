@@ -66,9 +66,12 @@ Get this from the trace JSON (§6). It is the single highest-value field for deb
 
 Default path: `chozu.toml` in cwd. Override with `--toml`.
 
+`[ini]` holds `schema_version` (always write `4`) and optional defaults for `max_row` /
+`max_col` (§3.1).
+
 ```toml
 [ini]
-schema_version = 4        # required; any other value → ProfileError
+schema_version = 4        # write it; missing → WARN, treated as 4; any other value → ProfileError
 
 [SPEC]                    # profile name = table name (reserved: ini, meta, rule_groups)
 section_headers = [["1.部品", 1], ["2.検査", 2]]
@@ -150,11 +153,11 @@ format IDs. NOT applied:
 | Format | Output | Warning |
 |---|---|---|
 | bare `0` (integer rounding would drop significant digits) | raw value (`211.2`) | none |
-| date / time / 和暦 | ISO form: `2026-04-01`, `12:00:00`, `2026-04-01 12:00:00` | once per (rule, format); its text wrongly says "the serial value is output" |
+| date / time / 和暦 | ISO form: `2026-04-01`, `12:00:00`, `2026-04-01 12:00:00` | notice `format-date` (§6.4) |
 | exponent, fraction (even with a quoted literal) | raw value | **none** |
 | only currency / color / alignment / conditional, no literal (`¥#,##0`, `[Red]0`) | raw value | **none** |
 | with a quoted literal: unquoted currency, color, alignment are dropped | partly reproduced (`¥#,##0"円"`→`1,235円`, `0"mm"_);(0"mm")`→`35mm`) | **none** |
-| any format in `.xls` / `.ods` | raw value | once per workbook, log only |
+| any format in `.xls` / `.ods` | raw value | log once per workbook + notice `format-unavailable` per rule (§6.4) |
 
 Use `mode = "date"` for dates. `chozu formats` surveys which formats a workbook
 contains; its examples for date/time rows show the serial (`'46113'`), not the ISO
@@ -576,7 +579,9 @@ Compact + `ensure_ascii=False` by default. JSON on stdout is always UTF-8 (§5).
     "candidate_count":1,
     "chosen":{"row":1,"col":1,"a1":"A1"},
     "target_cells":[{"row":1,"col":2,"a1":"B1"}],
-    "raw_value":"X-100", "value":"X-100", "ng":null
+    "raw_value":"X-100", "value":"X-100", "ng":null,
+    "notices":[]          // §6.4: e.g. {"kind":"date-from-number","row":1,"col":2,"a1":"B1",
+                          //   "raw":"1234567","output":"5280-02-15","note":""}
   }],
   "conditions": [{"name":"needs_base","composite":true,"trigger_rule":null,
                   "trigger_value":null,"trigger_missing":false,
@@ -694,7 +699,8 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
   "schema": 1, "kind": "extract_result", "chozu_version": "0.25.2",
   "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
   "totals": {"files":1,"failed":0,"sheets_done":412,
-             "ng_required":37,"ng_optional":5,"unused":120},
+             "ng_required":37,"ng_optional":5,"unused":120,
+             "notices":{"date-from-number":12}},
   "files": [{
     "source": "book.xlsx",
     "csv": "out/output_SPEC.csv", "ng_csv": "out/output_SPEC_ng.csv",
@@ -702,7 +708,8 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
     "coverage": {"sheets_total":412,"sheets_clean":390,"clean_rate":0.9466,
                  "required_total":8240,"required_filled":8203,"fill_rate":0.9955,
                  "optional_total":412,"optional_filled":407,"unused":120,
-                 "conditions":[{"name":"kind_a","holds":200,"fails":210,"trigger_missing":2}]},
+                 "conditions":[{"name":"kind_a","holds":200,"fails":210,"trigger_missing":2}],
+                 "notices":[{"kind":"date-from-number","rule":"issued","count":12}]},
     "ng": {"required":37,"optional":5,"unused":120,
            "by_type":{"NG1":30,"NG2":7,"NG11":5,"NG12":0,"UNUSED":120},
            "by_item":[{"name":"od","count":22}],
@@ -731,6 +738,25 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
   `csv`/`ng_csv`, and the top level also has `merged_csv` / `merged_ng_csv`.
 - `failed[]` non-empty ⇒ exit code 1; the other workbooks were still processed.
 - `stats` is `null` with `--no-stats`.
+- `notices` (always present): value notices, separate from NG — see the table below.
+  `totals.notices` sums them per kind (kinds with 0 are omitted).
+
+**Value notices (`notices`).** Things chozu did to a value that must not pass silently.
+Not NG: the value may still be output. Logged once per (kind, rule) with the count.
+
+| `kind` | When | Output |
+|---|---|---|
+| `date-from-number` | `mode = "date"`, cell is a plain number (no date format) | converted (`1234567` → `5280-02-15`) — check the rule picks the right cell |
+| `date-serial-1900` | same, and the serial is 1–60 (also counted as `date-from-number`); not for `.ods` | converted; Excel's 1900 system shows a date one day later (60 = the non-existent 1900-02-29, in `note`) |
+| `date-unconvertible` | `mode = "date"`, negative / non-finite / too large number | **empty** (⇒ NG2 / NG12; no NG with `allow_empty`) |
+| `date-bool` | `mode = "date"`, TRUE/FALSE | **empty** (as above) |
+| `date-time-only` | `mode = "date"`, a time or duration cell | as read (`12:00:00`, `46113 days, 12:00:00`) |
+| `format-date` | `mode = "format"` on a date/time format | ISO form (`2026-04-01`); use `mode = "date"` |
+| `format-unavailable` | `mode = "format"` on a number, workbook without format info (`.xls`, `.ods`) | raw value |
+
+An empty `value` with a `date-unconvertible` / `date-bool` notice means "there was a value,
+but it is not a date" — not "the cell was blank". Strings are never parsed as dates and
+get no notice.
 - `stats.rules[].flags` — mechanical facts, not judgements:
 
 | Flag | Condition | What it usually means |
@@ -1102,12 +1128,12 @@ their output as a draft to verify (steps 2–5), never as a result.
   Messages are translated separately in `chozu/i18n/messages/<code>.toml`, keyed by the
   Japanese source text (`[[m]] ja = "..." text = "..."`); an untranslated message is
   shown in Japanese.
-- **Easy to miss — no NG, and no warning unless stated; check the preview / trace:**
-  `mode = "date"` on a non-date number converts it anyway (`1234567` → `5280-02-15`);
+- **Easy to miss — no NG and no warning; check the preview / trace:**
   `mode = "format"` on exponent / fraction / currency formats returns the raw value, and
-  drops unquoted currency / color / alignment when a literal is present; `.xls` / `.ods`
-  format loss is logged once per workbook (a warning) but is not in the run JSON or the
-  trace. By design, hidden sheets are processed like any other (use `skip_sheets`).
+  drops unquoted currency / color / alignment when a literal is present. Value notices
+  (§6.4: non-date numbers converted by `mode = "date"`, unconvertible values emptied,
+  format loss in `.xls` / `.ods`) are in the run JSON and the trace, not in the preview
+  HTML. By design, hidden sheets are processed like any other (use `skip_sheets`).
 - **Used range limit.** A sheet whose used range exceeds 100,000,000 cells
   (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
   one stray cell at the far right and one at the far bottom (`A1:XFD1048576`). Fix the
