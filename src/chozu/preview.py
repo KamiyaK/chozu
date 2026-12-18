@@ -18,6 +18,7 @@
     緑     … 抽出された値 / 赤 … NG2(必須)の空振り参照先
     淡い赤 … NG12(任意)の空振り参照先
     黄     … 未使用(missing_info1行き) / 灰 … ignore_words該当
+    右上の紫の三角 … 値の申告(ValueNotice)。背景色・枠とは独立
 操作:
     右のルールをクリック → 関連セルを強調表示
     シートの何もない場所クリック / Esc → 解除
@@ -68,7 +69,18 @@ CSS = ("*{box-sizing:border-box}body{font-family:'Yu Gothic UI',Meiryo,"
  ".sub{margin-left:12px;color:#444}"
  ".h{outline:2px dashed #1d6fb8;outline-offset:-2px}"
  ".H{outline:3px solid #1d6fb8;outline-offset:-3px}"
- ".nm{outline:2px dotted #e07000;outline-offset:-2px}.dim{opacity:.25}.focus{box-shadow:0 0 0 3px #e63946 inset;"
+ ".nm{outline:2px dotted #e07000;outline-offset:-2px}"
+ # 値の申告: 右上の紫の三角。枠(ランドマーク/ニアミス/選択)や背景色とは
+ # 別の形・別の色にして、重なっても意味がぶつからないようにする。
+ ".nt{position:relative}.nt::after{content:'';position:absolute;top:0;"
+ "right:0;z-index:3;border-style:solid;border-width:0 12px 12px 0;"
+ "border-color:transparent #8a2be2 transparent transparent;"
+ "filter:drop-shadow(0 0 1px #fff)}"
+ ".ntc{color:#8a2be2;font-weight:bold}"
+ ".nk{display:inline-block;margin:2px 4px 0 0;padding:0 5px;border-radius:3px;"
+ "background:#f1e6fb;color:#5b1a9e;font-family:Consolas,monospace;"
+ "font-size:11px;cursor:pointer;border:1px solid #c9a6ee}"
+ ".nk:hover{background:#e3cff7}.dim{opacity:.25}.focus{box-shadow:0 0 0 3px #e63946 inset;"
  "opacity:1!important}.bd td,.bd th{border-top:3px solid #333}"
  "#s h2{font-size:14px;margin:6px 0 4px}"
  ".r{border:1px solid #ddd;border-radius:4px;margin:4px 0;padding:4px 6px;"
@@ -91,7 +103,15 @@ CSS = ("*{box-sizing:border-box}body{font-family:'Yu Gothic UI',Meiryo,"
 # ROLE/UNUSED_MSG/IGNORED_MSG/RAW_PREFIX は言語ごとに render_preview が
 # 埋め込む(t() で解決した文言をJSへ渡す。JS側にi18n実装を持たない)。
 JS = ("const RL=%s;const ROLE=%s;const RAWP=%s;const UNU=%s;const IGN=%s;"
- "const COPY=%s;const COPIED=%s;"
+ "const COPY=%s;const COPIED=%s;const NTL=%s;const NX={};"
+ # 申告セルへ順に移動する(クリックのたびに次へ)。kind 省略時は全種別。
+ "function nx(ev,i,k){ev.stopPropagation();sel(i);const L=[...document"
+ ".querySelectorAll('td[data-nk]')].filter(e=>e.dataset.nk.split(' ')"
+ ".some(t=>(i===null||t.startsWith(i+':'))&&(!k||t.endsWith(':'+k))));"
+ "if(!L.length)return;"
+ "const key=i+':'+k;NX[key]=((NX[key]??-1)+1)%%L.length;const td=L[NX[key]];"
+ "td.classList.remove('dim');td.classList.add('focus');"
+ "td.scrollIntoView({block:'center',inline:'center'})}"
  "function sel(i){document.querySelectorAll('.r').forEach(e=>"
  "e.classList.remove('sel'));document.querySelectorAll('td').forEach(e=>{"
  "e.classList.remove('focus');e.classList.remove('dim')});if(i===null)"
@@ -110,6 +130,7 @@ JS = ("const RL=%s;const ROLE=%s;const RAWP=%s;const UNU=%s;const IGN=%s;"
  "L.push(ROLE[m[2]]+': ['+r.n+'] '+r.p+' ('+r.m+')')});"
  "if(td.classList.contains('u'))L.push(UNU);"
  "if(td.classList.contains('e'))L.push(IGN);"
+ "if(td.dataset.nn)L.push(NTL+':\\n'+td.dataset.nn);"
  "if(L.length)td.title=L.join('\\n')});"
  "function cpy(b){navigator.clipboard.writeText(b.dataset.p).then(()=>{"
  "b.textContent=COPIED;setTimeout(()=>b.textContent=COPY,1200)})}")
@@ -117,6 +138,25 @@ JS = ("const RL=%s;const ROLE=%s;const RAWP=%s;const UNU=%s;const IGN=%s;"
 
 def _esc(s) -> str:
     return html.escape(str(s), quote=True)
+
+
+def _visible(s) -> str:
+    """タブ・全角空白・改行を見える形にする(申告のツールチップ用)。"""
+    return (str(s).replace("\t", "\\t").replace("\u3000", "\\u3000")
+            .replace("\r", "\\r").replace("\n", "\\n"))
+
+
+def _notice_order(kind: str) -> int:
+    try:
+        return core.NOTICE_KINDS.index(kind)
+    except ValueError:
+        return len(core.NOTICE_KINDS)
+
+
+def _notice_desc(kind: str, lang: Optional[str]) -> str:
+    key = f"preview.notice_kind_{kind}"
+    s = t(key, lang=lang)
+    return "" if s == key else s
 
 
 def compute_suggestions(index: core.SheetIndex, trace: core.SheetTrace,
@@ -290,6 +330,32 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
             elif rt.raw_value is not None:
                 mark((r, c), "v", f"{i}v")
 
+    # --- 値の申告(ValueNotice) ---
+    # 同じセルに複数あっても三角は1つ。ツールチップには全部出す。
+    cell_nk: dict = {}      # (r,c) -> ["ルール番号:種別", ...] (移動用)
+    cell_nn: dict = {}      # (r,c) -> [ツールチップの行, ...]
+    rule_nk: dict = {}      # ルール番号 -> {種別: 件数}
+    empty = t("preview.notice_empty", lang=lang)
+    for i, rt in enumerate(trace.rule_traces):
+        for n in getattr(rt, "notices", ()):
+            rc = (n.row, n.col)
+            mark(rc, "nt")
+            tok = f"{i}:{n.kind}"
+            if tok not in cell_nk.setdefault(rc, []):
+                cell_nk[rc].append(tok)
+            line = (f"[{n.rule}] {n.kind}: {_notice_desc(n.kind, lang)}\n"
+                    f"  {_visible(n.raw) if n.raw != '' else empty} → "
+                    f"{_visible(n.output) if n.output != '' else empty}")
+            if n.note:
+                line += f"\n  {_visible(n.note)}"
+            cell_nn.setdefault(rc, []).append(line)
+            kinds = rule_nk.setdefault(i, {})
+            kinds[n.kind] = kinds.get(n.kind, 0) + 1
+    notice_total: dict = {}
+    for kinds in rule_nk.values():
+        for k, c in kinds.items():
+            notice_total[k] = notice_total.get(k, 0) + c
+
     # サマリー計算(必須NGと任意NGを分ける)
     ng1_count = sum(1 for rt in trace.rule_traces if rt.ng == "NG1")
     ng2_count = sum(1 for rt in trace.rule_traces if rt.ng == "NG2")
@@ -338,6 +404,9 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
                 attrs.append(f' class="{" ".join(sorted(cell_cls[rc]))}"')
             if rc in cell_roles:
                 attrs.append(f' data-r="{" ".join(cell_roles[rc])}"')
+            if rc in cell_nk:
+                attrs.append(f' data-nk="{_esc(" ".join(cell_nk[rc]))}"'
+                             f' data-nn="{_esc(chr(10).join(cell_nn[rc]))}"')
             norm = row_cells.get(c, "")
             raw = index.raw.get(rc)
             # 生値ツールチップ(data-o)は「正規化で見た目が変わった文字列セル」
@@ -361,7 +430,16 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
         + (f'　<span class="no">'
            f'{t("preview.optional_ng_summary", lang=lang, ng11=ng11_count, ng12=ng12_count)}'
            f'</span>' if opt_ng else '')
-        + '</div>',
+        + (f'　{t("preview.notice_label", lang=lang)}: '
+           f'<span class="ntc">{sum(notice_total.values())}</span>'
+           if notice_total else '')
+        + '</div>'
+        + (('<div>' + "".join(
+            f'<span class="nk" title="{_esc(_notice_desc(k, lang))}" '
+            f'onclick="nx(event,null,\'{k}\')">{k} ×{c}</span>'
+            for k, c in sorted(notice_total.items(),
+                               key=lambda kv: _notice_order(kv[0])))
+            + '</div>') if notice_total else ''),
         (f'<div class="lg">'
          f'<span style="background:#c7f0c2">{t("preview.legend_value", lang=lang)}</span>'
          f'<span style="outline:2px solid #1d6fb8">{t("preview.legend_landmark", lang=lang)}</span>'
@@ -369,6 +447,7 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
          f'<span style="background:#fbe0e0">{t("preview.legend_ng12", lang=lang)}</span>'
          f'<span style="background:#fff3a3">{t("preview.legend_unused", lang=lang)}</span>'
          f'<span style="background:#e0e0e0">{t("preview.legend_ignored", lang=lang)}</span>'
+         f'<span class="nt">{t("preview.legend_notice", lang=lang)}</span>'
          f'</div>'),
         f'<p id="hint">{t("preview.hint", lang=lang)}</p>',
     ]
@@ -469,6 +548,10 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
         if s_opt:
             badges += (f' <span class="no">'
                        f'{t("preview.badge_optional", lang=lang)}:{s_opt}</span>')
+        s_nt = sum(sum(rule_nk.get(i, {}).values()) for i, _ in rts)
+        if s_nt:
+            badges += (f' <span class="ntc">'
+                       f'{t("preview.notice_label", lang=lang)}:{s_nt}</span>')
 
         has_ng = any(rt.ng in ("NG1", "NG2") for _, rt in rts)
         side.append(f'<details{" open" if has_ng else ""}>')
@@ -519,6 +602,16 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
                           f'{t("preview.conditional", lang=lang)}:'
                           f'{_esc(cond_name)}</span>' if cond_name else "")
 
+            nk_html = ""
+            if i in rule_nk:
+                nk_html = "<div>" + "".join(
+                    f'<span class="nk" title="{_esc(_notice_desc(k, lang))}'
+                    f' — {_esc(t("preview.notice_next", lang=lang))}" '
+                    f'onclick="nx(event,{i},\'{k}\')">{k} ×{c}</span>'
+                    for k, c in sorted(rule_nk[i].items(),
+                                       key=lambda kv: _notice_order(kv[0]))
+                ) + "</div>"
+
             sug_html = ""
             for it in suggestions.get(i, []):
                 imp = " / ".join(f"({r},{c}){_esc(v[:12])}"
@@ -546,7 +639,7 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
                 f'{_mode_label(rt.rule.mode, lang)} {_esc(rt.rule.offsets)} '
                 f'occ:{rt.rule.occurrence}{cond_badge} '
                 f'{t("preview.occurrence_label", lang=lang)}:{len(rt.matches)}'
-                f'</div>{vals}{sug_html}</div>')
+                f'</div>{vals}{nk_html}{sug_html}</div>')
 
         side.append('</details>')
 
@@ -568,7 +661,8 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
               dumps(t("preview.unused_tooltip", lang=lang)),
               dumps(t("preview.ignored_tooltip", lang=lang)),
               dumps(t("preview.copy", lang=lang)),
-              dumps(t("preview.copied", lang=lang)))
+              dumps(t("preview.copied", lang=lang)),
+              dumps(t("preview.notice_tooltip", lang=lang)))
     html_lang = lang or "ja"
     return (f"<!DOCTYPE html><html lang='{html_lang}'><head>"
             f"<meta charset='utf-8'>"
@@ -590,7 +684,7 @@ def trace_sheet(reader: core.WorkbookReader, profile: core.Profile,
 
 
 #: プレビュー出力対象の絞り込みモード。UIのコンボボックスと1対1で対応する。
-SELECT_MODES = ("all", "ng", "unused", "ng_unused")
+SELECT_MODES = ("all", "ng", "unused", "ng_unused", "notices")
 
 
 def _wanted(trace: core.SheetTrace, select) -> bool:
@@ -599,6 +693,7 @@ def _wanted(trace: core.SheetTrace, select) -> bool:
     "ng" は必須NG(NG1/NG2)基準 ―― 任意NGのみのシートは含めない(従来どおり)。
     "unused" は取りこぼし候補(未使用セル)のあるシート。NGとは独立なので、
     「NGは無いが未使用セルは在る」シートを拾えるのがこのモードの狙い。
+    "notices" は値の申告(ValueNotice)のあるシート。これも NG とは独立。
     """
     if select in (None, False, "all"):
         return True
@@ -608,6 +703,8 @@ def _wanted(trace: core.SheetTrace, select) -> bool:
         return trace.has_unused
     if select == "ng_unused":
         return trace.has_ng or trace.has_unused
+    if select == "notices":
+        return trace.has_notices
     return True
 
 
@@ -623,7 +720,8 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
     引数はすべてピクル可能な素の値(オブジェクトは各プロセスで再構築)。
 
     select: 出力対象の絞り込み。"all"(全部) / "ng"(必須NGあり) /
-        "unused"(未使用セルあり) / "ng_unused"(どちらかがある)。
+        "unused"(未使用セルあり) / "ng_unused"(どちらかがある) /
+        "notices"(値の申告あり)。
     on_sheet: 1シート処理するたびに呼ぶ進捗コールバック(引数=シート名)。
         逐次実行のときだけ使う。並列時はプロセス境界を越えられないため
         渡さず、呼び出し側がチャンク完了単位で進捗を報告する。
@@ -742,6 +840,7 @@ def build_previews(excel_path, profile_name, toml_path,
              "ng"        … 必須NG(NG1/NG2)のあったシートのみ
              "unused"    … 未使用セル(取りこぼし候補)のあるシートのみ
              "ng_unused" … 必須NG または 未使用セルのあるシート
+             "notices"   … 値の申告(ValueNotice)のあるシートのみ
     sheets:  対象シートを明示指定(抽出で得たシート一覧を渡せば、
              全シートを走査し直さずに済む。which より優先。この場合は
              既に絞り込み済みとみなし、追加のフィルタはかけない)。
@@ -845,6 +944,8 @@ def main(argv=None) -> int:
                     help=tr("未使用セル(取りこぼし候補)のあるシートのみ一括生成"))
     ap.add_argument("--ng-unused", action="store_true",
                     help=tr("NG または 未使用セルのあるシートを一括生成"))
+    ap.add_argument("--notices", action="store_true",
+                    help=tr("値の申告(日付変換など)のあるシートのみ一括生成"))
     # 既定値は使う場所で補う(None のままなら「指定されなかった」と分かる)
     ap.add_argument("-o", "--out", default=None,
                     help=tr(("単一シート時の出力ファイル(既定: preview.html)"
@@ -878,6 +979,7 @@ def main(argv=None) -> int:
         which = ("all" if args.all else
                  "ng_unused" if args.ng_unused else
                  "unused" if args.unused else
+                 "notices" if args.notices else
                  "ng" if args.ng else "all")
         sheets = [args.sheet] if args.sheet else None
         if args.out is not None:
@@ -895,10 +997,11 @@ def main(argv=None) -> int:
         logger.info(tr("トレース出力: {0} ({1}シート)", out, len(recs)))
         return 0
 
-    if args.all or args.ng or args.unused or args.ng_unused:
+    if args.all or args.ng or args.unused or args.ng_unused or args.notices:
         which = ("all" if args.all else
                  "ng_unused" if args.ng_unused else
-                 "unused" if args.unused else "ng")
+                 "unused" if args.unused else
+                 "notices" if args.notices else "ng")
         build_previews(args.excel, args.profile, args.toml,
                        which=which,
                        out_dir=args.out_dir or "./out/preview",

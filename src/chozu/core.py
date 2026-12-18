@@ -2511,6 +2511,11 @@ class SheetTrace:
         """
         return any(cells for cells in self.unused.values())
 
+    @property
+    def has_notices(self) -> bool:
+        """値の申告(ValueNotice)が1件でもあるか。NG とは独立。"""
+        return any(getattr(t, "notices", None) for t in self.rule_traces)
+
 # ---------------------------------------------------------------------------
 # シート抽出
 # ---------------------------------------------------------------------------
