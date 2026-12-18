@@ -230,7 +230,7 @@ chozu は「拾えたもの」だけでなく「拾えなかったもの」を�
 - 実行時に必要なのは `python-calamine`(Rust製の読み取りライブラリ)だけ
 - 対応ファイル形式: `.xlsx` `.xlsm` `.xls` `.ods`。ただし表示形式の再現
   (`mode = "format"`)は `.xlsx` / `.xlsm` だけです
-  ([詳細](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#対応ファイル形式))
+  ([詳細](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#対応状況と既知の制限))
 - 整形(`chozu fmt`)を使うときは `pip install "chozu[fmt]"`
 - 表示は日本語と英語。GUI・ログ・エラー・ヘルプは `--lang ja/en` か環境変数
   `CHOZU_LANG` で切り替えられ、指定しなければOSの言語に合わせます(CSVの見出しは
