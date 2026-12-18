@@ -8,14 +8,14 @@ schema_version = 4
 
 [SPEC]
 # 見出しは「セルの文字が完全に一致」したときだけ見出しとして扱われる(正規表現ではない)。
-# このサンプルは見出しの途中に空白やタブがランダムに入るため、取れないシートが出る。
-# 取れなかったセクションは scan_missing_sections で救済する(下)。
+# このサンプルは見出しの途中に空白やタブがランダムに入るので、header_match で
+# 空白類をすべて無視して比べる(「1 .寸 法」も「1.寸法」として見つかる)。
 section_headers = [
   ["1.寸法", 1],
   ["2.部品明細", 2],
   ["3.検査", 3],
 ]
-scan_missing_sections = true
+header_match = "ignore_space"
 rules = [
   [ # 0: 表題まわり ― ラベルは2セル結合なので、値は右に2つ(C列)
     { mark = '発\s*行', at = [0, 2], name = "issue_date", column = "発行日", mode = "date" },

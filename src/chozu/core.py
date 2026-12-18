@@ -851,6 +851,9 @@ class Profile:
     scan_missing_sections: bool = False
         # True: 見出しが見つからないセクションのルールを、見出しが確定して
         # いない範囲に対して評価する(表記ゆれで区画が取れなかった場合の救済)。
+    header_match: str = "exact"
+        # section_headers の照合方法(HEADER_MATCH_MODES)。header_to_section の
+        # キーもこの方法で作ってあるので、引くときは header_key() を通す。
     max_row: Optional[int] = None
     max_col: Optional[int] = None
         # 読み取る範囲の上限(1始まり。None = 上限なし = 従来どおり)。
@@ -872,8 +875,23 @@ KNOWN_PROFILE_KEYS = frozenset({
     "section_headers", "output_columns", "rules", "ignore_words",
     "skip_sheets",
     "include", "value_replacements", "cleanup", "text_normalize",
-    "when", "scan_missing_sections", "max_row", "max_col",
+    "when", "scan_missing_sections", "max_row", "max_col", "header_match",
 })
+
+#: section_headers の照合方法(プロファイルの header_match)。
+#:   exact         正規化した文字の前後の空白だけを除いて、完全一致で比べる(既定)
+#:   ignore_space  さらに途中の空白類(半角・全角の空白、タブ、セル内改行)を
+#:                 すべて消してから比べる。「1. 寸 法」も「1.寸法」になる
+HEADER_MATCH_MODES = ("exact", "ignore_space")
+_SPACES_RE = re.compile(r"\s+")
+
+
+def header_key(text: str, mode: str = "exact") -> str:
+    """見出しの照合に使う文字列(正規化済みのセル値から作る)。"""
+    s = str(text).strip()
+    if mode == "ignore_space":
+        s = _SPACES_RE.sub("", s)
+    return s
 
 #: Excel の上限(行数・列数)。max_row / max_col はこれを超えられない
 EXCEL_MAX_ROW = 1_048_576
@@ -1182,6 +1200,10 @@ def _shape_problems(params: dict, profile: str) -> list[str]:
                               v=tr("か列記号") if key == 'max_col' else '',
                               eg=eg,
                               v2=table[key]))
+    if "header_match" in p and p["header_match"] not in HEADER_MATCH_MODES:
+        out.append(tr("{w} header_match は {v} のどれかです: {v2!r:.80}",
+                      w=w, v=" / ".join(f'"{m}"' for m in HEADER_MATCH_MODES),
+                      v2=p["header_match"]))
     if ("scan_missing_sections" in p
             and not isinstance(p["scan_missing_sections"], bool)):
         out.append(tr(("{w} scan_missing_sections は true "
@@ -1515,9 +1537,10 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
     # (セルは "1.部品" に正規化されるので)決して一致せず、そのセクションの
     # 必須項目が全てNG1になっていた。前後の空白も照合の対象外にする。
     _norm = text_normalize.get(text_normalize_name)
+    header_match = p.get("header_match", "exact")
 
     def _norm_key(text) -> str:
-        return _norm(str(text)).strip()
+        return header_key(_norm(str(text)), header_match)
 
     if not section_headers:
         raise ProfileError(
@@ -1807,6 +1830,7 @@ def _load_profile(toml_path: Path, params: dict, profile: str) -> Profile:
         provenance=provenance,
         scan_missing_sections=bool(params[profile].get(
             "scan_missing_sections", False)),
+        header_match=header_match,
         max_row=_read_limit(params, profile, "max_row"),
         max_col=_read_limit(params, profile, "max_col"),
         stamp=ConfigStamp.of(toml_path),
@@ -2212,7 +2236,8 @@ def _section_layout(index: SheetIndex, profile: Profile,
         cell = index.first_cell_of_row(r)
         if cell is None:
             continue
-        sec = profile.header_to_section.get(cell[1].strip())
+        sec = profile.header_to_section.get(
+            header_key(cell[1], profile.header_match))
         if sec is not None:
             found.setdefault(sec, r)
 
@@ -2965,7 +2990,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
         def _is_unused(r, c, v):
             # セクション見出しセルは構造上のマーカーなので未使用に数えない
             key = v.strip()
-            if key in profile.header_to_section:
+            if header_key(v, profile.header_match) in profile.header_to_section:
                 return False
             return (r, c) not in used_cells and key not in ignore
         # 余りセルは1度の内包表記で座標つきに集める。明示ループより速く、
