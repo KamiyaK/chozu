@@ -181,8 +181,15 @@ landmark at A1, at = [1, 1, 3, 2]  →  rows 2..4, columns B..C
 - Skipped: empty cells, cells whose text is `None`/`none`/`NULL`/blank, and the landmark
   cell itself. **Not skipped: `ignore_words`** — those only affect UNUSED reporting.
 - No value in the whole range ⇒ NG2/NG12.
-- `cleanup` and `value_replacements` are **not applied** to range values.
+- `cleanup` and `value_replacements` are **not applied** to range values — not even
+  `strip`. Tabs and full-width spaces around each cell's text stay in the output
+  (`"\tP-01  /\u3000P-02"`). Tidying is for the next stage (e.g. Tenugui), not chozu.
 - Values are the original cell text (`mode="text"` rendering), not the normalized text.
+- A numeric `dRow_end` is a hard limit: rows beyond it are **dropped silently** (no NG, no
+  notice). For a list of varying length, set it to the largest count the form can have, and
+  ask the human for that number (§9). `"F"` avoids the limit, but in a section rescued by
+  `scan_missing_sections` (§3.5) the range overlaps its neighbours and can pick up
+  stray cells below the list — prefer a numeric end there.
 
 ```toml
 { mark = "特記事項", at = [1, 0, "F", 3], name = "notes", mode = "range", sep = "\n" }
@@ -236,7 +243,10 @@ detected header.
 
 - The same header appearing twice on a sheet: the **first** row starts the section; later
   occurrences are ordinary rows inside whatever section contains them (not an error, not UNUSED).
-- **Header not found ⇒ empty range ⇒ every rule in it yields NG1/NG11.**
+- **Header not found ⇒ empty range ⇒ every rule in it yields NG1/NG11.** The header cell
+  itself is then reported as **UNUSED** — a header text in the UNUSED list means a
+  `section_headers` mismatch, not a missing rule. Whitespace inside the cell
+  (`1. 寸 法`, `2.部　品`) is the usual cause: it is not removed by normalization.
 - Indexes must be contiguous from 1 in practice: `rules` needs exactly
   `max(index) + 1` groups (more → ProfileError; fewer → the missing sections extract nothing).
 - A sheet with no headers at all is one big section 0. For such forms use one placeholder
@@ -278,7 +288,7 @@ Two different things, applied at different points:
 | | Applied to | Purpose |
 |---|---|---|
 | `text_normalize` | every **string cell** as it is read | what `mark`, `section_headers`, `ignore_words` are matched against |
-| `cleanup`, `value_replacements` | the **extracted value** of non-range rules | tidy the output |
+| `cleanup`, `value_replacements` | the **extracted value** of non-range rules — the original cell text, **not normalized** | tidy the output |
 
 **`text_normalize`** (number/date cells are not normalized; they become text as `450`, `8.5`):
 
@@ -298,6 +308,11 @@ Consequences for writing `mark`:
   position 0, so a leading space defeats `'品番'`); it is trimmed only for header and
   `ignore_words` comparison.
 - Do not guess: `chozu dump` prints the normalized `text` of every cell (§6.5).
+
+Consequences for writing `value_replacements`: the pattern sees the **original** text, so
+full-width variants are not folded for you. `'\s*mm$'` does not strip `１５０ｍｍ`; write
+the variants as character classes: `'\s*[mｍ][mｍ]$'`. The same holds for digits and
+punctuation inside the pattern.
 
 The extracted **value** keeps the cell's original notation (`mode="text"` returns `ＡＢ-1`
 as written); normalization is for matching only.
@@ -1094,12 +1109,44 @@ Remaining required NG that is **true** (the form really lacks the value) is a co
 result — do not loosen a rule to make it disappear. Use `required = false`,
 `allow_empty = true` or a `when` condition only when that reflects the form's actual rules.
 
+**Deliverable to the human.** A config is not finished when NG reaches zero. Hand over:
+
+1. **Source table** — for each sheet and field: the value and its source cell, **copied
+   verbatim** from the trace (`rules[].value`, `chosen`, `target_cells`). Do not tidy it:
+   keep tabs, full-width spaces, `NG2`. Show invisible characters (`\t`, `\u3000`) or use
+   `repr`. A tidied table hides exactly what the human needs to judge.
+2. **Decision cards** — the meaning decisions the samples cannot settle. At most ~5, most
+   impactful first. Typical: which fields are required (and under which `when`), whether
+   blank is valid (`allow_empty`), the maximum length of repeated lists (`range` end),
+   whether to normalize here or downstream, which UNUSED groups to silence. Ask about
+   UNUSED by **group** (title, symbols, notes), not cell by cell. Each card:
+
+   ```
+   Q1. <question>
+   Facts:     仕様_B202 C6 is blank; the form has no 追加試験 row on 標準 sheets
+   Assumed:   追加試験 required only when 品種 = 特殊 (in the config now)
+   Options:   A) as assumed → NG2 on 仕様_B202 only
+              B) always optional → no NG; blanks go unnoticed
+              C) always required → NG1 on 仕様_A101, 仕様_A102 as well
+   Recommend: A
+   Answer:    "all recommended" or "Q1=B"
+   ```
+
+3. Until answered, proceed on the assumption, and record it in **both** places: a comment
+   on the rule in the TOML (`# assumed: …, see Q1`) and the card.
+
 Step 2 is cheap and catches: unknown keys, bad offsets, duplicate `name`
 (**ERROR when referenced by a `when`**, since the trigger becomes ambiguous),
 undefined condition references, condition cycles, regex traps, prefix-shadowing marks.
 
 `chozu init` and `--suggest` use inference; everything else is deterministic. Treat
-their output as a draft to verify (steps 2–5), never as a result.
+their output as a draft to verify (steps 2–5), never as a result. Known weaknesses of the
+`init` draft: it makes rules from stray symbol cells (`★`, `?`, `- - -`) and from values
+(`P-01`), and it copies whitespace literally (`品\ \ 番` instead of `'品\s*番'`). Keep only
+the rules that name real fields, and rewrite their marks with `\s*`.
+
+Strings are never parsed as dates: `mode = "date"` on a cell holding `２０２6／4／3`
+outputs it as written, with no notice. Normalizing such values is for the next stage.
 
 ---
 
