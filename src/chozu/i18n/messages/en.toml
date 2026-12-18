@@ -1366,3 +1366,23 @@ text = "Rule {rule!r}: number formats cannot be read from this workbook, so mode
 [[m]]
 ja = "{w} header_match は {v} のどれかです: {v2!r:.80}"
 text = "{w} header_match must be one of {v}: {v2!r:.80}"
+
+[[m]]
+ja = "空白だけ"
+text = "whitespace only"
+
+[[m]]
+ja = "記号だけ"
+text = "symbols only"
+
+[[m]]
+ja = "値に見える"
+text = "looks like a value"
+
+[[m]]
+ja = "{source}・優先度低({reason}): {note}"
+text = "{source}, low priority ({reason}): {note}"
+
+[[m]]
+ja = "# 見出しの途中に空白があったので、空白を無視して照合する"
+text = "# headers contain spaces, so they are compared ignoring whitespace"
