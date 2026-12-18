@@ -4621,7 +4621,6 @@ def test_date_format_in_format_mode_warns_once(tmp_path, caplog):
         ignore_words=[[],[]]
         skip_sheets=[]
         '''), encoding="utf-8")
-    core._warned_date_formats.clear()
     with caplog.at_level("WARNING"):
         res = core.extract_workbook(xlsx, "SPEC", toml_path=toml, workers=1)
     hits = [r for r in caplog.records if 'mode = "date"' in r.getMessage()]

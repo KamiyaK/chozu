@@ -567,7 +567,9 @@ Compact + `ensure_ascii=False` by default. JSON on stdout is always UTF-8 (§5).
     "candidate_count":1,
     "chosen":{"row":1,"col":1,"a1":"A1"},
     "target_cells":[{"row":1,"col":2,"a1":"B1"}],
-    "raw_value":"X-100", "value":"X-100", "ng":null
+    "raw_value":"X-100", "value":"X-100", "ng":null,
+    "notices":[]          // §6.4: e.g. {"kind":"date-from-number","row":1,"col":2,"a1":"B1",
+                          //   "raw":"1234567","output":"5280-02-15","note":""}
   }],
   "conditions": [{"name":"needs_base","composite":true,"trigger_rule":null,
                   "trigger_value":null,"trigger_missing":false,
@@ -685,7 +687,8 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
   "schema": 1, "kind": "extract_result", "chozu_version": "0.25.2",
   "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
   "totals": {"files":1,"failed":0,"sheets_done":412,
-             "ng_required":37,"ng_optional":5,"unused":120},
+             "ng_required":37,"ng_optional":5,"unused":120,
+             "notices":{"date-from-number":12}},
   "files": [{
     "source": "book.xlsx",
     "csv": "out/output_SPEC.csv", "ng_csv": "out/output_SPEC_ng.csv",
@@ -693,7 +696,8 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
     "coverage": {"sheets_total":412,"sheets_clean":390,"clean_rate":0.9466,
                  "required_total":8240,"required_filled":8203,"fill_rate":0.9955,
                  "optional_total":412,"optional_filled":407,"unused":120,
-                 "conditions":[{"name":"kind_a","holds":200,"fails":210,"trigger_missing":2}]},
+                 "conditions":[{"name":"kind_a","holds":200,"fails":210,"trigger_missing":2}],
+                 "notices":[{"kind":"date-from-number","rule":"issued","count":12}]},
     "ng": {"required":37,"optional":5,"unused":120,
            "by_type":{"NG1":30,"NG2":7,"NG11":5,"NG12":0,"UNUSED":120},
            "by_item":[{"name":"od","count":22}],
@@ -722,6 +726,25 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
   `csv`/`ng_csv`, and the top level also has `merged_csv` / `merged_ng_csv`.
 - `failed[]` non-empty ⇒ exit code 1; the other workbooks were still processed.
 - `stats` is `null` with `--no-stats`.
+- `notices` (always present): value notices, separate from NG — see the table below.
+  `totals.notices` sums them per kind (kinds with 0 are omitted).
+
+**Value notices (`notices`).** Things chozu did to a value that must not pass silently.
+Not NG: the value may still be output. Logged once per (kind, rule) with the count.
+
+| `kind` | When | Output |
+|---|---|---|
+| `date-from-number` | `mode = "date"`, cell is a plain number (no date format) | converted (`1234567` → `5280-02-15`) — check the rule picks the right cell |
+| `date-serial-1900` | same, and the serial is 1–60 (also counted as `date-from-number`); not for `.ods` | converted; Excel's 1900 system shows a date one day later (60 = the non-existent 1900-02-29, in `note`) |
+| `date-unconvertible` | `mode = "date"`, negative / non-finite / too large number | **empty** (⇒ NG2 / NG12; no NG with `allow_empty`) |
+| `date-bool` | `mode = "date"`, TRUE/FALSE | **empty** (as above) |
+| `date-time-only` | `mode = "date"`, a time or duration cell | as read (`12:00:00`, `46113 days, 12:00:00`) |
+| `format-date` | `mode = "format"` on a date/time format | ISO form (`2026-04-01`); use `mode = "date"` |
+| `format-unavailable` | `mode = "format"` on a number, workbook without format info (`.xls`, `.ods`) | raw value |
+
+An empty `value` with a `date-unconvertible` / `date-bool` notice means "there was a value,
+but it is not a date" — not "the cell was blank". Strings are never parsed as dates and
+get no notice.
 - `stats.rules[].flags` — mechanical facts, not judgements:
 
 | Flag | Condition | What it usually means |

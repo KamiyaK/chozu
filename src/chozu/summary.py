@@ -55,6 +55,10 @@ def coverage_dict(cov: "Optional[core.Coverage]") -> Optional[dict]:
             {"name": c.name, "holds": c.holds, "fails": c.fails,
              "trigger_missing": c.missing}
             for c in cov.conditions],
+        # 値の申告(NG とは別。日付でない数値を日付にした、表せない値を
+        # 空にした等)。種別は core.NOTICE_KINDS を参照
+        "notices": [{"kind": k, "rule": r, "count": n}
+                    for k, r, n in getattr(cov, "notices", ())],
     }
 
 
@@ -160,6 +164,15 @@ def _file_entry(source: Path, *, csv: Optional[Path], ng_csv: Optional[Path],
     }
 
 
+def _notice_totals(files: list) -> dict:
+    """値の申告を種別ごとに合計する(件数0の種別は出さない)。"""
+    out: dict[str, int] = {}
+    for f in files:
+        for n in (f.get("coverage") or {}).get("notices", ()):
+            out[n["kind"]] = out.get(n["kind"], 0) + n["count"]
+    return {k: out[k] for k in core.NOTICE_KINDS if k in out}
+
+
 def _envelope(profile: "Optional[core.Profile]", files: list,
               failed: list, **extra) -> dict:
     out: dict[str, Any] = {
@@ -179,6 +192,7 @@ def _envelope(profile: "Optional[core.Profile]", files: list,
         "ng_required": sum(f["ng"]["required"] for f in files),
         "ng_optional": sum(f["ng"]["optional"] for f in files),
         "unused": sum(f["ng"]["unused"] for f in files),
+        "notices": _notice_totals(files),
     }
     out.update(extra)
     out["files"] = files

@@ -62,11 +62,13 @@ import tomllib
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+import math
 import warnings
 
 from chozu.i18n import tr
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from datetime import time as dt_time
 from decimal import (ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal,
                      InvalidOperation)
 from functools import lru_cache
@@ -495,19 +497,78 @@ def is_date_format(fmt: Optional[str]) -> bool:
     return _DATE_FMT_RE.search(stripped) is not None
 
 
-#: 既に警告した (ルール名, 書式) の組。同じ指摘の繰り返しを防ぐ。
-_warned_date_formats: set = set()
+# ---------------------------------------------------------------------------
+# 値の申告(警告・件数)
+# ---------------------------------------------------------------------------
+
+class ValueNotice(NamedTuple):
+    """値の取り出しで、黙って通さず知らせるべきことが起きた記録。
+
+    NG とは別の申告。値が出る場合もあれば(日付でない数値を日付に変換した)、
+    値を空にした場合もある(日付として表せない値)。抽出結果(JSON の
+    coverage.notices / totals.notices)とトレース(rules[].notices)に残し、
+    ログにはルールと種別ごとに1行へまとめて出す。
+
+    kind(機械可読。言語に依存しない):
+        date-from-number    mode="date" で、日付の書式が付いていない数値を日付に変換した
+        date-serial-1900    そのうちシリアル値が 1〜60(Excel 1900年日付システムでは
+                            1日ずれる。60 は実在しない 1900-02-29)
+        date-unconvertible  日付として表せない数値(負・巨大・非数)。値は空にした
+        date-bool           真偽値(TRUE/FALSE)。値は空にした
+        date-time-only      時刻・経過時間の値。日付ではないのでそのまま出した
+        format-date         日付・時刻の書式に mode="format"。日付の形で出した
+        format-unavailable  表示形式を読めないブック(xls/ods 等)で mode="format"。素の値を出した
+    """
+    kind: str
+    rule: str
+    row: int
+    col: int
+    raw: str        # 元の値(文字列にしたもの)
+    output: str     # 出した値。空にした場合は ""
+    note: str = ""  # 補足(Excel での表示、書式など)
 
 
-def _warn_date_format_once(rule_name: str, fmt: Optional[str]) -> None:
-    key = (rule_name, fmt)
-    if key in _warned_date_formats:
-        return
-    _warned_date_formats.add(key)
-    logger.warning(
-        tr(("ルール {0!r}: 日付/時刻の表示形式 {1!r} に "
-            "mode=\"format\" を使っています。日付は数値として整形できないため、"
-            "シリアル値がそのまま出ます。mode = \"date\" を使ってください。"), rule_name, fmt))
+#: ValueNotice.kind の一覧(表示順)。
+NOTICE_KINDS = ("date-from-number", "date-serial-1900", "date-unconvertible",
+                "date-bool", "date-time-only", "format-date",
+                "format-unavailable")
+
+
+def _notice_message(kind: str, rule: str, count: int) -> str:
+    """ログ用の1行。ルールと種別ごとに、件数をまとめて出す。"""
+    if kind == "date-from-number":
+        return tr("ルール {rule!r}: 日付の書式が付いていない数値を、mode=\"date\" で日付に"
+                  "変換しました({count}件)。部品番号や数量など、日付でない値を拾って"
+                  "いないか確認してください", rule=rule, count=count)
+    if kind == "date-serial-1900":
+        return tr("ルール {rule!r}: シリアル値が 1〜60 の数値を日付に変換しました({count}件)。"
+                  "Excel の1900年日付システムのブックでは、Excel の表示と1日ずれる"
+                  "可能性があります(60 は実在しない 1900-02-29)", rule=rule, count=count)
+    if kind == "date-unconvertible":
+        return tr("ルール {rule!r}: 日付として表せない数値があったため、値を空にしました"
+                  "({count}件)", rule=rule, count=count)
+    if kind == "date-bool":
+        return tr("ルール {rule!r}: 真偽値(TRUE/FALSE)は日付にできないため、値を空に"
+                  "しました({count}件)", rule=rule, count=count)
+    if kind == "date-time-only":
+        return tr("ルール {rule!r}: 時刻・経過時間の値は日付ではないため、そのまま"
+                  "出しました({count}件)", rule=rule, count=count)
+    if kind == "format-date":
+        return tr("ルール {rule!r}: 日付・時刻の表示形式に mode=\"format\" を使っています"
+                  "({count}件)。表示形式は再現せず、2026-04-01 のような日付の形で"
+                  "出しました。mode = \"date\" を使ってください", rule=rule, count=count)
+    if kind == "format-unavailable":
+        return tr("ルール {rule!r}: このブックからは表示形式を読めないため、mode=\"format\" "
+                  "の値を書式なしで出しました({count}件)", rule=rule, count=count)
+    return f"{rule}: {kind} ({count})"
+
+
+def _log_notices(counts: "dict[tuple[str, str], int]") -> None:
+    """(種別, ルール) ごとの件数を、1行ずつログへ出す。"""
+    order = {k: i for i, k in enumerate(NOTICE_KINDS)}
+    for (kind, rule), n in sorted(counts.items(),
+                                  key=lambda kv: (order.get(kv[0][0], 99), kv[0][1])):
+        logger.warning(_notice_message(kind, rule, n))
 
 
 def format_number(raw, fmt: Optional[str]) -> str:
@@ -2070,11 +2131,22 @@ class WorkbookReader:
                    name2=name,
                    e=e)) from e
         fmts = self.formats.formats_for(name) if self.formats else {}
-        return SheetIndex(grid, fmts, self.normalizer)
+        index = SheetIndex(grid, fmts, self.normalizer)
+        index.formats_available = (self.formats is not None
+                                   and not self.formats._unsupported)
+        index.excel_1900 = self.path.suffix.lower() != ".ods"
+        return index
 
 
 class SheetIndex:
     """シートグリッドの生値・正規化値キャッシュ。抽出はこれだけで完結する。"""
+
+    #: 表示形式を読めたか(False: xls / ods など。mode="format" は素の値になる)。
+    #: WorkbookReader が設定する。直接作ったときは「読めた」扱い。
+    formats_available: bool = True
+    #: Excel の1900年日付システムのブックか(False: ods)。シリアル 1〜60 の
+    #: 申告(date-serial-1900)を出すかどうかに使う。
+    excel_1900: bool = True
 
     def __init__(self, grid: list[list], fmts: dict[tuple[int, int], str],
                  normalizer: Optional[Callable[[str], str]] = None):
@@ -2181,15 +2253,53 @@ def _section_layout(index: SheetIndex, profile: Profile,
 # 値の取り出し(検出モード別)
 # ---------------------------------------------------------------------------
 
+#: Excel の1900年日付システムでの表示(シリアル 1 = 1900-01-01)。
+#: 1900年を誤ってうるう年として扱うため、60 は実在しない 1900-02-29 になる。
+_EXCEL_1900_BASE = date(1899, 12, 31)
+
+
+def _excel_1900_label(serial: int) -> str:
+    if serial == 60:
+        return "1900-02-29"
+    return str(_EXCEL_1900_BASE + timedelta(days=serial if serial < 60 else serial - 1))
+
+
 def _cell_as_date_str(raw) -> str:
-    if isinstance(raw, (datetime, date)):
-        return raw.strftime("%Y-%m-%d")
+    """mode="date" の値(申告なしの簡易版。互換のため残す)。"""
+    value, _kind, _note = _date_value(raw)
+    return value if value is not None else ""
+
+
+def _date_value(raw, excel_1900: bool = True
+                ) -> tuple[Optional[str], Optional[str], str]:
+    """mode="date" の値を作る。戻り値は (値, 申告の種別, 補足)。
+
+    値が None のときは「日付として表せない」ので空にする(必須なら NG2)。
+    読み取りライブラリは、日付の書式が付いたセルを date / datetime で、
+    時刻の書式を time で、経過時間の書式を timedelta で返す。数値のまま
+    返ってきたら、そのセルには日付の書式が付いていない。
+    """
+    if isinstance(raw, bool):              # bool は int の一種なので先に見る
+        return None, "date-bool", ""
+    if isinstance(raw, datetime):
+        return raw.strftime("%Y-%m-%d"), None, ""
+    if isinstance(raw, date):
+        return raw.strftime("%Y-%m-%d"), None, ""
+    if isinstance(raw, (dt_time, timedelta)):
+        return str(raw), "date-time-only", ""
     if isinstance(raw, (int, float)):
+        f = float(raw)
+        if not math.isfinite(f) or f < 0:
+            return None, "date-unconvertible", ""
         try:
-            return str((_EXCEL_EPOCH + timedelta(days=float(raw))).date())
+            value = str((_EXCEL_EPOCH + timedelta(days=f)).date())
         except (ValueError, OverflowError):
-            return to_text(raw)
-    return str(raw)
+            return None, "date-unconvertible", ""
+        serial = int(f)
+        if excel_1900 and 1 <= serial <= 60:
+            return value, "date-serial-1900", _excel_1900_label(serial)
+        return value, "date-from-number", ""
+    return str(raw), None, ""      # 文字列は解釈しない(書かれたとおり出す)
 
 
 def _resolve_range_offsets(offsets: tuple, lm_row: int, lm_col: int,
@@ -2218,6 +2328,7 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
                   lm_row: int, lm_col: int, section_end: int, debug: bool,
                   used: set,
                   boundary_rows: Optional[frozenset] = None,
+                  notices: Optional[list] = None,
                   ) -> tuple[Optional[str], list[tuple[int, int]]]:
     """ランドマーク位置にルールを適用し (値, 読んだセル座標) を返す。
 
@@ -2230,6 +2341,8 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
     境界行の手前で収集を打ち切る。これがないと開放範囲がセクション末尾
     まで後続項目を吸収し、範囲が実質空でもNG2にならないバグとなる。
     明示的な数値範囲は指定どおり収集し、打ち切らない。
+
+    notices: 渡すと、黙って通さず知らせるべきこと(ValueNotice)を追加する。
     """
     if rule.mode in (MODE_DATE, MODE_TEXT, MODE_FORMAT, MODE_FORMAT_ALT):
         r = lm_row + rule.offsets[0]
@@ -2239,18 +2352,32 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
         raw = index.raw.get((r, c))
         if raw is None:
             return None, [(r, c)]
+        kind: Optional[str] = None
+        note = ""
         if rule.mode == MODE_DATE:
-            value = _cell_as_date_str(raw)
+            value, kind, note = _date_value(raw, index.excel_1900)
+            if value is None:
+                value = ""      # 表せない値は空にする(必須なら NG2)
         elif rule.mode in (MODE_FORMAT, MODE_FORMAT_ALT):
             cell_fmt = index.fmt.get((r, c))
-            if is_date_format(cell_fmt):
-                # 日付書式に mode="format" を当てている = 設定の取り違え。
-                # 素のシリアル値が出るので、書式ごとに1度だけ知らせる
-                # (数千シートで毎回出すと埋もれるため)。
-                _warn_date_format_once(rule.name, cell_fmt)
+            if isinstance(raw, (datetime, date, dt_time, timedelta)) \
+                    or is_date_format(cell_fmt):
+                # 日付・時刻の書式に mode="format" = 設定の取り違え。
+                # 書式は再現せず、日付の形で出す。
+                kind, note = "format-date", cell_fmt or ""
+            elif (not index.formats_available
+                  and isinstance(raw, (int, float)) and not isinstance(raw, bool)):
+                kind = "format-unavailable"
             value = format_number(raw, cell_fmt)
         else:
             value = to_text(raw)
+        if kind is not None and notices is not None:
+            raw_s = to_text(raw)
+            notices.append(ValueNotice(kind, rule.name, r, c, raw_s, value, note))
+            if kind == "date-serial-1900":
+                # 日付でない数値の変換でもあるので、そちらにも数える
+                notices.append(ValueNotice("date-from-number", rule.name, r, c,
+                                           raw_s, value, ""))
         if debug:
             logger.debug("  %s: (%d,%d)=%r", rule.name, r, c, value)
         return (value if is_valid_cell(value) else None), [(r, c)]
@@ -2315,6 +2442,7 @@ class RuleTrace:
     ng: Optional[str] = None
         # 必須: "NG1"(見出し不一致)/"NG2"(値なし)
         # 任意: "NG11"(見出し不一致)/"NG12"(値なし)
+    notices: list = field(default_factory=list)        # [ValueNotice]
 
 
 @dataclass
@@ -2641,6 +2769,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
     slots = stats.slots_for(profile) if stats is not None else None
 
     outcomes: list[_Outcome] = []
+    sheet_notices: list[ValueNotice] = []   # 値の申告(ValueNotice)
     values_by_name: dict[str, str] = {}     # 条件判定用(ルール名 → 採用値)
     unused_by_section: dict[int, list[str]] = {}
     missing_names: list[str] = []           # 値が取れなかったルール(類型判定用)
@@ -2708,9 +2837,15 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                 nonlocal value, hit_cell
                 if hit_cell is None:
                     hit_cell = (r, c)   # occ が指す位置に到達した最初の候補
+                found: list = []
                 got, tcells = apply_rule_at(index, rule, r, c, r1,
                                             opt.debug, used,
-                                            boundary_rows=boundary_rows)
+                                            boundary_rows=boundary_rows,
+                                            notices=found)
+                if found:
+                    sheet_notices.extend(found)
+                    if rt is not None:
+                        rt.notices.extend(found)
                 if got is not None and avoid and any(tc in avoid
                                                      for tc in tcells):
                     got = None      # 他セクションが使った値セルは取らない
@@ -2868,6 +3003,9 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
     out_row, ngs, stat = _emit_outcomes(
         sheet_name, profile, opt, outcomes, values_by_name,
         unused_by_section, section_label, n_sections)
+    if sheet_notices:
+        stat = stat._replace(
+            notices=tuple((n.kind, n.rule) for n in sheet_notices))
     return out_row, ngs, stat
 
 
@@ -2923,6 +3061,7 @@ class SheetStat(NamedTuple):
     opt_filled: int     # うち値が取れた数
     unused: int         # 余りセル(UNUSED)件数
     conds: tuple = ()   # ((条件名, 成立か, 引き金欠落か), ...)
+    notices: tuple = ()  # ((申告の種別, ルール名), ...) — ValueNotice の要約
 
 
 @dataclass
@@ -2943,6 +3082,7 @@ class Coverage:
     opt_filled: int
     unused: int
     conditions: tuple = ()      # (CondStat, ...) — 条件ごとの成立状況
+    notices: tuple = ()         # ((種別, ルール名, 件数), ...) — 値の申告
 
     def clean_rate(self) -> float:
         return self.sheets_clean / self.sheets_total if self.sheets_total else 1.0
@@ -2967,6 +3107,13 @@ class Coverage:
                     f += 1
                 agg[name] = (h, f, m)
         conds = tuple(CondStat(n, *agg[n]) for n in sorted(agg))
+        counts: dict = {}
+        for st in stats:
+            for key in st.notices:
+                counts[key] = counts.get(key, 0) + 1
+        order = {k: i for i, k in enumerate(NOTICE_KINDS)}
+        notices = tuple((k, rname, n) for (k, rname), n in sorted(
+            counts.items(), key=lambda kv: (order.get(kv[0][0], 99), kv[0][1])))
         return Coverage(
             sheets_total=sheets_total,
             sheets_clean=sheets_clean,
@@ -2975,7 +3122,8 @@ class Coverage:
             opt_total=sum(s.opt_total for s in stats),
             opt_filled=sum(s.opt_filled for s in stats),
             unused=sum(s.unused for s in stats),
-            conditions=conds)
+            conditions=conds,
+            notices=notices)
 
 
 @dataclass
@@ -3222,6 +3370,9 @@ def extract_workbook(
 
     coverage = Coverage.from_stats(
         stats, sheets_total=len(rows), sheets_clean=len(rows) - len(ng_sheets))
+    # 値の申告は、ルールと種別ごとに1行へまとめてログに出す(並列でも
+    # 1回だけ。数千シートで毎回出すと埋もれるため)。
+    _log_notices({(k, rname): n for k, rname, n in coverage.notices})
     return WorkbookResult(
         profile=profile, header_rows=profile.header_rows, rows=rows,
         ngs=all_ngs, sheets_skipped=skipped, ng_sheets=ng_sheets,

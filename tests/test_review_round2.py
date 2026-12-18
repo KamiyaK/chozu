@@ -150,7 +150,6 @@ _DATE_TOML = '''
 def test_extraction_warnings_reach_parent_logger(tmp_path, workers):
     """以前は並列(workers>=2)のときだけ、警告が0件になっていた。"""
     xlsx, toml = _write(tmp_path, _DATE_TOML, _date_format_book(80))
-    core._warned_date_formats.clear()
     catch = _Catch()
     log = logging.getLogger("chozu")
     log.addHandler(catch)
