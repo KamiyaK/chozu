@@ -161,8 +161,10 @@ format IDs. NOT applied:
 | any format in `.xls` / `.ods` | raw value | log once per workbook + notice `format-unavailable` per rule (§6.4) |
 
 Use `mode = "date"` for dates. `chozu formats` surveys which formats a workbook
-contains; its examples for date/time rows show the serial (`'46113'`), not the ISO
-form extraction produces.
+contains. For date/time formats, `raw` / `samples` keep the serial (`'46113'`) and
+`current` is what extraction outputs (`2026-04-01`, `2026-04-01 12:00:00`, `12:00:00`,
+`46113 days, 12:00:00`; 1904 date system handled). `notices` names a sample that is not
+a normal date with the value-notice kind (`date-unconvertible`, `date-serial-1900`).
 
 **`mode = "range"`.** `at = [dRow_start, dCol_start, dRow_end, dCol_end]` — two corners,
 each an offset from the landmark cell, **both inclusive**. Not height/width.
