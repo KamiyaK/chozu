@@ -130,6 +130,7 @@ class App(tk.Tk):
             row2, textvariable=self.preview_mode, state="readonly", width=16,
             values=[t("options.preview_none"), t("options.preview_ng"),
                     t("options.preview_unused"), t("options.preview_ng_unused"),
+                    t("options.preview_notices"),
                     t("options.preview_all")])
         self.cmb_preview.pack(side="left", **pad)
         ttk.Checkbutton(row2, text=t("options.suggest"),
@@ -201,7 +202,7 @@ class App(tk.Tk):
     def _preview_key(self) -> str:
         """プレビュー選択の表示ラベルを内部キー(none/ng/all)へ変換する。"""
         label = self.preview_mode.get()
-        for key in ("none", "ng", "unused", "ng_unused", "all"):
+        for key in ("none", "ng", "unused", "ng_unused", "notices", "all"):
             if label == t(f"options.preview_{key}"):
                 return key
         return "none"
@@ -520,6 +521,7 @@ class App(tk.Tk):
                                 #   ng        … 必須NG(NG1/NG2)のシート
                                 #   unused    … 未使用セルのあるシート
                                 #   ng_unused … その和集合
+                                #   notices   … 値の申告のあるシート
                                 unused_sheets = {
                                     n.sheet for n in res.ngs
                                     if n.ng_type == "UNUSED"}
@@ -527,12 +529,15 @@ class App(tk.Tk):
                                     wanted = unused_sheets
                                 elif preview_mode == "ng_unused":
                                     wanted = set(res.ng_sheets) | unused_sheets
+                                elif preview_mode == "notices":
+                                    wanted = set(res.notice_sheets)
                                 else:
                                     wanted = set(res.ng_sheets)
                                 # 出力順はブック内のシート順で決定論的に保つ
                                 seen = list(dict.fromkeys(
                                     list(res.ng_sheets)
-                                    + [n.sheet for n in res.ngs]))
+                                    + [n.sheet for n in res.ngs]
+                                    + list(res.notice_sheets)))
                                 targets = [s for s in seen if s in wanted]
                                 written = chozu_preview.build_previews(
                                     job["path"], job["profile"], toml_path,

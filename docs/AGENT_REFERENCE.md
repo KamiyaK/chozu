@@ -957,8 +957,8 @@ list_profiles(toml_path) -> list[str]
 
 | Type | Fields |
 |---|---|
-| `WorkbookResult` | `profile, header_rows, rows, ngs, sheets_skipped, ng_sheets, elapsed_sec, coverage, stats` + `sheets_done` |
-| `RunResult` | `csv_path, ng_path, sheets_done, sheets_skipped, ng_count, elapsed_sec, ng_sheets, ngs, coverage, stats, profile` |
+| `WorkbookResult` | `profile, header_rows, rows, ngs, sheets_skipped, ng_sheets, elapsed_sec, coverage, stats, notice_sheets` + `sheets_done` |
+| `RunResult` | `csv_path, ng_path, sheets_done, sheets_skipped, ng_count, elapsed_sec, ng_sheets, ngs, coverage, stats, profile, notice_sheets` |
 | `BatchResult` | `succeeded, failed, merged_csv, merged_ng, outputs` (`outputs[input_path] = (csv, ng_csv)`; empty with `merge`) |
 | `NgRecord` | `sheet, section, name, ng_type, pattern, required` |
 | `Coverage` | `sheets_total, sheets_clean, req_total, req_filled, opt_total, opt_filled, unused, conditions` + `clean_rate()`, `fill_rate(include_optional=False)` |

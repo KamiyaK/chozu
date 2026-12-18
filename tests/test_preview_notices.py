@@ -99,3 +99,16 @@ def test_cli_notices_flag(book, tmp_path):
     assert preview.main([str(xlsx), "T", "--toml", str(toml), "--notices",
                          "--out-dir", str(tmp_path / "o")]) == 0
     assert sorted(p.name for p in (tmp_path / "o").iterdir()) == ["preview_T_S1.html"]
+
+
+def test_result_lists_notice_sheets(book, tmp_path):
+    """GUI の「値の申告」プレビューは、抽出結果のシート一覧から対象を決める。"""
+    xlsx, toml = book
+    res = core.run_extraction(xlsx, "T", toml, out_dir=tmp_path / "out")
+    assert res.notice_sheets == ["S1"]
+
+
+def test_ui_preview_key_includes_notices():
+    from chozu.i18n import t
+    assert t("options.preview_notices", lang="ja") != "options.preview_notices"
+    assert t("options.preview_notices", lang="en") == "Value notices"

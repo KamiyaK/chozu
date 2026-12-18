@@ -3057,6 +3057,7 @@ class RunResult:
     coverage: "Optional[Coverage]" = None          # カバレッジ指標
     stats: "Optional[RunStats]" = None             # 分析用集計
     profile: "Optional[Profile]" = None            # 使ったプロファイル
+    notice_sheets: list = field(default_factory=list)  # 値の申告のあったシート
 
 
 class CondStat(NamedTuple):
@@ -3176,6 +3177,10 @@ class WorkbookResult:
     stats: "Optional[RunStats]" = None
         # 分析用集計(ルール別の当たり率・候補数・採用値、余りセルの位置、
         # シートの欠落類型)。ExtractOptions(collect_stats=False) で None。
+    notice_sheets: list = field(default_factory=list)
+        # 値の申告(ValueNotice)があったシート(処理順)。NG とは独立。
+        # プレビューを「申告のあるシートだけ」に絞るとき、全シートを
+        # 走査し直さずに済む。
 
     @property
     def sheets_done(self) -> int:
@@ -3316,6 +3321,7 @@ def extract_workbook(
     rows: list[list[str]] = []
     all_ngs: list[NgRecord] = []
     ng_sheets: list[str] = []
+    notice_sheets: list[str] = []
     stats: list[SheetStat] = []
     run_stats = RunStats() if opt.collect_stats else None
 
@@ -3326,6 +3332,8 @@ def extract_workbook(
             stats.append(stat)
         if sheet_ngs and any(n.ng_type in ("NG1", "NG2") for n in sheet_ngs):
             ng_sheets.append(name)
+        if stat is not None and stat.notices:
+            notice_sheets.append(name)
 
     if workers <= 1 or len(sheet_names) < 64:
         # 逐次: reader を1度だけ使い全シート処理
@@ -3407,7 +3415,7 @@ def extract_workbook(
         profile=profile, header_rows=profile.header_rows, rows=rows,
         ngs=all_ngs, sheets_skipped=skipped, ng_sheets=ng_sheets,
         elapsed_sec=time.perf_counter() - t0, coverage=coverage,
-        stats=run_stats)
+        stats=run_stats, notice_sheets=notice_sheets)
 
 
 def run_extraction(
@@ -3467,7 +3475,8 @@ def run_extraction(
     return RunResult(csv_path, ng_path, res.sheets_done,
                      res.sheets_skipped, len(res.ngs), res.elapsed_sec,
                      res.ng_sheets, ngs=res.ngs, coverage=res.coverage,
-                     stats=res.stats, profile=res.profile)
+                     stats=res.stats, profile=res.profile,
+                     notice_sheets=res.notice_sheets)
 
 
 @dataclass
