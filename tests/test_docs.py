@@ -399,3 +399,19 @@ def test_no_duplicate_definitions_in_tests():
     for py in sorted(Path("tests").glob("*.py")):
         problems.extend(_duplicate_definitions(py))
     assert not problems, "\n".join(problems)
+
+
+def test_agent_reference_lists_every_config_key():
+    """設定に書けるキーが、すべて AGENT_REFERENCE に載っていること。
+
+    AI はこの文書を見て設定を書くので、載っていないキーは「無いもの」として
+    扱われる。キーを足したのに文書を直し忘れると、ここで止まる。
+    """
+    from chozu import core
+    ref = (Path(__file__).resolve().parents[1] / "docs" / "AGENT_REFERENCE.md")
+    text = ref.read_text(encoding="utf-8")
+    keys = (set(core._V4_KEYS) | set(core.KNOWN_PROFILE_KEYS)
+            | set(core.COMPOSE_KEYS) | {"rule", "equals", "in", "matches",
+                                        "schema_version"})
+    missing = sorted(k for k in keys if f"`{k}`" not in text)
+    assert not missing, f"AGENT_REFERENCE に載っていないキー: {missing}"

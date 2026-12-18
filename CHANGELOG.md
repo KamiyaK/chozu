@@ -13,6 +13,21 @@
 
 ## [Unreleased]
 
+### 追加
+- **値の申告**: 値を取り出すときに黙って通してはいけないことを、NG とは別に申告するようにした。
+  ログにはルールと種類ごとに1行(件数つき)、実行結果の JSON(`coverage.notices` / `totals.notices`)と
+  トレース(`rules[].notices`)に件数と対象のセルを出す。種類は `date-from-number` / `date-serial-1900` /
+  `date-unconvertible` / `date-bool` / `date-time-only` / `format-date` / `format-unavailable`
+- AGENT_REFERENCE に設定のキーがすべて載っているかを確かめるテスト
+
+### 変更
+- `mode = "date"` で日付として表せない値(負・巨大な数値、TRUE/FALSE)は、変な日付や数字の列を
+  出さずに**空にする**(必須なら NG2、任意なら NG12)。日付の書式が付いていない数値は、これまでどおり
+  変換するが申告する
+- 日付・時刻の書式に `mode = "format"` を使ったときの警告を、実際の出力(日付の形)に合わせた。
+  ルールと書式の組ごとではなく、ルールごとに件数をまとめて出す
+- AGENT_REFERENCE: `schema_version` が無いときは警告で v4 扱い、という実際の動作に記述を合わせた
+
 ### ドキュメント
 - USER_GUIDE に「対応状況と既知の制限」を追加(形式 × 機能の表、`mode = "format"` が再現する範囲と
   しない範囲、警告や NG が出ない既知のケース)。古くなっていた表示形式の説明(v3 の書き方を含む)と、
