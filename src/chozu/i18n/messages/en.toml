@@ -1410,3 +1410,11 @@ text = 'output like 2026-04-01; use mode="date"'
 [[m]]
 ja = "12:00:00 の形で出る。日付ではない"
 text = "output like 12:00:00; not a date"
+
+[[m]]
+ja = 'ルール {rule!r}: mode="format" で再現できない表示形式(指数・分数・条件付き・引用されていない通貨記号など)なので、素の値を出しました({count}件)'
+text = 'Rule {rule!r}: the number format cannot be reproduced by mode="format" (exponent, fraction, condition, unquoted currency, ...), so the raw value was output ({count} cells)'
+
+[[m]]
+ja = 'ルール {rule!r}: mode="format" の表示形式を一部だけ再現しました({count}件)。通貨記号・負の数の括弧などが落ちています'
+text = 'Rule {rule!r}: the number format was reproduced only in part by mode="format" ({count} cells); currency symbols, negative parentheses, etc. were dropped'

@@ -284,6 +284,79 @@ _FMT_UNSAFE_RE = re.compile(r"[Ee][+-]|/|\[[<>=]")
 _FMT_SAFE_NUMBER_CHARS = frozenset("0#?.,% ")
 
 
+#: 落ちても値の意味が変わらない指定(書式の申告の許可リスト)。
+#: format_number が使わずに残した文字のうち、これに当たらないものが
+#: あれば「一部だけ再現した」(format-partial)として申告する。
+#: 判定が粗い分は申告が出すぎる方向に倒れる(安全側)。
+_FMT_HARMLESS_RE = re.compile(
+    r"\[(?:black|blue|cyan|green|magenta|red|white|yellow|color\s*\d+)\]"  # 色
+    r"|\[\$-[0-9A-Fa-f]+\]"     # ロケールだけの指定([$-411])。記号を含む [$¥-411] は対象外
+    r"|_.|\*.",                 # 配置(幅合わせ・繰り返し)
+    re.IGNORECASE)
+
+
+def _split_sections(fmt: str) -> list[str]:
+    """書式を ; で区切る(引用リテラル・エスケープの中の ; は区切りにしない)。"""
+    out, cur, i = [], [], 0
+    while i < len(fmt):
+        ch = fmt[i]
+        if ch == '"':
+            j = fmt.find('"', i + 1)
+            j = len(fmt) - 1 if j < 0 else j
+            cur.append(fmt[i:j + 1])
+            i = j + 1
+            continue
+        if ch == "\\" and i + 1 < len(fmt):
+            cur.append(fmt[i:i + 2])
+            i += 2
+            continue
+        if ch == ";":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    out.append("".join(cur))
+    return out
+
+
+def format_plan(fmt: Optional[str]) -> "tuple[bool, Optional[str]]":
+    """表示形式をどう扱うかの判断。(再現するか, 再現しないときの申告) を返す。
+
+    再現するかどうかの判断はここ1か所だけ。should_apply_format も
+    書式の申告(format-not-applied)もこの結果を使う(判断を2つに分けると、
+    値は変わったのに申告が出ない、というずれが起きるため)。
+
+    申告(format-not-applied)するのは、値の見せ方を指定しているのに
+    再現できない書式: 指数・分数・条件付き、未知の記号(引用されていない
+    通貨記号など)、色・配置の指定のせいで数値の書式まで再現できないもの。
+    申告しないのは、General・@・"0" 単独(整数丸め)・数値の指定が無い書式と、
+    日付・時刻の書式(こちらは format-date で別に申告する)。
+    """
+    if not fmt:
+        return False, None
+    if is_date_format(fmt):
+        return False, None
+    section = fmt.split(";")[0]
+    body = _FMT_TEXT_RE.sub("", section)
+    has_digits = re.search(r"[0#?]", body) is not None
+    if _FMT_UNSAFE_RE.search(body):
+        # リテラルが付いていても、数値部分が解釈できない書式は再現しない。
+        # 以前はリテラルがあるだけで適用しており、分数 # ?/?"インチ" の
+        # 0.5 が「0インチ」に、指数 0.00E+00"N" が桁の崩れた値になっていた。
+        return False, "format-not-applied"
+    if _FMT_TEXT_RE.search(section):
+        return True, None                # リテラル/エスケープを含む
+    if not has_digits:
+        return False, None               # 数値プレースホルダが無い(General 等)
+    if set(body) - _FMT_SAFE_NUMBER_CHARS:
+        return False, "format-not-applied"  # 解釈できない記号を含む
+    # ここまで来たら純粋な数値書式。整数丸めだけのものは対象外(申告もしない)。
+    if re.search(r"[.,%]", body):
+        return True, None
+    return False, None
+
+
 def should_apply_format(fmt: Optional[str]) -> bool:
     r"""この表示形式を MODE_FORMAT で再現すべきか。
 
@@ -301,26 +374,11 @@ def should_apply_format(fmt: Optional[str]) -> bool:
         判断して対象外にした(実帳票の調査で 43セル/19シート)。
         小数桁指定 "0.0" は値の見せ方が変わらないため無害だが、
         "0" は情報が消えるため区別する。
+
+    判断は format_plan にある(ここはその1つ目を返すだけ)。
     """
-    if not fmt:
-        return False
-    if is_date_format(fmt):
-        return False
-    section = fmt.split(";")[0]
-    body = _FMT_TEXT_RE.sub("", section)
-    if _FMT_UNSAFE_RE.search(body):
-        # リテラルが付いていても、数値部分が解釈できない書式は再現しない。
-        # 以前はリテラルがあるだけで適用しており、分数 # ?/?"インチ" の
-        # 0.5 が「0インチ」に、指数 0.00E+00"N" が桁の崩れた値になっていた。
-        return False
-    if _FMT_TEXT_RE.search(section):
-        return True                      # リテラル/エスケープを含む
-    if not re.search(r"[0#?]", body):
-        return False                     # 数値プレースホルダが無い
-    if set(body) - _FMT_SAFE_NUMBER_CHARS:
-        return False                     # 解釈できない記号を含む
-    # ここまで来たら純粋な数値書式。整数丸めだけのものは対象外。
-    return bool(re.search(r"[.,%]", body))
+    return format_plan(fmt)[0]
+
 
 # 正規化戦略は chozu.text_normalize に集約。core は再エクスポートするだけ。
 # (後方互換: chozu.core.normalize_keep_kana は従来どおり使える)
@@ -536,7 +594,7 @@ class ValueNotice(NamedTuple):
 #: ValueNotice.kind の一覧(表示順)。
 NOTICE_KINDS = ("date-from-number", "date-serial-1900", "date-unconvertible",
                 "date-bool", "date-time-only", "format-date",
-                "format-unavailable")
+                "format-unavailable", "format-not-applied", "format-partial")
 
 
 def _notice_message(kind: str, rule: str, count: int) -> str:
@@ -565,6 +623,14 @@ def _notice_message(kind: str, rule: str, count: int) -> str:
     if kind == "format-unavailable":
         return tr("ルール {rule!r}: このブックからは表示形式を読めないため、mode=\"format\" "
                   "の値を書式なしで出しました({count}件)", rule=rule, count=count)
+    if kind == "format-not-applied":
+        return tr("ルール {rule!r}: mode=\"format\" で再現できない表示形式(指数・分数・"
+                  "条件付き・引用されていない通貨記号など)なので、素の値を出しました"
+                  "({count}件)", rule=rule, count=count)
+    if kind == "format-partial":
+        return tr("ルール {rule!r}: mode=\"format\" の表示形式を一部だけ再現しました"
+                  "({count}件)。通貨記号・負の数の括弧などが落ちています", rule=rule,
+                  count=count)
     return f"{rule}: {kind} ({count})"
 
 
@@ -597,14 +663,33 @@ def format_number(raw, fmt: Optional[str]) -> str:
     数値部分の書式は _render_number_token が解釈する。指数・分数などの
     高度な書式は解釈せず、素の数値を差し込む。
     """
+    return format_number_ex(raw, fmt)[0]
+
+
+def format_number_ex(raw, fmt: Optional[str]) -> "tuple[str, Optional[str]]":
+    """format_number と同じ値に、書式の申告の種別を添えて返す。
+
+    申告(数値の値のときだけ):
+      format-not-applied  再現できない書式なので素の値を出した(format_plan)
+      format-partial      一部だけ再現した。使わずに残った文字に、許可リスト
+                          (_FMT_HARMLESS_RE: 色・配置・ロケールだけの指定・空白)
+                          以外のものがあった。または、値が負/0 で、それ用の
+                          2つ目/3つ目のセクションが書式にあった(正の値の
+                          セクションで出したので、括弧や「-」の表示が落ちる)
+    """
+    numeric = (isinstance(raw, (int, float, Decimal))
+               and not isinstance(raw, bool))
     if not fmt:
-        return to_text(raw)
-    if not should_apply_format(fmt):
+        return to_text(raw), None
+    apply, notice = format_plan(fmt)
+    if not apply:
         # 再現対象外(日付書式・解釈できない書式・整数丸めのみ)は素の値。
-        # 日付書式のときは呼び出し側(extract_sheet)が1度だけ警告する。
-        return to_text(raw)
-    section = fmt.split(";")[0]  # 正数用の第1セクションのみ使用
+        # 日付書式のときは呼び出し側(extract_sheet)が format-date で申告する。
+        return to_text(raw), (notice if numeric else None)
+    sections = _split_sections(fmt)
+    section = sections[0]  # 正数用の第1セクションのみ使用
     out: list[str] = []
+    leftover: list[str] = []
     number_done = False
     # 引用リテラル "..." と エスケープ \x を同じ切り口で拾う
     for token in re.split(r'("[^"]*"|\\.)', section):
@@ -617,9 +702,21 @@ def format_number(raw, fmt: Optional[str]) -> str:
         elif not number_done and re.search(r"[0#?]", token):
             out.append(_render_number_token(raw, token))
             number_done = True
-    if not number_done:
-        return to_text(raw) + "".join(out)
-    return "".join(out)
+            leftover.append(re.sub(r"[0#?.,%]", "", token))
+        else:
+            leftover.append(token)        # 2つ目の数値トークンも含め、使わない
+    text = (to_text(raw) + "".join(out)) if not number_done else "".join(out)
+    if not numeric:
+        return text, None
+    rest = _FMT_HARMLESS_RE.sub("", "".join(leftover))
+    partial = bool(rest.strip())
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        v = 0.0
+    if (v < 0 and len(sections) >= 2) or (v == 0 and len(sections) >= 3):
+        partial = True
+    return text, ("format-partial" if partial else None)
 
 
 # ---------------------------------------------------------------------------
@@ -1951,8 +2048,8 @@ class NumberFormatReader:
                         # ここでは捨てずに拾う。適用するかは format_number が
                         # 判断する ―― 日付書式に mode="format" を当てている
                         # ことを検知して警告するには、書式が届く必要がある。
-                        if fmt and (should_apply_format(fmt)
-                                    or is_date_format(fmt)):
+                        if fmt and (is_date_format(fmt)
+                                    or any(format_plan(fmt))):
                             m = _CELL_REF_RE.match(el.get("r", ""))
                             if m:
                                 fmts[(int(m.group(2)),
@@ -2398,7 +2495,10 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
             elif (not index.formats_available
                   and isinstance(raw, (int, float)) and not isinstance(raw, bool)):
                 kind = "format-unavailable"
-            value = format_number(raw, cell_fmt)
+            value, fkind = format_number_ex(raw, cell_fmt)
+            if kind is None and fkind is not None:
+                # 書式を再現できなかった/一部だけ再現した。補足に元の書式を残す
+                kind, note = fkind, cell_fmt or ""
         else:
             value = to_text(raw)
         if kind is not None and notices is not None:

@@ -155,9 +155,12 @@ format IDs. NOT applied:
 |---|---|---|
 | bare `0` (integer rounding would drop significant digits) | raw value (`211.2`) | none |
 | date / time / 和暦 | ISO form: `2026-04-01`, `12:00:00`, `2026-04-01 12:00:00` | notice `format-date` (§6.4) |
-| exponent, fraction (even with a quoted literal) | raw value | **none** |
-| only currency / color / alignment / conditional, no literal (`¥#,##0`, `[Red]0`) | raw value | **none** |
-| with a quoted literal: unquoted currency, color, alignment are dropped | partly reproduced (`¥#,##0"円"`→`1,235円`, `0"mm"_);(0"mm")`→`35mm`) | **none** |
+| exponent, fraction, conditional (even with a quoted literal) | raw value | notice `format-not-applied` |
+| currency / color / alignment with no literal (`¥#,##0`, `[Red]#,##0`, `#,##0_ `) | raw value | notice `format-not-applied` |
+| General, `@`, no digit placeholder | raw value | none |
+| with a quoted literal: color / alignment / locale-only `[$-411]` dropped | `[Red]0"mm"`→`35mm` | none (meaning unchanged) |
+| with a quoted literal: unquoted currency, `[$¥-411]`, a 2nd number token dropped | partly reproduced (`¥#,##0"円"`→`1,235円`) | notice `format-partial` |
+| negative value with a 2nd section, zero with a 3rd section (`#,##0;(#,##0)`) | first section used (`-1,234`) | notice `format-partial` (positive values: none) |
 | any format in `.xls` / `.ods` | raw value | log once per workbook + notice `format-unavailable` per rule (§6.4) |
 
 Use `mode = "date"` for dates. `chozu formats` surveys which formats a workbook
@@ -789,6 +792,8 @@ Not NG: the value may still be output. Logged once per (kind, rule) with the cou
 | `date-time-only` | `mode = "date"`, a time or duration cell | as read (`12:00:00`, `46113 days, 12:00:00`) |
 | `format-date` | `mode = "format"` on a date/time format | ISO form (`2026-04-01`); use `mode = "date"` |
 | `format-unavailable` | `mode = "format"` on a number, workbook without format info (`.xls`, `.ods`) | raw value |
+| `format-not-applied` | `mode = "format"` on a number, format chozu cannot reproduce (exponent, fraction, condition, currency / color / alignment without a literal); `note` = the format | raw value |
+| `format-partial` | `mode = "format"` on a number, format reproduced in part: a leftover other than color / alignment / locale-only, or a negative / zero value whose own section was not used; `note` = the format | partly reproduced value |
 
 An empty `value` with a `date-unconvertible` / `date-bool` notice means "there was a value,
 but it is not a date" — not "the cell was blank". Strings are never parsed as dates and
@@ -1207,11 +1212,10 @@ outputs it as written, with no notice. Normalizing such values is for the next s
   Messages are translated separately in `chozu/i18n/messages/<code>.toml`, keyed by the
   Japanese source text (`[[m]] ja = "..." text = "..."`); an untranslated message is
   shown in Japanese.
-- **Easy to miss — no NG and no warning; check the preview / trace:**
-  `mode = "format"` on exponent / fraction / currency formats returns the raw value, and
-  drops unquoted currency / color / alignment when a literal is present. Value notices
-  (§6.4: non-date numbers converted by `mode = "date"`, unconvertible values emptied,
-  format loss in `.xls` / `.ods`) are not NG: look for them in the run JSON, the trace, or
+- **Easy to miss — notices are not NG; check the run JSON / preview / trace:**
+  value notices (§6.4: non-date numbers converted by `mode = "date"`, unconvertible values
+  emptied, formats not reproduced or reproduced in part by `mode = "format"`, format loss in
+  `.xls` / `.ods`) are not NG: look for them in the run JSON, the trace, or
   the preview HTML (purple corner triangle; `--notices` selects those sheets). By design, hidden sheets are processed like any other (use `skip_sheets`).
 - **Used range limit.** A sheet whose used range exceeds 100,000,000 cells
   (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
