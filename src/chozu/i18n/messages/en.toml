@@ -1386,3 +1386,7 @@ text = "{source}, low priority ({reason}): {note}"
 [[m]]
 ja = "# 見出しの途中に空白があったので、空白を無視して照合する"
 text = "# headers contain spaces, so they are compared ignoring whitespace"
+
+[[m]]
+ja = "値の申告(日付変換など)のあるシートのみ一括生成"
+text = "Generate only sheets with value notices (date conversions, etc.)"

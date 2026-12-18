@@ -469,7 +469,7 @@ chozu extract <xlsx|glob> <PROFILE> [--toml PATH] [--out-dir DIR] [--tag NAME]
               [--no-stats] [--no-ng-in-csv] [--no-clean-values] [--debug]
               [--format text|json] [--fail-on ng|any]
 chozu preview <xlsx> <PROFILE> [--toml PATH] [--sheet NAME]
-              [--all|--ng|--unused|--ng-unused] [-o OUT] [--out-dir DIR]
+              [--all|--ng|--unused|--ng-unused|--notices] [-o OUT] [--out-dir DIR]
               [--format html|json|jsonl] [--indent] [--suggest] [--workers N]
 chozu check   <toml> [--format text|json] [--indent] [--resolve PROFILE]
 chozu dump    <xlsx> [PROFILE] [--toml PATH] [--sheet NAME]... [--rows A-B]
@@ -568,8 +568,14 @@ Do not construct these names — read `csv` / `ng_csv` from the result JSON (§6
 
 ### Preview selection modes
 
-`all` · `ng` (required NG only) · `unused` · `ng_unused`.
+`all` · `ng` (required NG only) · `unused` · `ng_unused` · `notices`.
 `unused` is **disjoint from `ng`**: sheets with no NG can still have UNUSED cells.
+`notices` (`--notices`, `which="notices"`) picks sheets with value notices (§6.4); it is
+also independent of NG. In the preview HTML a notice cell has a **purple triangle in its
+top-right corner** (background and outline keep their usual meaning); hover shows every
+notice on that cell (kind, description, raw → output, note; `\t` / `\u3000` shown as
+escapes, an emptied value as "(empty)"). The sidebar shows the total and per-kind tags;
+clicking a tag jumps to the next notice cell.
 
 ---
 
@@ -951,8 +957,8 @@ list_profiles(toml_path) -> list[str]
 
 | Type | Fields |
 |---|---|
-| `WorkbookResult` | `profile, header_rows, rows, ngs, sheets_skipped, ng_sheets, elapsed_sec, coverage, stats` + `sheets_done` |
-| `RunResult` | `csv_path, ng_path, sheets_done, sheets_skipped, ng_count, elapsed_sec, ng_sheets, ngs, coverage, stats, profile` |
+| `WorkbookResult` | `profile, header_rows, rows, ngs, sheets_skipped, ng_sheets, elapsed_sec, coverage, stats, notice_sheets` + `sheets_done` |
+| `RunResult` | `csv_path, ng_path, sheets_done, sheets_skipped, ng_count, elapsed_sec, ng_sheets, ngs, coverage, stats, profile, notice_sheets` |
 | `BatchResult` | `succeeded, failed, merged_csv, merged_ng, outputs` (`outputs[input_path] = (csv, ng_csv)`; empty with `merge`) |
 | `NgRecord` | `sheet, section, name, ng_type, pattern, required` |
 | `Coverage` | `sheets_total, sheets_clean, req_total, req_filled, opt_total, opt_filled, unused, conditions` + `clean_rate()`, `fill_rate(include_optional=False)` |
@@ -990,6 +996,7 @@ Overhead measured: +4.5% (400 sheets × 40 rules) to +8.9% worst case.
 ```python
 from chozu import preview, trace_json
 recs = preview.collect_traces(xlsx, profile, toml, which="ng", sheets=None, suggest=False)
+# which: "all" | "ng" | "unused" | "ng_unused" | "notices" | [sheet names]
 trace_json.write_traces("trace.jsonl", recs, jsonl=True, indent=False)
 trace_json.sheet_to_dict(sheet_trace, profile, source=None,
                          suggestions=None, header_suggestions=None) -> dict
@@ -1107,7 +1114,8 @@ recurring UNUSED at the same cell position ⇒ an uncaptured field. Add a rule, 
      stats.outlier_sheets        → another layout mixed in         (separate profile, or accept)
      ng.worst_sheets             → which sheets to trace
 4. chozu preview <xlsx> <P> --sheet <S> --format jsonl -o t.jsonl [--suggest]
-   → apply §8 to each rule with ng != null
+   → apply §8 to each rule with ng != null, and check each rule with notices
+     (in HTML: purple corner triangle; usually a rule pointing at the wrong cell)
 5. chozu try <xlsx> <P> --rule '{…}' --replace <name> --format json
    → adopt the rule only if changes.lost == 0 and "changed" is intended
 6. edit the TOML → step 2 → chozu extract … --out-dir run2 --format json
@@ -1201,8 +1209,8 @@ outputs it as written, with no notice. Normalizing such values is for the next s
   `mode = "format"` on exponent / fraction / currency formats returns the raw value, and
   drops unquoted currency / color / alignment when a literal is present. Value notices
   (§6.4: non-date numbers converted by `mode = "date"`, unconvertible values emptied,
-  format loss in `.xls` / `.ods`) are in the run JSON and the trace, not in the preview
-  HTML. By design, hidden sheets are processed like any other (use `skip_sheets`).
+  format loss in `.xls` / `.ods`) are not NG: look for them in the run JSON, the trace, or
+  the preview HTML (purple corner triangle; `--notices` selects those sheets). By design, hidden sheets are processed like any other (use `skip_sheets`).
 - **Used range limit.** A sheet whose used range exceeds 100,000,000 cells
   (`core.MAX_SHEET_CELLS`) is refused with `SheetError` naming the sheet. The usual cause is
   one stray cell at the far right and one at the far bottom (`A1:XFD1048576`). Fix the
