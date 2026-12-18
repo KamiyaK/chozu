@@ -13,6 +13,11 @@
 
 ## [Unreleased]
 
+### 互換性のある変更(出力が変わる)
+- 真偽値のセルを Excel の表示どおり `TRUE` / `FALSE` で出力する(以前は `True` / `False`)。
+  CSV・NG CSV・トレース・プレビュー・`dump` で共通。文字列セルの `"TRUE"` と同じ見た目になる。
+  `mark` / `when` / `value_replacements` で `True` / `False` と書いていた設定は `TRUE` / `FALSE` に直す必要がある
+
 ### 変更(formats)
 - `chozu formats`: 日付・時刻の書式の例(`current`)を、抽出が実際に出す値にした(`46113` → `2026-04-01`、
   日付時刻・時刻・経過時間も同様。1904年日付システムにも対応)。`samples` / `raw` はシリアル値のまま。
