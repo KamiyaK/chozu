@@ -1362,3 +1362,7 @@ text = "Rule {rule!r}: mode=\"format\" is used on a date/time format ({count}). 
 [[m]]
 ja = "ルール {rule!r}: このブックからは表示形式を読めないため、mode=\"format\" の値を書式なしで出しました({count}件)"
 text = "Rule {rule!r}: number formats cannot be read from this workbook, so mode=\"format\" values were output without formatting ({count})"
+
+[[m]]
+ja = "{w} header_match は {v} のどれかです: {v2!r:.80}"
+text = "{w} header_match must be one of {v}: {v2!r:.80}"

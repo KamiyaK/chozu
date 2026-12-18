@@ -116,6 +116,7 @@ equals = "a"
 | `value_replacements` | `[[regex, repl], ...]` | `[]` | `re.sub` on extracted values, after `cleanup`. See §3.7 |
 | `cleanup` | `[str, ...]` | all three | subset of `strip`, `unwrap_brackets`, `dedupe_list`. See §3.7 |
 | `text_normalize` | `str` | `"ja"` | `"ja"` \| `"nfkc"` \| `"casefold"` \| `"none"`. See §3.7 |
+| `header_match` | `"exact"` \| `"ignore_space"` | `"exact"` | how `section_headers` are compared, see §3.4. Any other value → ProfileError |
 | `scan_missing_sections` | `bool` | `false` | see §3.5 |
 | `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED). Omitted ⇒ read everything (pre-0.24 behaviour) |
 | `max_col` | int 1–16384 or column letters (`"AZ"`, case-insensitive) | none | same for columns |
@@ -233,7 +234,16 @@ substring match.
 | `1.部品` in column B, something else in column A | `"1.部品"` | **no** — not the first cell of the row |
 | `1.部品` | `"1\\.部.*"` | **no** — the text is not a regex |
 
-To absorb 表記ゆれ, list every variant with the same index:
+**`header_match = "ignore_space"`** removes every whitespace character (`\s`: ASCII and
+ideographic space, tab, newline inside a cell) from both sides before comparing — removed,
+not collapsed, so `1 .寸 法` equals `1.寸法`. Affects `section_headers` only (`mark` is a
+regex: keep writing `\s*`; `ignore_words` is unchanged). Two headers that become equal
+with different indexes → ProfileError; with the same index → fine. Detected header cells
+are not UNUSED; the first occurrence still starts the section. Under `"exact"` (default)
+results are unchanged. Use it whenever headers carry stray spaces — it is cheaper and
+safer than `scan_missing_sections`, which only rescues what is still undetected after it.
+
+To absorb other 表記ゆれ, list every variant with the same index:
 `[["1.部品", 1], ["1.部品表", 1], ["部品", 1]]`. Two texts that normalize to the same string
 but carry different indexes → ProfileError. `preview --suggest` proposes the line to add (§6.1).
 
@@ -246,7 +256,8 @@ detected header.
 - **Header not found ⇒ empty range ⇒ every rule in it yields NG1/NG11.** The header cell
   itself is then reported as **UNUSED** — a header text in the UNUSED list means a
   `section_headers` mismatch, not a missing rule. Whitespace inside the cell
-  (`1. 寸 法`, `2.部　品`) is the usual cause: it is not removed by normalization.
+  (`1. 寸 法`, `2.部　品`) is the usual cause: it is not removed by normalization; set
+  `header_match = "ignore_space"`.
 - Indexes must be contiguous from 1 in practice: `rules` needs exactly
   `max(index) + 1` groups (more → ProfileError; fewer → the missing sections extract nothing).
 - A sheet with no headers at all is one big section 0. For such forms use one placeholder
@@ -261,7 +272,9 @@ any cell (landmark or value) another section already used; UNUSED is reported on
 detected section that owns the row. In trace JSON a rescued section has `"rescued": true` and
 `"detected": false` even though its range is non-empty.
 Opt-in because it raises the chance of grabbing a neighbouring section's label.
-**Prefer adding the header variant to `section_headers` (§3.4); this is a fallback.**
+**Prefer `header_match = "ignore_space"` or adding the header variant to `section_headers`
+(§3.4); this is a fallback.** It applies only to sections still undetected after
+`header_match`; a section found by `header_match` is detected, not rescued.
 
 ### 3.6 Section labels and `output_columns`
 
