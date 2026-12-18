@@ -13,6 +13,11 @@
 
 ## [Unreleased]
 
+### 互換性のある変更(出力が変わる)
+- 真偽値のセルを Excel の表示どおり `TRUE` / `FALSE` で出力する(以前は `True` / `False`)。
+  CSV・NG CSV・トレース・プレビュー・`dump` で共通。文字列セルの `"TRUE"` と同じ見た目になる。
+  `mark` / `when` / `value_replacements` で `True` / `False` と書いていた設定は `TRUE` / `FALSE` に直す必要がある
+
 ### Changed
 - `init`: whitespace inside labels becomes `\s*`; headers with stray spaces are written without them plus `header_match = "ignore_space"`; symbol-only or value-like labels (`★`, `?`, `P-01`) are emitted as commented-out low-priority rules.
 - AGENT_REFERENCE: fixed the stale `mode = "date"` gotcha (now points to value notices); decision cards offer only options chozu can do; UNUSED stays reported unless the human calls a group noise; updated the `init` notes.

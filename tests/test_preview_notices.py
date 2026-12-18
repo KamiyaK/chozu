@@ -112,3 +112,15 @@ def test_ui_preview_key_includes_notices():
     from chozu.i18n import t
     assert t("options.preview_notices", lang="ja") != "options.preview_notices"
     assert t("options.preview_notices", lang="en") == "Value notices"
+
+
+@pytest.mark.parametrize("v,s", [(True, "TRUE"), (False, "FALSE"), (1.0, "1"),
+                                 ("TRUE", "TRUE"), ("True", "True")])
+def test_to_text_bool_matches_excel(v, s):
+    """真偽値セルは Excel の表示どおり。文字列セルは書かれたとおり。"""
+    assert core.to_text(v) == s
+
+
+def test_bool_notice_shows_excel_spelling(book):
+    _trace, html = _html(*book, "S1")
+    assert "TRUE → (空)" in html

@@ -340,7 +340,12 @@ _EXCEL_EPOCH = datetime(1899, 12, 30)  # Excelシリアル値の基準日
 
 def to_text(v) -> str:
     """セル値の文字列化。calamineは整数も 450.0 のfloatで返すため
-    '450' に正規化する。"""
+    '450' に正規化する。
+
+    真偽値は Excel の表示どおり 'TRUE' / 'FALSE' にする(str() だと
+    'True' になり、文字列セルの 'TRUE' と見た目が同じでも出力が分かれる)。"""
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
     return str(v)
