@@ -1132,7 +1132,10 @@ result — do not loosen a rule to make it disappear. Use `required = false`,
    impactful first. Typical: which fields are required (and under which `when`), whether
    blank is valid (`allow_empty`), the maximum length of repeated lists (`range` end),
    whether to normalize here or downstream, which UNUSED groups to silence. Ask about
-   UNUSED by **group** (title, symbols, notes), not cell by cell. Each card:
+   UNUSED by **group** (title, symbols, notes), not cell by cell. **Offer only options chozu
+   can do** (one rule = one column; no splitting a list into several columns, no value
+   conversion). Something chozu cannot do goes in a separate "feature request" note, not
+   in a card. Each card:
 
    ```
    Q1. <question>
@@ -1147,16 +1150,22 @@ result — do not loosen a rule to make it disappear. Use `required = false`,
 
 3. Until answered, proceed on the assumption, and record it in **both** places: a comment
    on the rule in the TOML (`# assumed: …, see Q1`) and the card.
+4. **UNUSED stays reported by default.** Do not add `ignore_words` or consume-only
+   (`output = false`) rules to make UNUSED go away on your own: UNUSED is how a missed
+   field is noticed. Silence only the groups the human calls noise in their answer.
 
 Step 2 is cheap and catches: unknown keys, bad offsets, duplicate `name`
 (**ERROR when referenced by a `when`**, since the trigger becomes ambiguous),
 undefined condition references, condition cycles, regex traps, prefix-shadowing marks.
 
 `chozu init` and `--suggest` use inference; everything else is deterministic. Treat
-their output as a draft to verify (steps 2–5), never as a result. Known weaknesses of the
-`init` draft: it makes rules from stray symbol cells (`★`, `?`, `- - -`) and from values
-(`P-01`), and it copies whitespace literally (`品\ \ 番` instead of `'品\s*番'`). Keep only
-the rules that name real fields, and rewrite their marks with `\s*`.
+their output as a draft to verify (steps 2–5), never as a result. What the `init`
+draft does: whitespace inside a label becomes `\s*` (`'品\s*番'`); headers with stray spaces
+are written without them, with `header_match = "ignore_space"`; labels that are only symbols
+(`★`, `?`, `- - -`) or look like values (`P-01`) are kept as **commented-out** rules marked
+"low priority" — uncomment one only if it is a real label (`φ` is not demoted). It still
+guesses the value cell (right, else below) and names fields `field_NN`: check each rule in
+the preview and rename it.
 
 Strings are never parsed as dates: `mode = "date"` on a cell holding `２０２6／4／3`
 outputs it as written, with no notice. Normalizing such values is for the next stage.
@@ -1206,9 +1215,10 @@ outputs it as written, with no notice. Normalizing such values is for the next s
   `NULL` or blank counts as empty (→ NG2/NG12). A cell that really contains `NG1` or `NG2`
   is output as that text and is indistinguishable from the placeholder in the main CSV —
   use the NG report, or `--no-ng-in-csv`, when such values can occur.
-- **`mode = "date"` converts any number.** A plain number is read as a date serial
-  (`1234567` → `5280-02-15`, `0` → `1899-12-30`, `TRUE` → `1899-12-31`). Use it only on
-  cells that hold dates.
+- **`mode = "date"` on a plain number still converts it**, but reports it
+  (`1234567` → `5280-02-15` with notice `date-from-number`); TRUE/FALSE and numbers that
+  cannot be dates become empty (`date-bool`, `date-unconvertible`). See the value-notice
+  table in §6.4. A `date-from-number` notice usually means the rule points at the wrong cell.
 - **Invisible characters in labels** (zero-width space U+200B etc.) are not removed by
   normalization, so `'品番'` does not match `品<U+200B>番`. `chozu dump` shows the text
   as matched; write `'品.?番'` or fix the sheet.

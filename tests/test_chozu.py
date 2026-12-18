@@ -498,7 +498,7 @@ def test_scaffold_annotated(tmp_path):
     sections, rules = scaffold.infer_annotated(teacher, "S", index)
     by_name = {r.name: r for r in rules}
     assert by_name["part_no"].offsets == (-1, 1)      # ラベル→値(右上)
-    assert by_name["part_no"].pattern == "品\\ 番"
+    assert by_name["part_no"].pattern == "品\\s*番"
     assert by_name["field_01"].label_text == "幅"
     assert by_name["field_01"].offsets == (0, 2)
 

@@ -65,6 +65,9 @@ class InferredRule:
     source: str          # "タグ@xxx" / "幾何推定" / "推定(右隣)" など
     label_text: str
     occurrence: int = 1  # 同じ目印がセクション内に複数あるときの何番目か
+    low_priority: Optional[str] = None
+        # ラベルとして疑わしい理由(記号だけ・値に見える)。雛形では
+        # コメントアウトした行で出す(捨てない)。教師シートの指定は対象外。
 
 
 def _detect_sections(index: core.SheetIndex) -> list[tuple[str, int, int]]:
@@ -119,6 +122,42 @@ def _occurrence(index: core.SheetIndex, sections: list, row: int, col: int,
     return n + 1
 
 
+_WS_RE = re.compile(r"\s+")
+_CODE_LIKE_RE = re.compile(r"[A-Za-z0-9\-_/.:#()\s]+")
+
+
+def label_pattern(text: str) -> str:
+    """ラベルの文字から mark(正規表現)を作る。
+
+    空白類(半角・全角の空白、タブ、改行)は、そのまま写さずに \\s* にする。
+    同じ様式でも、シートごとにラベルの途中の空白が違うことが多いため
+    (「品 番」「品番」「品　番」)。それ以外の文字は re.escape する。
+    """
+    parts = [re.escape(p) for p in _WS_RE.split(str(text).strip())]
+    return r"\s*".join(p for p in parts if p)
+
+
+def low_priority_reason(text: str) -> Optional[str]:
+    """ラベルとして疑わしい理由(疑わしくなければ None)。
+
+    記号だけのセル(★ ? - - -)や、値に見えるセル(P-01)は、帳票の
+    余白のゴミや明細の値であることが多い。ただし φ のような記号が本当に
+    ラベルの帳票もあるので、捨てずに「優先度低」として雛形に残す
+    (コメントアウトした行で出し、使うならコメントを外す)。
+    """
+    s = _WS_RE.sub("", str(text))
+    if not s:
+        return tr("空白だけ")
+    # 文字(かな・漢字・英字。長音符などの修飾文字は除く)か数字が無い
+    if not any(unicodedata.category(ch) in ("Lo", "Lu", "Ll", "Lt", "Nd")
+               for ch in s):
+        return tr("記号だけ")
+    # 英数字と記号だけで、数字を含む(部品番号などの値に見える)
+    if _CODE_LIKE_RE.fullmatch(str(text)) and any(ch.isdigit() for ch in s):
+        return tr("値に見える")
+    return None
+
+
 def _auto_name(counter: dict, label: str) -> str:
     n = counter.setdefault("i", 0) + 1
     counter["i"] = n
@@ -164,11 +203,12 @@ def infer_plain(index: core.SheetIndex) -> tuple[list, list[InferredRule]]:
             used_as_value.add(target)
             rules.append(InferredRule(
                 section=_section_of(r, sections),
-                pattern=re.escape(v),
+                pattern=label_pattern(v),
                 offsets=(target[0] - r, target[1] - c),
                 name=_auto_name(counter, v),
                 source=src, label_text=v,
-                occurrence=_occurrence(index, sections, r, c, re.escape(v))))
+                occurrence=_occurrence(index, sections, r, c, label_pattern(v)),
+                low_priority=low_priority_reason(v)))
     return sections, rules
 
 
@@ -279,11 +319,11 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
         label = core.normalize_keep_kana(str(ws.cell(lr, lc).value or ""))
         rules.append(InferredRule(
             section=_section_of(lr, sections),
-            pattern=re.escape(label) if label else ".*",
+            pattern=label_pattern(label) if label else ".*",
             offsets=(vr - lr, vc - lc),
             name=tag, source=f"タグ@{tag}", label_text=label,
             occurrence=(_occurrence(index, sections, lr, lc,
-                                    re.escape(label)) if label else 1)))
+                                    label_pattern(label)) if label else 1)))
         paired.update({(lr, lc), (vr, vc)})
 
     # 方式A: 塗りセルを幾何でペアリング
@@ -311,12 +351,12 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
         label = core.normalize_keep_kana(str(ws.cell(r, c).value or ""))
         rules.append(InferredRule(
             section=_section_of(r, sections),
-            pattern=re.escape(label) if label else ".*",
+            pattern=label_pattern(label) if label else ".*",
             offsets=(partner[0] - r, partner[1] - c),
             name=_auto_name(counter, label),
             source="幾何推定(塗り)", label_text=label,
             occurrence=(_occurrence(index, sections, r, c,
-                                    re.escape(label)) if label else 1)))
+                                    label_pattern(label)) if label else 1)))
         paired.add(rc)
         paired.add(partner)
 
@@ -335,6 +375,18 @@ def _toml_str(text: str) -> str:
     # 残りの制御文字はTOMLの文字列にそのまま置けない
     return re.sub(r"[\x00-\x1f\x7f]",
                   lambda m: "\\u%04x" % ord(m.group()), text)
+
+
+def _toml_regex(pattern: str) -> str:
+    """正規表現を TOML の文字列にする。
+
+    リテラル文字列(シングルクォート)なら \\ をそのまま書けて読みやすい
+    (AGENT_REFERENCE / USER_GUIDE の推奨と同じ)。' や制御文字を含む
+    ときだけ、基本文字列(ダブルクォート)でエスケープする。
+    """
+    if "'" not in pattern and not re.search(r"[\x00-\x1f\x7f]", pattern):
+        return f"'{pattern}'"
+    return f'"{_toml_str(pattern)}"'
 
 
 _BARE_KEY_RE = re.compile(r"[A-Za-z0-9_-]+")
@@ -380,9 +432,16 @@ def emit_toml(profile_name: str, sections: list,
         lines.append(tr("  # セクション見出し(「1.」などで始まる行)を検出できませんでした。"))
         lines.append(tr("  # 見出しは1つ以上必要なので、一致しない仮の見出しを置いています。"))
         lines.append(tr("  # 帳票に区切りがあれば、その見出しの文字列に書き換えてください。"))
+    spaced = any(_WS_RE.search(text.strip()) for text, _n, _r in sections
+                 if text != NO_SECTION_HEADER)
     for text, n, _r in sections:
+        if spaced and text != NO_SECTION_HEADER:
+            text = _WS_RE.sub("", text)
         lines.append(f'  ["{_toml_str(text)}", {n}],')
     lines.append("]")
+    if spaced:
+        lines.append(tr("# 見出しの途中に空白があったので、空白を無視して照合する"))
+        lines.append('header_match = "ignore_space"')
     lines.append(tr(("# output_columns は省略(rules の name "
                      "/ column から自動生成)")))
     lines.append("rules = [")
@@ -392,14 +451,21 @@ def emit_toml(profile_name: str, sections: list,
             if ir.section != sec:
                 continue
             dr, dc = ir.offsets
-            pat = _toml_str(ir.pattern)
-            note = re.sub(r"[\x00-\x1f\x7f]", "⏎", ir.label_text)
+            pat = _toml_regex(ir.pattern)
+            note = (ir.label_text.replace("\t", "\\t").replace("\n", "\\n")
+                    .replace("\r", "\\r"))
+            note = re.sub(r"[\x00-\x1f\x7f]", "?", note)
             # 同じ目印の2つ目以降は occ で取り分ける(1 は既定なので省略)
             occ = f", occ = {ir.occurrence}" if ir.occurrence > 1 else ""
-            lines.append(
-                f'    {{ mark = "{pat}", at = [{dr}, {dc}], '
-                f'name = "{_toml_str(ir.name)}"{occ} }},'
-                f'  # {ir.source}: {note}')
+            rule = (f'{{ mark = {pat}, at = [{dr}, {dc}], '
+                    f'name = "{_toml_str(ir.name)}"{occ} }},')
+            if ir.low_priority:
+                # 捨てずに、コメントアウトして残す(使うならコメントを外す)
+                lines.append(f'    # {rule}  # ' + tr(
+                    "{source}・優先度低({reason}): {note}",
+                    source=ir.source, reason=ir.low_priority, note=note))
+            else:
+                lines.append(f'    {rule}  # {ir.source}: {note}')
         lines.append("  ],")
     lines.append("]")
     lines.append('ignore_words = [' + ", ".join(

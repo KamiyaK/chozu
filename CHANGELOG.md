@@ -13,6 +13,10 @@
 
 ## [Unreleased]
 
+### Changed
+- `init`: whitespace inside labels becomes `\s*`; headers with stray spaces are written without them plus `header_match = "ignore_space"`; symbol-only or value-like labels (`★`, `?`, `P-01`) are emitted as commented-out low-priority rules.
+- AGENT_REFERENCE: fixed the stale `mode = "date"` gotcha (now points to value notices); decision cards offer only options chozu can do; UNUSED stays reported unless the human calls a group noise; updated the `init` notes.
+
 ### 追加
 - プロファイルのキー `header_match`。`"ignore_space"` にすると、`section_headers` の照合で途中の空白類
   (半角・全角の空白、タブ、セル内改行)をすべて消してから比べる。既定の `"exact"` では今までと同じ。
