@@ -1264,10 +1264,6 @@ ja = "0.5 → 0(値が消える)"
 text = "0.5 → 0 (value lost)"
 
 [[m]]
-ja = "mode=\"date\" を使うべき対象"
-text = "should use mode=\"date\""
-
-[[m]]
 ja = "ロケール/通貨指定"
 text = "locale / currency"
 
@@ -1306,10 +1302,6 @@ text = "ignored"
 [[m]]
 ja = "指数表記"
 text = "exponent"
-
-[[m]]
-ja = "日付が壊れた文字列になる"
-text = "the date becomes a broken string"
 
 [[m]]
 ja = "日付書式"
@@ -1390,3 +1382,31 @@ text = "# headers contain spaces, so they are compared ignoring whitespace"
 [[m]]
 ja = "値の申告(日付変換など)のあるシートのみ一括生成"
 text = "Generate only sheets with value notices (date conversions, etc.)"
+
+[[m]]
+ja = "西暦の日付(2026-04-01 の形)で出る。和暦にはならない"
+text = "output as a Western date (2026-04-01); not Japanese era"
+
+[[m]]
+ja = "経過時間書式"
+text = "duration format"
+
+[[m]]
+ja = "「46113 days, 12:00:00」の形で出る。日付ではない"
+text = 'output like "46113 days, 12:00:00"; not a date'
+
+[[m]]
+ja = "日付時刻書式"
+text = "date-time format"
+
+[[m]]
+ja = '2026-04-01 12:00:00 の形で出る。日付だけなら mode="date"'
+text = 'output like 2026-04-01 12:00:00; use mode="date" for the date only'
+
+[[m]]
+ja = '2026-04-01 の形で出る。mode="date" を使うべき対象'
+text = 'output like 2026-04-01; use mode="date"'
+
+[[m]]
+ja = "12:00:00 の形で出る。日付ではない"
+text = "output like 12:00:00; not a date"

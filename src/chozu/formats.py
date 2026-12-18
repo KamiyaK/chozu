@@ -57,11 +57,16 @@ _SAFE_NUMBER_CHARS = set("0#?.,%")
 _KNOWN_UNSUPPORTED = [
     # 判定は上から順。日付・時刻を分数より先に見る("/" は日付書式にも
     # 現れるため、順序を誤ると yyyy/mm/dd が分数と判定される)。
-    (re.compile(r"ggg|g+e"), "和暦", "日付が壊れた文字列になる"),
-    (re.compile(r"[yY]{2,}|[mM]{3,}|[dD]{2,}|AM/PM|\[h\]"), "日付書式",
-     'mode="date" を使うべき対象'),
-    (re.compile(r"[hHsS]{1,2}\s*:|:\s*[mMsS]{2}"), "時刻書式",
-     'mode="date" を使うべき対象'),
+    (re.compile(r"ggg|g+e"), "和暦",
+     '西暦の日付(2026-04-01 の形)で出る。和暦にはならない'),
+    (re.compile(r"\[[hHmMsS]+\]"), "経過時間書式",
+     '「46113 days, 12:00:00」の形で出る。日付ではない'),
+    (re.compile(r"(?=.*(?:[yY]{2,}|[mM]{3,}|[dD]{2,}))(?=.*(?:[hH]{1,2}\s*:))"),
+     "日付時刻書式", '2026-04-01 12:00:00 の形で出る。日付だけなら mode="date"'),
+    (re.compile(r"[yY]{2,}|[mM]{3,}|[dD]{2,}"), "日付書式",
+     '2026-04-01 の形で出る。mode="date" を使うべき対象'),
+    (re.compile(r"[hHsS]{1,2}\s*:|:\s*[mMsS]{2}|AM/PM"), "時刻書式",
+     '12:00:00 の形で出る。日付ではない'),
     (re.compile(r"[Ee][+-]?0"), "指数表記", "0.000123 → 0.0001(桁が消える)"),
     (re.compile(r"\?\s*/\s*\?|[0#]\s*/\s*[0#?]"), "分数表記",
      "0.5 → 0(値が消える)"),
@@ -137,27 +142,124 @@ class FormatSurvey:
         self.path = Path(path)
         self.counts: Counter = Counter()          # 書式 → セル数
         self.samples: dict[str, list] = {}        # 書式 → 値の例
+        # 日付・時刻の書式の例のセル位置(書式 → [(シート名, 行, 列), ...])。
+        # 抽出と同じ読み方(calamine)で読み直して current を作るために使う。
+        self.sample_cells: dict[str, list] = {}
         self.sheets: Counter = Counter()          # 書式 → シート数
         self.error: Optional[str] = None
 
+    def _typed_values(self) -> dict:
+        """日付・時刻の書式の例を、抽出と同じ読み方で読んだ値。
+
+        styles とシートの XML からはシリアル値しか分からない。抽出では
+        calamine が日付・時刻・経過時間の型にして返す(1904年日付システム
+        もここで扱われる)ので、同じ WorkbookReader で読み直す。
+        戻り値: {(シート名, 行, 列): 値}
+        """
+        want: dict[str, set] = {}
+        for cells in self.sample_cells.values():
+            for sheet, r, c in cells:
+                want.setdefault(sheet, set()).add((r, c))
+        if not want:
+            return {}
+        out = {}
+        try:
+            reader = core.WorkbookReader(self.path, need_formats=False)
+            for sheet, rcs in want.items():
+                index = reader.sheet_index(sheet)
+                for rc in rcs:
+                    if rc in index.raw:
+                        out[(sheet,) + rc] = index.raw[rc]
+        except Exception:   # 調査用。読めなければシリアル値のまま出す
+            return out
+        return out
+
     def rows(self) -> list[dict]:
         """書式ごとの1行データ(件数の多い順)。"""
+        typed = self._typed_values()
         out = []
         for fmt, n in self.counts.most_common():
             kind, why = classify(fmt)
             samples = self.samples.get(fmt, [])[:3]
             # 実際の出力(core の判断をそのまま使う)と、書式を当てない場合の値。
             # 両者が違う = その書式が意味を持って効いている。
-            cur = [core.format_number(v, fmt) for v in samples]
+            # 日付・時刻の書式は、抽出が実際に受け取る値(日付型など)で作る。
+            cells = self.sample_cells.get(fmt, [])
+            vals = [typed.get(cells[i], v) if i < len(cells) else v
+                    for i, v in enumerate(samples)]
+            cur = [core.format_number(v, fmt) for v in vals]
             raw = [core.to_text(v) for v in samples]
+            notices = [None] * len(samples)
+            if cells:
+                # 日付にできなかった例は、シリアル値のまま、値の申告と
+                # 同じ種別名を理由として添える(date-unconvertible など)
+                notices = [_date_sample_notice(s, v)
+                           for s, v in zip(samples, vals)]
             out.append({
                 "format": fmt, "cells": n, "sheets": self.sheets[fmt],
                 "kind": kind, "reason": why,
                 "applied": _reproduced(fmt),
                 "samples": samples, "current": cur, "raw": raw,
+                "notices": notices,
                 "changes": cur != raw,
             })
         return out
+
+
+_RELS_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_R_ID = ("{http://schemas.openxmlformats.org/officeDocument/2006/"
+         "relationships}id")
+
+
+def _sheet_names(z: zipfile.ZipFile) -> dict:
+    """シートXMLのパス → シート名。読めなければ空(日付の読み直しをしない)。"""
+    try:
+        wb = ET.fromstring(z.read("xl/workbook.xml"))
+        rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+    except (KeyError, ET.ParseError):
+        return {}
+    target = {}
+    for rel in rels.iter(f"{_RELS_NS}Relationship"):
+        tg = rel.get("Target", "")
+        tg = tg.lstrip("/")
+        if not tg.startswith("xl/"):
+            tg = "xl/" + tg
+        target[rel.get("Id")] = tg
+    out = {}
+    for sh in wb.iter(f"{_NS}sheet"):
+        path = target.get(sh.get(_R_ID))
+        if path:
+            out[path] = sh.get("name")
+    return out
+
+
+def _cell_pos(ref: Optional[str]) -> "Optional[tuple[int, int]]":
+    """"B3" → (3, 2)。"""
+    if not ref:
+        return None
+    m = re.fullmatch(r"([A-Z]+)(\d+)", ref)
+    if not m:
+        return None
+    col = 0
+    for ch in m.group(1):
+        col = col * 26 + ord(ch) - 64
+    return int(m.group(2)), col
+
+
+def _date_sample_notice(serial, value) -> Optional[str]:
+    """日付・時刻の書式の例に添える理由(値の申告と同じ種別名)。
+
+    抽出で日付・時刻の型にならなかった値(巨大な数など)と、負の数
+    (calamine は 00:00:00 の時刻にしてしまう)は date-unconvertible。
+    シリアル値 1〜60 は Excel の表示と1日ずれうるので date-serial-1900。
+    """
+    if isinstance(serial, bool) or not isinstance(serial, (int, float)):
+        return None
+    if serial < 0 or isinstance(value, (int, float)):
+        return "date-unconvertible"
+    if 1 <= int(serial) <= 60:
+        return "date-serial-1900"
+    return None
 
 
 def survey_workbook(path: "str | Path",
@@ -192,6 +294,7 @@ def survey_workbook(path: "str | Path",
 
             names = [n for n in z.namelist()
                      if n.startswith("xl/worksheets/") and n.endswith(".xml")]
+            sheet_of = _sheet_names(z)
             for name in names:
                 seen_here: set = set()
                 with z.open(name) as f:
@@ -219,6 +322,15 @@ def survey_workbook(path: "str | Path",
                                             vs.append(float(v.text))
                                         except (TypeError, ValueError):
                                             pass
+                                    pos = _cell_pos(el.get("r"))
+                                    if (core.is_date_format(fmt) and pos
+                                            and name in sheet_of):
+                                        cl = sv.sample_cells.setdefault(fmt, [])
+                                        # samples と同じ並びにそろえる
+                                        while len(cl) < len(vs) - 1:
+                                            cl.append(None)
+                                        if len(cl) < len(vs):
+                                            cl.append((sheet_of[name],) + pos)
                         el.clear()
                 for fmt in seen_here:
                     sv.sheets[fmt] += 1
@@ -290,6 +402,9 @@ def render_text(rep: dict) -> str:
         if r["samples"]:
             ex = (f"{r['raw'][0]!r} → {r['current'][0]!r}" if r["changes"]
                   else tr("{v!r}(素の値のまま)", v=r['current'][0]))
+            nt = (r.get("notices") or [None])[0]
+            if nt:
+                ex += f" [{nt}]"
         out.append(f"{r['format'][:28]:28} {r['cells']:>8,} "
                    f"{tr(_KIND_LABEL[r['kind']]):20} {ex}")
         if r["kind"] == "risky":
