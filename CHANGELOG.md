@@ -13,6 +13,12 @@
 
 ## [Unreleased]
 
+### 変更(formats)
+- `chozu formats`: 日付・時刻の書式の例(`current`)を、抽出が実際に出す値にした(`46113` → `2026-04-01`、
+  日付時刻・時刻・経過時間も同様。1904年日付システムにも対応)。`samples` / `raw` はシリアル値のまま。
+  日付にできない例は、値の申告と同じ種別名を `notices` に添える。分類に「日付時刻書式」「経過時間書式」を追加し、
+  和暦の理由文を今の抽出結果に合わせた。日付の行も `changes` が真になるため、`formatted_cells` の件数が増える
+
 ### Changed
 - `init`: whitespace inside labels becomes `\s*`; headers with stray spaces are written without them plus `header_match = "ignore_space"`; symbol-only or value-like labels (`★`, `?`, `P-01`) are emitted as commented-out low-priority rules.
 - AGENT_REFERENCE: fixed the stale `mode = "date"` gotcha (now points to value notices); decision cards offer only options chozu can do; UNUSED stays reported unless the human calls a group noise; updated the `init` notes.
