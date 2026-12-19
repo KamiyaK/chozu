@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""chozu report — Issue に貼るための報告をまとめる。
+
+**セルの値・シート名・ファイル名・設定の中身・項目名は出さない。**
+社内の帳票でも安心して実行してもらえることが、このコマンドの約束。
+項目名(ルールの name)は、帳票の種類や業種が分かってしまうことがある
+ので、`--rules` を付けたときだけ出す。値の例を出すオプションは作らない
+(値が要るときは、値を差し替えたサンプルを添付してもらう)。
+
+出すもの:
+  - chozu・Python・python-calamine の版、OS
+  - 帳票の形: 形式、シート数、1904年日付システムかどうか
+  - 設定: check のエラー・警告の件数と、指摘コードごとの件数
+  - 抽出: シート数、NG・UNUSED の種類ごとの件数、値の申告の種類ごとの件数、
+          一度も当たらないルール・候補が複数あるルールの数
+"""
+
+from __future__ import annotations
+
+import argparse
+import platform
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Optional
+
+import chozu
+from chozu import core
+from chozu.i18n import tr
+
+SCHEMA_VERSION = 1
+
+
+def _package_version(name: str) -> str:
+    try:
+        from importlib.metadata import version
+        return version(name)
+    except Exception:
+        return "?"
+
+
+def environment() -> dict:
+    return {
+        "chozu": chozu.__version__,
+        "python": platform.python_version(),
+        "python_calamine": _package_version("python-calamine"),
+        "os": f"{platform.system()} {platform.release()}".strip(),
+    }
+
+
+def workbook_shape(path: Path) -> dict:
+    """形式・シート数・1904年日付システムかどうか(名前は出さない)。"""
+    out: dict = {"format": path.suffix.lower().lstrip(".") or "?"}
+    try:
+        reader = core.WorkbookReader(path, need_formats=False)
+        out["sheets"] = len(reader.sheet_names)
+    except Exception as e:      # 開けないこと自体が報告の中身になる
+        out["error"] = type(e).__name__
+        return out
+    out["date1904"] = core.workbook_date1904(path)
+    return out
+
+
+def config_shape(toml: Path) -> dict:
+    """check の件数と指摘コード(文言は出さない。文言には名前が入るため)。"""
+    from chozu.check import check_report
+    rec = check_report(toml)
+    codes = Counter(m.get("code") or "(no code)" for m in rec["messages"])
+    out = {"errors": rec["errors"], "warnings": rec["warnings"],
+           "codes": dict(sorted(codes.items()))}
+    try:
+        out["profiles"] = len(core.list_profiles(toml))
+    except Exception:
+        pass
+    return out
+
+
+def extraction_shape(xlsx: Path, profile: str, toml: Path,
+                     with_rules: bool) -> dict:
+    from chozu import summary
+    res = core.extract_workbook(xlsx, profile, toml_path=toml, workers=1)
+    ng = summary.ng_dict(res.ngs)
+    cov = res.coverage
+    notices: Counter = Counter()
+    by_rule: dict = {}
+    for kind, rule, count in (cov.notices if cov else ()):
+        notices[kind] += count
+        if with_rules:
+            by_rule.setdefault(rule, {}).setdefault("notices", {})[kind] = count
+    out = {
+        "sheets_done": res.sheets_done,
+        "ng": ng["by_type"],
+        "notices": {k: notices[k] for k in core.NOTICE_KINDS if k in notices},
+    }
+    stats = summary.stats_dict(res.stats)
+    if stats is not None:
+        att = stats["attention"]
+        out["rules_never_matched"] = len(att["dead"])
+        out["rules_ambiguous"] = len(att["ambiguous"])
+        if with_rules:
+            out["rules_never_matched_names"] = att["dead"]
+            out["rules_ambiguous_names"] = att["ambiguous"]
+    if with_rules:
+        for item in ng["by_item"]:
+            by_rule.setdefault(item["name"], {})["ng"] = item["count"]
+        out["by_rule"] = by_rule
+    return out
+
+
+def build_report(xlsx: Optional[Path], profile: Optional[str],
+                 toml: Optional[Path], with_rules: bool = False) -> dict:
+    rep: dict = {"schema": SCHEMA_VERSION, "kind": "report",
+                 "environment": environment()}
+    if xlsx is not None:
+        rep["workbook"] = workbook_shape(xlsx)
+    if toml is not None:
+        rep["config"] = config_shape(toml)
+    if xlsx is not None and toml is not None:
+        if profile is None:
+            names = core.list_profiles(toml)
+            if len(names) == 1:
+                profile = names[0]
+        if profile is None:
+            rep["extraction"] = {"skipped": "profile"}
+        elif rep["config"]["errors"]:
+            rep["extraction"] = {"skipped": "config-errors"}
+        else:
+            try:
+                rep["extraction"] = extraction_shape(xlsx, profile, toml, with_rules)
+            except chozu.ChozuError as e:
+                rep["extraction"] = {"error": type(e).__name__}
+    return rep
+
+
+def _table(rows: list) -> list:
+    out = ["| | |", "|---|---|"]
+    out += [f"| {k} | {v} |" for k, v in rows]
+    return out
+
+
+def _counts(d: dict) -> str:
+    return ", ".join(f"{k} {v}" for k, v in d.items() if v) or "0"
+
+
+def render_markdown(rep: dict) -> str:
+    env = rep["environment"]
+    lines = ["### chozu report", ""]
+    lines += _table([("chozu", env["chozu"]), ("Python", env["python"]),
+                     ("python-calamine", env["python_calamine"]),
+                     ("OS", env["os"])])
+    wb = rep.get("workbook")
+    if wb:
+        lines += ["", "**Workbook**", ""]
+        rows = [("format", wb["format"])]
+        if "error" in wb:
+            rows.append(("open error", wb["error"]))
+        else:
+            rows += [("sheets", wb["sheets"]), ("1904 date system", wb["date1904"])]
+        lines += _table(rows)
+    cfg = rep.get("config")
+    if cfg:
+        lines += ["", "**Config (`chozu check`)**", ""]
+        rows = [("errors", cfg["errors"]), ("warnings", cfg["warnings"]),
+                ("codes", _counts(cfg["codes"]))]
+        if "profiles" in cfg:
+            rows.insert(0, ("profiles", cfg["profiles"]))
+        lines += _table(rows)
+    ex = rep.get("extraction")
+    if ex:
+        lines += ["", "**Extraction**", ""]
+        if "skipped" in ex:
+            lines += _table([("skipped", ex["skipped"])])
+        elif "error" in ex:
+            lines += _table([("error", ex["error"])])
+        else:
+            rows = [("sheets", ex["sheets_done"]), ("NG / UNUSED", _counts(ex["ng"])),
+                    ("value notices", _counts(ex["notices"]))]
+            if "rules_never_matched" in ex:
+                rows += [("rules never matched", ex["rules_never_matched"]),
+                         ("rules with several candidates", ex["rules_ambiguous"])]
+            lines += _table(rows)
+            if "by_rule" in ex:
+                lines += ["", "| rule | NG | notices |", "|---|---|---|"]
+                for name, d in sorted(ex["by_rule"].items()):
+                    lines.append(f"| {name} | {d.get('ng', 0)} | "
+                                 f"{_counts(d.get('notices', {}))} |")
+    lines += ["", "_" + tr("この報告には、セルの値・シート名・ファイル名・設定の中身は"
+                           "含まれていません。") + (
+        tr("項目名(ルールの name)は含まれています(--rules)。")
+        if ex and "by_rule" in (ex or {}) else
+        tr("項目名も含まれていません。")) + "_"]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="chozu report",
+        description=tr("Issue に貼るための報告を出す(値・名前・設定の中身は出さない)"))
+    ap.add_argument("xlsx", nargs="?", help=tr("帳票(省略すると環境だけ)"))
+    ap.add_argument("profile", nargs="?",
+                    help=tr("プロファイル名(設定にプロファイルが1つなら省略可)"))
+    ap.add_argument("--toml", default=None, help=tr("設定TOMLファイル"))
+    ap.add_argument("--rules", action="store_true",
+                    help=tr("項目名(ルールの name)ごとの内訳も出す。帳票の種類が分かる"
+                            "ことがあるので、貼る前に確認してください"))
+    ap.add_argument("--format", choices=("markdown", "json"), default="markdown",
+                    help=tr("出力形式(既定: markdown。そのまま Issue に貼れる)"))
+    args = ap.parse_args(argv)
+    xlsx = Path(args.xlsx) if args.xlsx else None
+    toml = Path(args.toml) if args.toml else None
+    rep = build_report(xlsx, args.profile, toml, with_rules=args.rules)
+    if args.format == "json":
+        from chozu import trace_json
+        trace_json.print_json(rep, indent=True)
+    else:
+        sys.stdout.write(render_markdown(rep))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

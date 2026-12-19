@@ -781,6 +781,27 @@ GUIの差分ビューと同じ比較を、コマンドで行います。ルー�
 | `--all` | 明細を全件出す |
 | `--fail-on regression\|any` | `regression`: 必須NGの悪化があれば終了コード 3。`any`: 任意NGの悪化も含める |
 
+
+#### `report` — Issue に貼る報告を出す
+
+```bash
+chozu report 帳票.xlsx --toml 設定.toml
+```
+
+不具合を報告するときに、Issue へそのまま貼れる形(Markdown)で、chozu・Python・
+python-calamine の版、OS、帳票の形式とシート数、`check` の指摘コードの件数、
+NG・UNUSED・値の申告の件数を出します。**セルの値・シート名・ファイル名・設定の
+中身・項目名は出しません。** 社内の帳票でも、そのまま貼って大丈夫です。
+
+| オプション | 説明 |
+| --- | --- |
+| `--toml PATH` | 設定TOMLファイル(省略すると、環境と帳票の形だけ出す) |
+| `--rules` | 項目名(ルールの `name`)ごとの NG・申告の内訳も出す。項目名から帳票の種類が分かることがあるので、貼る前に確認してください |
+| `--format markdown\|json` | 出力形式(既定: markdown) |
+
+プロファイルが2つ以上ある設定では、`chozu report 帳票.xlsx SPEC --toml 設定.toml`
+のようにプロファイル名を指定してください。
+
 #### `check` の結果と、プレビューの提案
 
 - `chozu check 設定.toml --format json` の各指摘に、種類を表す固定の

@@ -90,6 +90,7 @@ def _dispatch(argv: list[str] | None = None) -> int:
         "  fmt      設定TOMLをtaploで整形\n"
         "  ui       GUIを起動\n"
         "  agent-guide  エージェント向けリファレンスを表示\n"
+        "  report   Issue に貼る報告を出す(値・名前は出さない)\n"
         "  --version バージョン表示\n"
         "各コマンドの詳細: chozu <コマンド> --help\n"
         "メッセージの言語: --lang ja/en または環境変数 CHOZU_LANG")
@@ -120,6 +121,9 @@ def _dispatch(argv: list[str] | None = None) -> int:
     if cmd == "diff":
         from chozu import ngdiff
         return ngdiff.main(rest)
+    if cmd == "report":
+        from chozu import report
+        return report.main(rest)
     if cmd == "agent-guide":
         from chozu import guide
         return guide.main(rest)

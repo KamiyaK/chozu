@@ -140,8 +140,8 @@ ja = "オフセットが不正: {ofs!r}"
 text = "Invalid offset: {ofs!r}"
 
 [[m]]
-ja = "使い方: chozu <コマンド> [引数...]\n  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n  check    設定TOMLを検証\n  dump     シートをchozuが見ているとおりに書き出す(JSONL)\n  try      ルール1本を設定に入れずに全シートで試す\n  diff     2つの _ng.csv を比べる(改善・悪化)\n  formats  帳票の表示形式を調査(診断)\n  init     帳票から設定TOMLの雛形を生成\n  fmt      設定TOMLをtaploで整形\n  ui       GUIを起動\n  agent-guide  エージェント向けリファレンスを表示\n  --version バージョン表示\n各コマンドの詳細: chozu <コマンド> --help\nメッセージの言語: --lang ja/en または環境変数 CHOZU_LANG"
-text = "Usage: chozu <command> [args...]\n  extract  Extract Excel to CSV          (chozu extract input.xlsx SPEC ...)\n  preview  Generate an extraction preview HTML (chozu preview input.xlsx SPEC ...)\n  check    Validate a config TOML\n  dump     Write sheets as chozu sees them (JSONL)\n  try      Try one rule on all sheets without editing the config\n  diff     Compare two _ng.csv files (fixed / regressed)\n  formats  Survey number formats in workbooks (diagnostic)\n  init     Generate a config TOML skeleton from a form\n  fmt      Format a config TOML with taplo\n  ui       Start the GUI\n  agent-guide  Show the reference for agents\n  --version Show the version\nDetails for each command: chozu <command> --help\nMessage language: --lang ja/en or the CHOZU_LANG environment variable"
+ja = "使い方: chozu <コマンド> [引数...]\n  extract  Excelを抽出してCSV出力   (chozu extract 入力.xlsx SPEC ...)\n  preview  抽出プレビューHTMLを生成 (chozu preview 入力.xlsx SPEC ...)\n  check    設定TOMLを検証\n  dump     シートをchozuが見ているとおりに書き出す(JSONL)\n  try      ルール1本を設定に入れずに全シートで試す\n  diff     2つの _ng.csv を比べる(改善・悪化)\n  formats  帳票の表示形式を調査(診断)\n  init     帳票から設定TOMLの雛形を生成\n  fmt      設定TOMLをtaploで整形\n  ui       GUIを起動\n  agent-guide  エージェント向けリファレンスを表示\n  report   Issue に貼る報告を出す(値・名前は出さない)\n  --version バージョン表示\n各コマンドの詳細: chozu <コマンド> --help\nメッセージの言語: --lang ja/en または環境変数 CHOZU_LANG"
+text = "Usage: chozu <command> [args...]\n  extract  Extract Excel to CSV          (chozu extract input.xlsx SPEC ...)\n  preview  Generate an extraction preview HTML (chozu preview input.xlsx SPEC ...)\n  check    Validate a config TOML\n  dump     Write sheets as chozu sees them (JSONL)\n  try      Try one rule on all sheets without editing the config\n  diff     Compare two _ng.csv files (fixed / regressed)\n  formats  Survey number formats in workbooks (diagnostic)\n  init     Generate a config TOML skeleton from a form\n  fmt      Format a config TOML with taplo\n  ui       Start the GUI\n  agent-guide  Show the reference for agents\n  report   Print a report to paste into an issue (no values or names)\n  --version Show the version\nDetails for each command: chozu <command> --help\nMessage language: --lang ja/en or the CHOZU_LANG environment variable"
 
 [[m]]
 ja = "不明なコマンド: {cmd}\n\n{usage}"
@@ -1426,3 +1426,39 @@ text = "number token ({label} ignored)"
 [[m]]
 ja = "数値トークン(色などの指定は無視)"
 text = "number token (color etc. ignored)"
+
+[[m]]
+ja = "この報告には、セルの値・シート名・ファイル名・設定の中身は含まれていません。"
+text = "This report contains no cell values, sheet names, file names or config content. "
+
+[[m]]
+ja = "項目名(ルールの name)は含まれています(--rules)。"
+text = "Field names (rule names) are included (--rules)."
+
+[[m]]
+ja = "項目名も含まれていません。"
+text = "Field names are not included either."
+
+[[m]]
+ja = "Issue に貼るための報告を出す(値・名前・設定の中身は出さない)"
+text = "Print a report to paste into an issue (no values, names or config content)"
+
+[[m]]
+ja = "帳票(省略すると環境だけ)"
+text = "workbook (omit for the environment only)"
+
+[[m]]
+ja = "プロファイル名(設定にプロファイルが1つなら省略可)"
+text = "profile name (optional when the config has one profile)"
+
+[[m]]
+ja = "設定TOMLファイル"
+text = "config TOML file"
+
+[[m]]
+ja = "項目名(ルールの name)ごとの内訳も出す。帳票の種類が分かることがあるので、貼る前に確認してください"
+text = "also show counts per field (rule name); field names can reveal the kind of form, so check before pasting"
+
+[[m]]
+ja = "出力形式(既定: markdown。そのまま Issue に貼れる)"
+text = "output format (default: markdown, ready to paste into an issue)"

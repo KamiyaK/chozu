@@ -500,6 +500,8 @@ chozu diff    <old_ng.csv> <new_ng.csv> [--format text|json] [--limit N] [--all]
 chozu formats <xlsx>... [--format text|json] [--indent]
 chozu init    <xlsx> [--sheet NAME] [--annotated TEACHER] [--profile-name NAME] [-o OUT]
 chozu fmt     <toml> [--diff]
+chozu report  [<xlsx> [PROFILE]] [--toml PATH] [--rules] [--format markdown|json]
+              (for issue reports: no cell values, sheet/file names, config content or rule names)
 chozu agent-guide [--toc] [--section N] [--path]
 chozu ui
 ```

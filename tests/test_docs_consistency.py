@@ -66,6 +66,7 @@ _GUIDE_SECTIONS = {
     "dump": "#### `dump`",
     "try": "#### `try`",
     "diff": "#### `diff`",
+    "report": "#### `report`",
 }
 
 #: USER_GUIDE の表に載せないもの(理由つき)
@@ -108,7 +109,7 @@ def _guide_table(cmd: str) -> set:
 
 
 CLI_COMMANDS = ["extract", "preview", "check", "dump", "try", "diff",
-                "formats", "init", "fmt", "agent-guide"]
+                "formats", "init", "fmt", "agent-guide", "report"]
 
 
 @pytest.mark.parametrize("cmd", CLI_COMMANDS)
