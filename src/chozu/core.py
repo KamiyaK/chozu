@@ -682,11 +682,16 @@ def format_number_ex(raw, fmt: Optional[str]) -> "tuple[str, Optional[str]]":
     if not fmt:
         return to_text(raw), None
     apply, notice = format_plan(fmt)
+    sections = _split_sections(fmt)
     if not apply:
         # 再現対象外(日付書式・解釈できない書式・整数丸めのみ)は素の値。
         # 日付書式のときは呼び出し側(extract_sheet)が format-date で申告する。
-        return to_text(raw), (notice if numeric else None)
-    sections = _split_sections(fmt)
+        if not numeric:
+            return to_text(raw), None
+        if notice is None and not is_date_format(fmt) and _sign_section_dropped(raw, sections):
+            # 0;-0;"-" のように1つ目が "0" だけでも、負/0 用の表示は落ちる
+            notice = "format-partial"
+        return to_text(raw), notice
     section = sections[0]  # 正数用の第1セクションのみ使用
     out: list[str] = []
     leftover: list[str] = []
@@ -709,14 +714,21 @@ def format_number_ex(raw, fmt: Optional[str]) -> "tuple[str, Optional[str]]":
     if not numeric:
         return text, None
     rest = _FMT_HARMLESS_RE.sub("", "".join(leftover))
-    partial = bool(rest.strip())
+    partial = bool(rest.strip()) or _sign_section_dropped(raw, sections)
+    return text, ("format-partial" if partial else None)
+
+
+def _sign_section_dropped(raw, sections: list) -> bool:
+    """値が負で2つ目のセクション、または0で3つ目のセクションがあるか。
+
+    chozu は正の値用の1つ目のセクションしか使わないので、そのとき
+    負の数の括弧や、0 を「-」と見せる指定が落ちる。
+    """
     try:
         v = float(raw)
     except (TypeError, ValueError):
-        v = 0.0
-    if (v < 0 and len(sections) >= 2) or (v == 0 and len(sections) >= 3):
-        partial = True
-    return text, ("format-partial" if partial else None)
+        return False
+    return (v < 0 and len(sections) >= 2) or (v == 0 and len(sections) >= 3)
 
 
 # ---------------------------------------------------------------------------
@@ -2049,7 +2061,8 @@ class NumberFormatReader:
                         # 判断する ―― 日付書式に mode="format" を当てている
                         # ことを検知して警告するには、書式が届く必要がある。
                         if fmt and (is_date_format(fmt)
-                                    or any(format_plan(fmt))):
+                                    or any(format_plan(fmt))
+                                    or ";" in fmt):   # 負/0 用のセクション(申告用)
                             m = _CELL_REF_RE.match(el.get("r", ""))
                             if m:
                                 fmts[(int(m.group(2)),
@@ -2179,6 +2192,7 @@ class WorkbookReader:
                    e=e)) from e
         self._extents: Optional[dict[str, Optional[tuple[int, int]]]] = None
         self.formats = NumberFormatReader(self.path) if need_formats else None
+        self._date1904: Optional[bool] = None   # 最初の sheet_index で調べる
         # セル値の正規化戦略(プロファイルの text_normalize で決まる)
         self.normalizer = (normalizer
                            or text_normalize.get(text_normalize.DEFAULT_STRATEGY))
@@ -2261,6 +2275,9 @@ class WorkbookReader:
         index.formats_available = (self.formats is not None
                                    and not self.formats._unsupported)
         index.excel_1900 = self.path.suffix.lower() != ".ods"
+        if self._date1904 is None:
+            self._date1904 = workbook_date1904(self.path)
+        index.date1904 = self._date1904
         return index
 
 
@@ -2273,6 +2290,9 @@ class SheetIndex:
     #: Excel の1900年日付システムのブックか(False: ods)。シリアル 1〜60 の
     #: 申告(date-serial-1900)を出すかどうかに使う。
     excel_1900: bool = True
+    #: 1904年日付システムのブックか。日付の書式が無い数値を日付にするときの
+    #: 基準日と、date-serial-1900 を出すかどうかに使う。
+    date1904: bool = False
 
     def __init__(self, grid: list[list], fmts: dict[tuple[int, int], str],
                  normalizer: Optional[Callable[[str], str]] = None):
@@ -2397,7 +2417,27 @@ def _cell_as_date_str(raw) -> str:
     return value if value is not None else ""
 
 
-def _date_value(raw, excel_1900: bool = True
+_EXCEL_EPOCH_1904 = datetime(1904, 1, 1)  # 1904年日付システムの基準日
+
+
+def workbook_date1904(path) -> bool:
+    """xlsx / xlsm が1904年日付システムか(workbook.xml の date1904)。
+
+    それ以外の形式や、読めないときは False(1900年日付システム扱い)。
+    """
+    p = Path(path)
+    if p.suffix.lower() not in (".xlsx", ".xlsm"):
+        return False
+    try:
+        with zipfile.ZipFile(p) as z:
+            head = z.read("xl/workbook.xml")[:4096].decode("utf-8", "replace")
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
+    m = re.search(r'date1904\s*=\s*"([^"]*)"', head)
+    return bool(m) and m.group(1).strip().lower() in ("1", "true")
+
+
+def _date_value(raw, excel_1900: bool = True, date1904: bool = False
                 ) -> tuple[Optional[str], Optional[str], str]:
     """mode="date" の値を作る。戻り値は (値, 申告の種別, 補足)。
 
@@ -2418,12 +2458,14 @@ def _date_value(raw, excel_1900: bool = True
         f = float(raw)
         if not math.isfinite(f) or f < 0:
             return None, "date-unconvertible", ""
+        epoch = _EXCEL_EPOCH_1904 if date1904 else _EXCEL_EPOCH
         try:
-            value = str((_EXCEL_EPOCH + timedelta(days=f)).date())
+            value = str((epoch + timedelta(days=f)).date())
         except (ValueError, OverflowError):
             return None, "date-unconvertible", ""
         serial = int(f)
-        if excel_1900 and 1 <= serial <= 60:
+        # 1900年日付システムだけの話(実在しない1900-02-29)。1904年のブックは対象外
+        if excel_1900 and not date1904 and 1 <= serial <= 60:
             return value, "date-serial-1900", _excel_1900_label(serial)
         return value, "date-from-number", ""
     return str(raw), None, ""      # 文字列は解釈しない(書かれたとおり出す)
@@ -2482,7 +2524,8 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
         kind: Optional[str] = None
         note = ""
         if rule.mode == MODE_DATE:
-            value, kind, note = _date_value(raw, index.excel_1900)
+            value, kind, note = _date_value(raw, index.excel_1900,
+                                            index.date1904)
             if value is None:
                 value = ""      # 表せない値は空にする(必須なら NG2)
         elif rule.mode in (MODE_FORMAT, MODE_FORMAT_ALT):

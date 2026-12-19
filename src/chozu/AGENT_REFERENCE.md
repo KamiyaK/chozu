@@ -786,14 +786,14 @@ Not NG: the value may still be output. Logged once per (kind, rule) with the cou
 | `kind` | When | Output |
 |---|---|---|
 | `date-from-number` | `mode = "date"`, cell is a plain number (no date format) | converted (`1234567` → `5280-02-15`) — check the rule picks the right cell |
-| `date-serial-1900` | same, and the serial is 1–60 (also counted as `date-from-number`); not for `.ods` | converted; Excel's 1900 system shows a date one day later (60 = the non-existent 1900-02-29, in `note`) |
+| `date-serial-1900` | same, and the serial is 1–60 (also counted as `date-from-number`); not for `.ods` or 1904-date-system workbooks (those convert from 1904-01-01) | converted; Excel's 1900 system shows a date one day later (60 = the non-existent 1900-02-29, in `note`) |
 | `date-unconvertible` | `mode = "date"`, negative / non-finite / too large number | **empty** (⇒ NG2 / NG12; no NG with `allow_empty`) |
 | `date-bool` | `mode = "date"`, TRUE/FALSE | **empty** (as above) |
 | `date-time-only` | `mode = "date"`, a time or duration cell | as read (`12:00:00`, `46113 days, 12:00:00`) |
 | `format-date` | `mode = "format"` on a date/time format | ISO form (`2026-04-01`); use `mode = "date"` |
 | `format-unavailable` | `mode = "format"` on a number, workbook without format info (`.xls`, `.ods`) | raw value |
 | `format-not-applied` | `mode = "format"` on a number, format chozu cannot reproduce (exponent, fraction, condition, currency / color / alignment without a literal); `note` = the format | raw value |
-| `format-partial` | `mode = "format"` on a number, format reproduced in part: a leftover other than color / alignment / locale-only, or a negative / zero value whose own section was not used; `note` = the format | partly reproduced value |
+| `format-partial` | `mode = "format"` on a number, format reproduced in part: a leftover other than color / alignment / locale-only, or a negative / zero value whose own section was not used (also when the first section is a bare `0`); `note` = the format | partly reproduced value |
 
 An empty `value` with a `date-unconvertible` / `date-bool` notice means "there was a value,
 but it is not a date" — not "the cell was blank". Strings are never parsed as dates and

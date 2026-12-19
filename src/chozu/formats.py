@@ -193,7 +193,8 @@ class FormatSurvey:
             if cells:
                 # 日付にできなかった例は、シリアル値のまま、値の申告と
                 # 同じ種別名を理由として添える(date-unconvertible など)
-                notices = [_date_sample_notice(s, v)
+                d1904 = core.workbook_date1904(self.path)
+                notices = [_date_sample_notice(s, v, d1904)
                            for s, v in zip(samples, vals)]
             out.append({
                 "format": fmt, "cells": n, "sheets": self.sheets[fmt],
@@ -246,7 +247,7 @@ def _cell_pos(ref: Optional[str]) -> "Optional[tuple[int, int]]":
     return int(m.group(2)), col
 
 
-def _date_sample_notice(serial, value) -> Optional[str]:
+def _date_sample_notice(serial, value, date1904: bool = False) -> Optional[str]:
     """日付・時刻の書式の例に添える理由(値の申告と同じ種別名)。
 
     抽出で日付・時刻の型にならなかった値(巨大な数など)と、負の数
@@ -257,7 +258,7 @@ def _date_sample_notice(serial, value) -> Optional[str]:
         return None
     if serial < 0 or isinstance(value, (int, float)):
         return "date-unconvertible"
-    if 1 <= int(serial) <= 60:
+    if not date1904 and 1 <= int(serial) <= 60:    # 1900年日付システムだけの話
         return "date-serial-1900"
     return None
 
