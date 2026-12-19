@@ -19,6 +19,8 @@
   extract の表から `--suggest`(preview だけのオプション)を外し、`--format` / `--fail-on` を追加。preview の表に `--suggest` / `--lang`
 - AGENT_REFERENCE: `when` が比べる値の定義、range と結合セル、`"F"` と `max_row` / `max_col`、§5 の preview `--lang` と try の `--mark` など
 - `tests/test_docs_consistency.py`: 文書と実装の突き合わせ(CLI オプション、値の申告の種類、check のコード、古い表現)
+- USER_GUIDE: check / formats / dump / try / diff にもオプション表を追加し、突き合わせテストの対象に含めた。
+  `column` / `output_columns` の翻訳の説明、正規表現の例をそろえた。README(日英)に「`幅` は `幅公差` にも当たるので `幅$`」を追加
 
 ### 変更(出力が変わる)
 - `mode = "format"`: 色・配置・ロケールだけの指定(`[Red]`、`_ `、`*-`、`[$-411]`)を取り除いてから書式を判定する。
