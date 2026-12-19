@@ -13,6 +13,13 @@
 
 ## [Unreleased]
 
+### ドキュメント(直し漏れ)
+- USER_GUIDE: `mode = "format"` の警告の表を、値の申告(#26)と色・配置の扱い(#29)に合わせた。
+  `check` の正規表現の警告、読める形式(xls / ods)、`mode = "format"` の旧表現を直した。
+  extract の表から `--suggest`(preview だけのオプション)を外し、`--format` / `--fail-on` を追加。preview の表に `--suggest` / `--lang`
+- AGENT_REFERENCE: `when` が比べる値の定義、range と結合セル、`"F"` と `max_row` / `max_col`、§5 の preview `--lang` と try の `--mark` など
+- `tests/test_docs_consistency.py`: 文書と実装の突き合わせ(CLI オプション、値の申告の種類、check のコード、古い表現)
+
 ### 変更(出力が変わる)
 - `mode = "format"`: 色・配置・ロケールだけの指定(`[Red]`、`_ `、`*-`、`[$-411]`)を取り除いてから書式を判定する。
   `0.0_ ` の `10` は `10.0`、`[Red]#,##0` の `1234` は `1,234` と、Excel の表示どおりに出る(以前は素の値で
