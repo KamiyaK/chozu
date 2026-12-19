@@ -76,3 +76,48 @@ def test_config_codes_not_messages(tmp_path):
     rep = report.build_report(None, None, toml)
     assert rep["config"]["codes"].get("regex-pipe-in-class") == 1
     assert "secret_field" not in json.dumps(rep)
+
+
+def test_nothing_leaks_to_stderr_either(capsys, tmp_path):
+    """画面(標準エラー)にも、シート名・項目名・値が出ないこと。
+
+    申告(日付の変換)が出る帳票で試す。申告のログにはルール名が入るため。
+    """
+    import datetime
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "秘密シート"
+    ws["A1"] = "1.仕様"
+    ws["A2"], ws["B2"] = "納期", 46113          # 日付の書式が無い数値 → 申告
+    ws["A3"], ws["B3"] = "検査日", True          # 日付にできない → 申告
+    xlsx = tmp_path / "社外秘.xlsx"
+    wb.save(xlsx)
+    toml = tmp_path / "c.toml"
+    toml.write_text('''[ini]
+schema_version = 4
+[T]
+section_headers = [["1.仕様", 1]]
+rules = [[], [
+  { mark = "納期", at = [0, 1], name = "secret_due", mode = "date" },
+  { mark = "検査日", at = [0, 1], name = "secret_insp", mode = "date" },
+]]
+''', encoding="utf-8")
+    assert cli.main(["report", str(xlsx), "--toml", str(toml)]) == 0
+    cap = capsys.readouterr()
+    both = cap.out + cap.err
+    assert "date-from-number 1" in cap.out          # 申告は件数として出る
+    for w in ("秘密シート", "社外秘", "secret_due", "secret_insp", "46113",
+              "2026-04-01", "納期", "検査日"):
+        assert w not in both, w
+    assert "1 " in cap.err                          # 進み具合(シート数)は標準エラーへ
+
+
+def test_out_file_is_utf8(capsys, tmp_path):
+    out = tmp_path / "report.md"
+    assert cli.main(["report", str(XLSX), "--toml", str(TOML), "-o", str(out)]) == 0
+    cap = capsys.readouterr()
+    assert cap.out == ""                            # 本文はファイルだけ
+    text = out.read_text(encoding="utf-8")
+    assert "### chozu report" in text
+    assert "含まれていません" in text and "This report contains no" in text

@@ -78,6 +78,14 @@ def config_shape(toml: Path) -> dict:
 def extraction_shape(xlsx: Path, profile: str, toml: Path,
                      with_rules: bool) -> dict:
     from chozu import summary
+    try:
+        n = len(core.WorkbookReader(xlsx, need_formats=False).sheet_names)
+    except Exception:
+        n = 0
+    # 進み具合は標準エラーへ(標準出力は貼るための本文なので汚さない)。
+    # シート名は出さない。
+    print(tr("{n} シートを読んでいます。シート数が多いと時間がかかります。", n=n),
+          file=sys.stderr, flush=True)
     res = core.extract_workbook(xlsx, profile, toml_path=toml, workers=1)
     ng = summary.ng_dict(res.ngs)
     cov = res.coverage
@@ -184,11 +192,17 @@ def render_markdown(rep: dict) -> str:
                 for name, d in sorted(ex["by_rule"].items()):
                     lines.append(f"| {name} | {d.get('ng', 0)} | "
                                  f"{_counts(d.get('notices', {}))} |")
-    lines += ["", "_" + tr("この報告には、セルの値・シート名・ファイル名・設定の中身は"
-                           "含まれていません。") + (
-        tr("項目名(ルールの name)は含まれています(--rules)。")
-        if ex and "by_rule" in (ex or {}) else
-        tr("項目名も含まれていません。")) + "_"]
+    # 何が含まれていないかは、貼る人が自分の言語で読めるよう日英併記(訳さない)
+    if ex and "by_rule" in ex:
+        lines += ["", "_この報告には、セルの値・シート名・ファイル名・設定の中身は含まれて"
+                      "いません。項目名(ルールの name)は含まれています(--rules)。_",
+                  "_This report contains no cell values, sheet names, file names or "
+                  "config content. Field names (rule names) are included (--rules)._"]
+    else:
+        lines += ["", "_この報告には、セルの値・シート名・ファイル名・設定の中身・項目名は"
+                      "含まれていません。_",
+                  "_This report contains no cell values, sheet names, file names, "
+                  "config content or field names._"]
     return "\n".join(lines) + "\n"
 
 
@@ -205,15 +219,25 @@ def main(argv=None) -> int:
                             "ことがあるので、貼る前に確認してください"))
     ap.add_argument("--format", choices=("markdown", "json"), default="markdown",
                     help=tr("出力形式(既定: markdown。そのまま Issue に貼れる)"))
+    ap.add_argument("-o", "--out", default=None,
+                    help=tr("出力ファイル(UTF-8)。この中身を Issue に貼る"))
     args = ap.parse_args(argv)
     xlsx = Path(args.xlsx) if args.xlsx else None
     toml = Path(args.toml) if args.toml else None
     rep = build_report(xlsx, args.profile, toml, with_rules=args.rules)
     if args.format == "json":
         from chozu import trace_json
-        trace_json.print_json(rep, indent=True)
+        text = trace_json.dumps(rep, indent=True) + "\n"
     else:
-        sys.stdout.write(render_markdown(rep))
+        text = render_markdown(rep)
+    if args.out:
+        # リダイレクト(>)は環境によって文字コードが変わる(Windows PowerShell は
+        # UTF-16)ので、ファイルに出すときはこちらで UTF-8 を指定して書く
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(tr("{path} に書きました。この中身を Issue に貼ってください。", path=args.out),
+              file=sys.stderr)
+    else:
+        sys.stdout.write(text)
     return 0
 
 

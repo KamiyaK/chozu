@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        報告はとても助かります。ありがとうございます。Thank you — reports really help.
+
         日本語でも英語でも書けます。You can write in Japanese or English.
 
         chozu は個人が空き時間で開発しています。返事や修正の時期は約束できません([SUPPORT.md](https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md))。
@@ -17,8 +19,8 @@ body:
     attributes:
       label: chozu report の出力 / Output of chozu report
       description: |
-        `chozu report 帳票.xlsx --toml 設定.toml` の出力を貼ってください。セルの値・シート名・ファイル名・設定の中身・項目名は含まれません。
-        Paste the output of `chozu report your.xlsx --toml your.toml`. It contains no values or names.
+        `chozu report 帳票.xlsx --toml 設定.toml -o report.md` を実行して、**report.md の中身だけ**を貼ってください(画面の表示はコピーしないでください)。セルの値・シート名・ファイル名・設定の中身・項目名は含まれません。
+        Run `chozu report your.xlsx --toml your.toml -o report.md` and paste **only the content of report.md** (not the terminal output). It contains no values or names.
       render: markdown
   - type: textarea
     id: what

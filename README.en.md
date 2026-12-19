@@ -342,8 +342,8 @@ options may change. Changes are recorded in
 
 ## Reporting bugs and requests
 
-Please use GitHub Issues. Pasting the output of
-`chozu report your.xlsx --toml your.toml` helps a lot; it contains no cell values,
+Please use GitHub Issues. Pasting the content of report.md made by
+`chozu report your.xlsx --toml your.toml -o report.md` helps a lot; it contains no cell values,
 sheet or file names, config content or field names. No response time is promised.
 See [SUPPORT.md](https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md) and the
 [code of conduct](https://github.com/KamiyaK/chozu/blob/main/CODE_OF_CONDUCT.md).

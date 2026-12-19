@@ -1428,18 +1428,6 @@ ja = "数値トークン(色などの指定は無視)"
 text = "number token (color etc. ignored)"
 
 [[m]]
-ja = "この報告には、セルの値・シート名・ファイル名・設定の中身は含まれていません。"
-text = "This report contains no cell values, sheet names, file names or config content. "
-
-[[m]]
-ja = "項目名(ルールの name)は含まれています(--rules)。"
-text = "Field names (rule names) are included (--rules)."
-
-[[m]]
-ja = "項目名も含まれていません。"
-text = "Field names are not included either."
-
-[[m]]
 ja = "Issue に貼るための報告を出す(値・名前・設定の中身は出さない)"
 text = "Print a report to paste into an issue (no values, names or config content)"
 
@@ -1462,3 +1450,15 @@ text = "also show counts per field (rule name); field names can reveal the kind 
 [[m]]
 ja = "出力形式(既定: markdown。そのまま Issue に貼れる)"
 text = "output format (default: markdown, ready to paste into an issue)"
+
+[[m]]
+ja = "{n} シートを読んでいます。シート数が多いと時間がかかります。"
+text = "Reading {n} sheets. This takes a while when there are many sheets."
+
+[[m]]
+ja = "出力ファイル(UTF-8)。この中身を Issue に貼る"
+text = "output file (UTF-8); paste its content into the issue"
+
+[[m]]
+ja = "{path} に書きました。この中身を Issue に貼ってください。"
+text = "Wrote {path}. Paste its content into the issue."

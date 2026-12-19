@@ -1,5 +1,8 @@
 # サポートについて / Support
 
+不具合の報告や要望は、とても助かります。ありがとうございます。
+Reports and ideas really help — thank you.
+
 chozu は、個人が空き時間で開発しています。**返事や修正の時期は約束できません。**
 催促があっても、対応の順番は変えません。
 
@@ -10,10 +13,12 @@ promised.** Reminders do not change the order in which things are handled.
 
 - 不具合・要望は **GitHub の Issue** でお願いします。メールや DM では受け付けません。
   Please use **GitHub Issues** for bugs and requests. Email and direct messages are not accepted.
-- Issue には `chozu report` の出力を貼ってください。セルの値・シート名・ファイル名・
-  設定の中身・項目名は含まれないので、社内の帳票でもそのまま貼れます。
-  Paste the output of `chozu report`. It contains no cell values, sheet or file names,
-  config content or field names.
+- Issue には `chozu report 帳票.xlsx --toml 設定.toml -o report.md` で作った
+  **report.md の中身だけ**を貼ってください(画面の表示はコピーしないでください)。
+  セルの値・シート名・ファイル名・設定の中身・項目名は含まれないので、社内の帳票でもそのまま貼れます。
+  Paste **only the content of report.md** made by
+  `chozu report your.xlsx --toml your.toml -o report.md` (not the terminal output).
+  It contains no cell values, sheet or file names, config content or field names.
 - 社外に出せない値が入った帳票は添付しないでください。値を差し替えたサンプルを使ってください。
   Do not attach workbooks with confidential values; use samples with the values replaced.
 - やり取りは[行動規範](CODE_OF_CONDUCT.md)に沿ってお願いします。
