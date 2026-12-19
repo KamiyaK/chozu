@@ -253,3 +253,49 @@ def test_notice_kinds_are_documented():
         assert f"`{kind}`" in ref, kind
         if guide.exists():
             assert f"`{kind}`" in guide.read_text(encoding="utf-8"), kind
+
+
+def test_1904_book_plain_number_and_no_serial_1900(tmp_path):
+    """1904年日付システムのブック: 日付の書式が無い数値は1904年基準で日付にし、
+    date-serial-1900(1900年日付システムだけの話)は出さない。"""
+    import openpyxl
+    from openpyxl import Workbook
+    from chozu import core
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "1.日付"
+    ws["A2"], ws["B2"] = "日1", 30
+    ws["A3"], ws["B3"] = "日2", 46113
+    wb.epoch = openpyxl.utils.datetime.CALENDAR_MAC_1904
+    path = tmp_path / "b1904.xlsx"
+    wb.save(path)
+    assert core.workbook_date1904(path)
+    toml = tmp_path / "c.toml"
+    toml.write_text('''[ini]
+schema_version = 4
+[T]
+section_headers = [["1.日付", 1]]
+rules = [[], [
+  { mark = "日1", at = [0, 1], name = "d1", mode = "date" },
+  { mark = "日2", at = [0, 1], name = "d2", mode = "date" },
+]]
+''', encoding="utf-8")
+    prof = core.load_profile(toml, "T")
+    reader = core.WorkbookReader(path, need_formats=False, normalizer=prof.normalizer)
+    trace = core.SheetTrace()
+    row, _ngs = core.extract_sheet("Sheet", reader.sheet_index("Sheet"), prof,
+                                   core.ExtractOptions(), trace=trace)[:2]
+    kinds = {n.rule: n.kind for rt in trace.rule_traces for n in rt.notices}
+    assert kinds == {"d1": "date-from-number", "d2": "date-from-number"}
+    outs = {n.rule: n.output for rt in trace.rule_traces for n in rt.notices}
+    assert outs == {"d1": "1904-01-31", "d2": "2030-04-02"}
+
+
+def test_1900_book_is_not_1904(tmp_path):
+    from openpyxl import Workbook
+    from chozu import core
+    wb = Workbook()
+    path = tmp_path / "b.xlsx"
+    wb.save(path)
+    assert not core.workbook_date1904(path)
+    assert not core.workbook_date1904(tmp_path / "missing.xlsx")

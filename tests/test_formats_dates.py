@@ -64,3 +64,9 @@ def test_text_report_shows_reason(tmp_path):
     text = formats.render_text(rep)
     assert "'46113' → '2026-04-01'" in text
     assert "[date-unconvertible]" in text
+
+
+def test_1904_book_has_no_serial_1900_notice(tmp_path):
+    path = _book(tmp_path / "d1904b.xlsx",
+                 epoch=openpyxl.utils.datetime.CALENDAR_MAC_1904)
+    assert _rows(path)["yyyy/m/d"]["notices"] == [None]
