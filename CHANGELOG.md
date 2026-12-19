@@ -13,6 +13,11 @@
 
 ## [Unreleased]
 
+### ドキュメント
+- 英語版 README(`README.en.md`)を追加。PyPI のページは英語版にし、日本語版と相互にリンクする
+- AI に設定づくりを頼むときの依頼文を追加(`docs/ai_request_template.md` / `.en.md`)。README からリンクする
+- 日本語 README に「値の申告」の項目を追加
+
 ### 追加(書式の申告)
 - 値の申告に `format-not-applied`(`mode = "format"` で再現できない書式なので素の値を出した:指数・分数・条件付き、
   リテラルの無い通貨記号・色・配置指定)と `format-partial`(一部だけ再現した:引用されていない通貨記号や `[$¥-411]`、

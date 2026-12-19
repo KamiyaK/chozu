@@ -10,7 +10,7 @@ build-backend = "setuptools.build_meta"
 name = "chozu"
 version = "0.25.2"          # src/chozu/__init__.py の __version__ と揃える
 description = "帳票型Excel(人が読むための様式)からの決定論的データ抽出エンジン / Deterministic data extraction from form-shaped Excel sheets"
-readme = "README.md"
+readme = "README.en.md"
 requires-python = ">=3.11"  # tomllib(標準ライブラリ)のため
 license = "MIT"
 license-files = ["LICENSE"]
