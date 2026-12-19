@@ -340,6 +340,14 @@ options may change. Changes are recorded in
 (in Japanese). For production use, pin the version you install
 (for example `pip install "chozu==0.25.2"`).
 
+## Reporting bugs and requests
+
+Please use GitHub Issues. Pasting the content of report.md made by
+`chozu report your.xlsx --toml your.toml -o report.md` helps a lot; it contains no cell values,
+sheet or file names, config content or field names. No response time is promised.
+See [SUPPORT.md](https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md) and the
+[code of conduct](https://github.com/KamiyaK/chozu/blob/main/CODE_OF_CONDUCT.md).
+
 ## License
 
 MIT License. See [LICENSE](https://github.com/KamiyaK/chozu/blob/main/LICENSE)

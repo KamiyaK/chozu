@@ -1,0 +1,48 @@
+name: 不具合の報告 / Bug report
+description: 思ったとおりに動かないとき / When chozu does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        報告はとても助かります。ありがとうございます。Thank you — reports really help.
+
+        日本語でも英語でも書けます。You can write in Japanese or English.
+
+        chozu は個人が空き時間で開発しています。返事や修正の時期は約束できません([SUPPORT.md](https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md))。
+        chozu is developed in spare time; no response time is promised.
+
+        **社外に出せない値が入った帳票は添付しないでください。** 値を差し替えたサンプルか、`chozu report` の出力だけで大丈夫です。
+        **Do not attach workbooks with confidential values.** A sample with replaced values, or the `chozu report` output, is enough.
+  - type: textarea
+    id: report
+    attributes:
+      label: chozu report の出力 / Output of chozu report
+      description: |
+        `chozu report 帳票.xlsx --toml 設定.toml -o report.md` を実行して、**report.md の中身だけ**を貼ってください(画面の表示はコピーしないでください)。セルの値・シート名・ファイル名・設定の中身・項目名は含まれません。
+        Run `chozu report your.xlsx --toml your.toml -o report.md` and paste **only the content of report.md** (not the terminal output). It contains no values or names.
+      render: markdown
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きましたか / What happened?
+      placeholder: "例: 幅の値が空で出る / e.g. the width comes out empty"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: どうなってほしいですか / What did you expect?
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現のしかた / How to reproduce
+      description: 使ったコマンドと、設定のうち関係する部分 / The command you ran and the relevant part of the config
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: 確認したこと(分かる範囲で) / What you checked (if you can)
+      options:
+        - label: "`chozu check` を実行した(指摘があれば上に貼ってください) / Ran `chozu check`"
+        - label: "`chozu preview` で値の位置を見た / Looked at `chozu preview`"
+        - label: "[よくある勘違い](https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md#よくある勘違い--common-misunderstandings)に当てはまらない / Not one of the common misunderstandings"

@@ -13,6 +13,12 @@
 
 ## [Unreleased]
 
+### 追加(Issue の受け付け)
+- `chozu report`: Issue に貼る報告を出す(chozu・Python・python-calamine の版、OS、帳票の形式とシート数、
+  1904年日付システムかどうか、check の指摘コードの件数、NG・UNUSED・値の申告の件数)。セルの値・シート名・ファイル名・
+  設定の中身・項目名は出さない(項目名は `--rules` のときだけ)
+- Issue の様式(不具合・要望、日英併記)、`SUPPORT.md`(よくある勘違い)、`CODE_OF_CONDUCT.md`(Contributor Covenant 2.1)
+
 ### ドキュメント(直し漏れ)
 - USER_GUIDE: `mode = "format"` の警告の表を、値の申告(#26)と色・配置の扱い(#29)に合わせた。
   `check` の正規表現の警告、読める形式(xls / ods)、`mode = "format"` の旧表現を直した。
