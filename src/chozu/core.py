@@ -682,11 +682,16 @@ def format_number_ex(raw, fmt: Optional[str]) -> "tuple[str, Optional[str]]":
     if not fmt:
         return to_text(raw), None
     apply, notice = format_plan(fmt)
+    sections = _split_sections(fmt)
     if not apply:
         # 再現対象外(日付書式・解釈できない書式・整数丸めのみ)は素の値。
         # 日付書式のときは呼び出し側(extract_sheet)が format-date で申告する。
-        return to_text(raw), (notice if numeric else None)
-    sections = _split_sections(fmt)
+        if not numeric:
+            return to_text(raw), None
+        if notice is None and not is_date_format(fmt) and _sign_section_dropped(raw, sections):
+            # 0;-0;"-" のように1つ目が "0" だけでも、負/0 用の表示は落ちる
+            notice = "format-partial"
+        return to_text(raw), notice
     section = sections[0]  # 正数用の第1セクションのみ使用
     out: list[str] = []
     leftover: list[str] = []
@@ -709,14 +714,21 @@ def format_number_ex(raw, fmt: Optional[str]) -> "tuple[str, Optional[str]]":
     if not numeric:
         return text, None
     rest = _FMT_HARMLESS_RE.sub("", "".join(leftover))
-    partial = bool(rest.strip())
+    partial = bool(rest.strip()) or _sign_section_dropped(raw, sections)
+    return text, ("format-partial" if partial else None)
+
+
+def _sign_section_dropped(raw, sections: list) -> bool:
+    """値が負で2つ目のセクション、または0で3つ目のセクションがあるか。
+
+    chozu は正の値用の1つ目のセクションしか使わないので、そのとき
+    負の数の括弧や、0 を「-」と見せる指定が落ちる。
+    """
     try:
         v = float(raw)
     except (TypeError, ValueError):
-        v = 0.0
-    if (v < 0 and len(sections) >= 2) or (v == 0 and len(sections) >= 3):
-        partial = True
-    return text, ("format-partial" if partial else None)
+        return False
+    return (v < 0 and len(sections) >= 2) or (v == 0 and len(sections) >= 3)
 
 
 # ---------------------------------------------------------------------------
@@ -2049,7 +2061,8 @@ class NumberFormatReader:
                         # 判断する ―― 日付書式に mode="format" を当てている
                         # ことを検知して警告するには、書式が届く必要がある。
                         if fmt and (is_date_format(fmt)
-                                    or any(format_plan(fmt))):
+                                    or any(format_plan(fmt))
+                                    or ";" in fmt):   # 負/0 用のセクション(申告用)
                             m = _CELL_REF_RE.match(el.get("r", ""))
                             if m:
                                 fmts[(int(m.group(2)),
