@@ -80,11 +80,11 @@ After a few seconds the status becomes "Done", and the output folder
 
 <table>
   <tr>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main.png" alt="GUI: main window"></td>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard.png" alt="GUI: NG/UNUSED dashboard"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main-en.png" alt="GUI: main window"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard-en.png" alt="GUI: NG/UNUSED dashboard"></td>
   </tr>
   <tr>
-    <td align="center"><sub>① Config TOML, ② files, ③ Preview HTML, then ④ Run (screenshot in Japanese)</sub></td>
+    <td align="center"><sub>① Config TOML, ② files, ③ Preview HTML, then ④ Run</sub></td>
     <td align="center"><sub>Dashboard — see what was missed and which rules are weak</sub></td>
   </tr>
 </table>
@@ -185,7 +185,7 @@ print(len(result.ngs))       # missed items plus UNUSED cells
 <table>
   <tr>
     <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/source-excel.png" alt="Input: a form full of inconsistent notation, spaces, and junk"></td>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/preview.png" alt="Preview: HTML with picked-up cells color-coded"></td>
+    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/preview-en.png" alt="Preview: HTML with picked-up cells color-coded"></td>
   </tr>
   <tr>
     <td align="center"><sub>Input — a form with inconsistent notation, spaces, and junk</sub></td>
@@ -338,7 +338,7 @@ chozu is currently alpha (0.x). During 0.x, the config TOML format and CLI
 options may change. Changes are recorded in
 [CHANGELOG.md](https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md)
 (in Japanese). For production use, pin the version you install
-(for example `pip install "chozu==0.25.2"`).
+(for example `pip install "chozu==0.25.3"`).
 
 ## Reporting bugs and requests
 

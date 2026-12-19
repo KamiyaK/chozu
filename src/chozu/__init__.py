@@ -78,7 +78,7 @@ from chozu.core import (
     summarize_ngs,
 )
 
-__version__ = "0.25.2"
+__version__ = "0.25.3"
 
 __all__ = [
     "i18n", "text_normalize", "trace_json",
