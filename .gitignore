@@ -33,3 +33,7 @@ output/
 Thumbs.db
 .vscode/
 .idea/
+
+# 作業中に出したトレース(コミットしない)
+/trace.json
+/trace.jsonl

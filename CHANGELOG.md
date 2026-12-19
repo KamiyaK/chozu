@@ -13,121 +13,77 @@
 
 ## [Unreleased]
 
-### 追加(Issue の受け付け)
-- `chozu report`: Issue に貼る報告を出す(chozu・Python・python-calamine の版、OS、帳票の形式とシート数、
-  1904年日付システムかどうか、check の指摘コードの件数、NG・UNUSED・値の申告の件数)。セルの値・シート名・ファイル名・
-  設定の中身・項目名は出さない(項目名は `--rules` のときだけ)
-- Issue の様式(不具合・要望、日英併記)、`SUPPORT.md`(よくある勘違い)、`CODE_OF_CONDUCT.md`(Contributor Covenant 2.1)
+## [0.25.3] - 2026-12-20
 
-### ドキュメント(直し漏れ)
-- USER_GUIDE: `mode = "format"` の警告の表を、値の申告(#26)と色・配置の扱い(#29)に合わせた。
-  `check` の正規表現の警告、読める形式(xls / ods)、`mode = "format"` の旧表現を直した。
-  extract の表から `--suggest`(preview だけのオプション)を外し、`--format` / `--fail-on` を追加。preview の表に `--suggest` / `--lang`
-- AGENT_REFERENCE: `when` が比べる値の定義、range と結合セル、`"F"` と `max_row` / `max_col`、§5 の preview `--lang` と try の `--mark` など
-- `tests/test_docs_consistency.py`: 文書と実装の突き合わせ(CLI オプション、値の申告の種類、check のコード、古い表現)
-- AGENT_REFERENCE の冒頭に、作業ごとに先に読む節の案内(設定づくりは §9 → §3 → §10)
-- USER_GUIDE: check / formats / dump / try / diff にもオプション表を追加し、突き合わせテストの対象に含めた。
-  `column` / `output_columns` の翻訳の説明、正規表現の例をそろえた。README(日英)に「`幅` は `幅公差` にも当たるので `幅$`」を追加
+**このリリースの要点: 黙って通さなくなりました。** 値を取り出すときの変換や劣化(日付への変換、
+書式を再現できなかった、など)を「値の申告」として、NG とは別に知らせます。今まで気づけなかった
+劣化や曖昧さが、ログ・実行結果の JSON・トレース・プレビュー(紫の三角)に出ます。
 
-### 変更(出力が変わる)
-- `mode = "format"`: 色・配置・ロケールだけの指定(`[Red]`、`_ `、`*-`、`[$-411]`)を取り除いてから書式を判定する。
-  `0.0_ ` の `10` は `10.0`、`[Red]#,##0` の `1234` は `1,234` と、Excel の表示どおりに出る(以前は素の値で
-  `format-not-applied` を申告していた)。`0_ ` のような整数丸めだけの書式は従来どおり素の値。
-  実帳票 1892 シートで対象は 24 セル
+### 出力が変わるもの(下流で文字列として比べている場合は確認してください)
 
-### 修正(申告の正確さ)
-- 1904年日付システムのブック: 日付の書式が無い数値を `mode = "date"` で日付にするとき、1904-01-01 を基準にする
-  (以前は1900年基準で、4年ずれていた)。`date-serial-1900` は出さない。`chozu formats` も同じ
-- 書式の1つ目のセクションが `0` だけ(`0;-0;"-"` など)でも、負の値・0 のときに `format-partial` を出す
+| 何が | 以前 | 0.25.3 |
+|---|---|---|
+| 真偽値のセル | `True` / `False` | `TRUE` / `FALSE`(Excel の表示どおり) |
+| 配置・色の指定がある書式(`mode = "format"`) | `0.0_ ` の 10 → `10` | `10.0`(Excel の表示どおり。`[Red]#,##0` の 1234 → `1,234`) |
+| 1904年日付システムのブックで、日付の書式が無い数値(`mode = "date"`) | 1900年基準(約4年ずれる) | 1904-01-01 基準 |
+| `mode = "date"` で日付にできない値(負・巨大な数、TRUE/FALSE) | 変な日付や数字 | 空(必須なら NG2、任意なら NG12)+ 申告 |
 
-### ドキュメント
-- 英語版 README(`README.en.md`)を追加。PyPI のページは英語版にし、日本語版と相互にリンクする
-- AI に設定づくりを頼むときの依頼文を追加(`docs/ai_request_template.md` / `.en.md`)。README からリンクする。
-  欄は質問の形で、【必須】は帳票の種類とサンプルの2つだけ(【任意】は空なら AI が判断)。手順に `dump --list` と、
-  シートが多いときは代表を見ることを追加。返してほしいものにプレビュー HTML の保存先
-- 日本語 README に「値の申告」の項目を追加
-
-### 追加(書式の申告)
-- 値の申告に `format-not-applied`(`mode = "format"` で再現できない書式なので素の値を出した:指数・分数・条件付き、
-  リテラルの無い通貨記号・色・配置指定)と `format-partial`(一部だけ再現した:引用されていない通貨記号や `[$¥-411]`、
-  2つ目の数値が落ちた/負の値なのに負の数用のセクションを使わなかった など)を追加。`note` に元の書式。
-  ログ・実行結果の JSON・トレース・プレビューに出る。出力する値は変わらない
-- 再現するかどうかの判断を `core.format_plan()` の1か所にまとめた(`should_apply_format()` はその結果を返す)
-- 申告の対象になる書式も読み取り時に残すようにしたので、`dump --formats` の `fmt` に出る書式が増える
-- `tools/count_format_notices.py`: 実帳票で書式の申告が何件出るかを数える調査用スクリプト(パッケージには含めない)
-- `tools/count_range_overflow.py`: 終わりの行を数字で決めた `range` の直下に何が続くかを数える調査用スクリプト。
-  件数だけを出し、値・名前は出さない(パッケージには含めない)
-
-### 互換性のある変更(出力が変わる)
-- 真偽値のセルを Excel の表示どおり `TRUE` / `FALSE` で出力する(以前は `True` / `False`)。
-  CSV・NG CSV・トレース・プレビュー・`dump` で共通。文字列セルの `"TRUE"` と同じ見た目になる。
-  `mark` / `when` / `value_replacements` で `True` / `False` と書いていた設定は `TRUE` / `FALSE` に直す必要がある
-
-### 変更(formats)
-- `chozu formats`: 日付・時刻の書式の例(`current`)を、抽出が実際に出す値にした(`46113` → `2026-04-01`、
-  日付時刻・時刻・経過時間も同様。1904年日付システムにも対応)。`samples` / `raw` はシリアル値のまま。
-  日付にできない例は、値の申告と同じ種別名を `notices` に添える。分類に「日付時刻書式」「経過時間書式」を追加し、
-  和暦の理由文を今の抽出結果に合わせた。日付の行も `changes` が真になるため、`formatted_cells` の件数が増える
-
-### Changed
-- `init`: whitespace inside labels becomes `\s*`; headers with stray spaces are written without them plus `header_match = "ignore_space"`; symbol-only or value-like labels (`★`, `?`, `P-01`) are emitted as commented-out low-priority rules.
-- AGENT_REFERENCE: fixed the stale `mode = "date"` gotcha (now points to value notices); decision cards offer only options chozu can do; UNUSED stays reported unless the human calls a group noise; updated the `init` notes.
+- 真偽値の変更に合わせて、`mark` / `when` / `value_replacements` に `True` / `False` と書いていた設定は
+  `TRUE` / `FALSE` に直してください。
+- 配置・色の変更の対象は、実帳票 1892 シートで 24 セルでした。`0_ ` のような整数丸めだけの書式は従来どおり素の値です。
 
 ### 追加
+- **値の申告**: 種類は `date-from-number` / `date-serial-1900` / `date-unconvertible` / `date-bool` /
+  `date-time-only` / `format-date` / `format-unavailable` / `format-not-applied` / `format-partial`。
+  ログにはルールと種類ごとに1行(件数つき)、実行結果の JSON(`coverage.notices` / `totals.notices`)と
+  トレース(`rules[].notices`)に件数と対象のセル。書式の申告では `note` に元の書式
+- **プレビューに値の申告を表示**: 申告のあるセルの右上に紫の三角。マウスを乗せると種別・説明・元の値→出した値・補足。
+  サイドバー・セクション・ルールの行に件数、件数のタグをクリックすると該当セルへ順に移動。
+  `chozu preview --notices` / `which="notices"` / GUI の「値の申告」で、申告のあるシートだけを出せる
+  (抽出結果の `notice_sheets`)
+- **`chozu report`**: Issue に貼る報告を出す(版・OS・帳票の形式とシート数・1904年日付システムかどうか・
+  check の指摘コードの件数・NG / UNUSED / 値の申告の件数)。セルの値・シート名・ファイル名・設定の中身・
+  項目名は出さない(項目名は `--rules` のときだけ)。`-o report.md` で UTF-8 のファイルに出す。
+  失敗しても例外の種類だけを報告に収める
+- **Issue の受け付け**: Issue の様式(不具合・要望、日英併記)、`SUPPORT.md`(よくある勘違い)、
+  `CODE_OF_CONDUCT.md`(Contributor Covenant 2.1)
 - プロファイルのキー `header_match`。`"ignore_space"` にすると、`section_headers` の照合で途中の空白類
   (半角・全角の空白、タブ、セル内改行)をすべて消してから比べる。既定の `"exact"` では今までと同じ。
-  同梱の realistic_sample はこれを使い、12個の見出しがすべて見つかるようになった(以前は11個を
-  `scan_missing_sections` で救済していた)
-- プレビューHTMLに値の申告を表示。申告のあるセルの右上に紫の三角を付け、マウスを乗せると
-  種別・説明・元の値→出した値・補足を出す(同じセルの申告は全部)。サイドバーに合計と種別ごとの件数、
-  セクションとルールの行に件数を出し、件数のタグをクリックすると該当セルへ順に移動する
-- `chozu preview --notices` / `which="notices"`: 値の申告のあるシートだけを出す
-
-### ドキュメント
-- AGENT_REFERENCE: AI が設定を作るときの「人への引き渡し」を追加(取得元セルの表は値をそのまま写す、
-  意味の判断は判断カードで最大5件程度、答えが来るまでは仮定を TOML コメントとカードの両方に残す)。
-  あわせて、range の値は前後の空白も整えないこと、数値の範囲の終わりを超えた行は黙って欠けること、
-  value_replacements は正規化前の値に当たること、見出しが見つからないと見出しのセルが UNUSED に出ること、
-  init の雛形の既知の弱点、文字列の日付は解釈しないことを追記
-
-### 追加
-- **値の申告**: 値を取り出すときに黙って通してはいけないことを、NG とは別に申告するようにした。
-  ログにはルールと種類ごとに1行(件数つき)、実行結果の JSON(`coverage.notices` / `totals.notices`)と
-  トレース(`rules[].notices`)に件数と対象のセルを出す。種類は `date-from-number` / `date-serial-1900` /
-  `date-unconvertible` / `date-bool` / `date-time-only` / `format-date` / `format-unavailable`
-- AGENT_REFERENCE に設定のキーがすべて載っているかを確かめるテスト
+  同梱の realistic_sample はこれを使い、12個の見出しがすべて見つかるようになった
+- ログ・エラーメッセージ・`--help`・`check` の指摘・各コマンドの結果表示を**英語**でも出せるようにした。
+  どのコマンドでも `--lang ja/en` が使え、省略時は環境変数 `CHOZU_LANG`、それも無ければ OS の言語に合わせる。
+  CSV の見出しとプレビューは、`--lang` か `CHOZU_LANG` で明示しない限り日本語のまま
+- 同梱サンプルに、現場の帳票に近い `examples/realistic_sample.xlsx` と設定 `realistic_sample.toml`、
+  作り直し用の `make_realistic_sample.py`、`examples/README.md` を追加
+- 調査用スクリプト(パッケージには含めない): `tools/count_format_notices.py`(書式の申告の件数)、
+  `tools/count_range_overflow.py`(終わりの行を数字で決めた `range` の直下に何が続くか)。どちらも件数だけを出す
 
 ### 変更
-- `mode = "date"` で日付として表せない値(負・巨大な数値、TRUE/FALSE)は、変な日付や数字の列を
-  出さずに**空にする**(必須なら NG2、任意なら NG12)。日付の書式が付いていない数値は、これまでどおり
-  変換するが申告する
-- 日付・時刻の書式に `mode = "format"` を使ったときの警告を、実際の出力(日付の形)に合わせた。
-  ルールと書式の組ごとではなく、ルールごとに件数をまとめて出す
-- AGENT_REFERENCE: `schema_version` が無いときは警告で v4 扱い、という実際の動作に記述を合わせた
-
-### ドキュメント
-- USER_GUIDE に「対応状況と既知の制限」を追加(形式 × 機能の表、`mode = "format"` が再現する範囲と
-  しない範囲、警告や NG が出ない既知のケース)。古くなっていた表示形式の説明(v3 の書き方を含む)と、
-  `chozu formats` の分類の説明を、今の実装に合わせた
-- AGENT_REFERENCE にも同じ内容(再現しない書式の表、警告が出ないケース)を追記
+- `chozu init`: ラベルの途中の空白を `\s*` にする。見出しの途中に空白がある帳票では、空白を除いた見出しと
+  `header_match = "ignore_space"` を出す。記号だけ・値に見えるラベル(`★`、`?`、`P-01` など)は、
+  理由を添えてコメントアウトしたルールとして出す
+- `mode = "format"`: 再現するかどうかの判断を `core.format_plan()` の1か所にまとめた。
+  色・配置・ロケールだけの指定は取り除いてから判定する。申告の対象になる書式も読み取り時に残すので、
+  `dump --formats` の `fmt` に出る書式が増える
+- 日付・時刻の書式に `mode = "format"` を使ったときの警告を、実際の出力(日付の形)に合わせ、ルールごとに件数でまとめた
+- `chozu formats`: 日付・時刻の書式の例(`current`)を、抽出が実際に出す値にした(`46113` → `2026-04-01`、
+  日付時刻・時刻・経過時間も同様、1904年日付システムにも対応)。`samples` / `raw` はシリアル値のまま。
+  日付にできない例は、値の申告と同じ種別名を `notices` に添える。分類に「日付時刻書式」「経過時間書式」を追加。
+  日付の行も `changes` が真になるため、`formatted_cells` の件数が増える。色・配置だけが付いた数値書式は「再現する書式」(`literal`)に分類する
 
 ### 修正
+- 1904年日付システムのブックで `date-serial-1900` を出さない(抽出・`chozu formats` とも)
+- 書式の1つ目のセクションが `0` だけ(`0;-0;"-"` など)でも、負の値・0 のときに `format-partial` を出す
 - 英語表示の細部(`formats` の理由のかっこの前の空白、`try` などの単数・複数)
 
-### 追加
-- ログ・エラーメッセージ・`--help`・`check` の指摘・各コマンドの結果表示を英語でも出せるようにした。
-  どのコマンドでも `--lang ja/en` が使え、省略時は環境変数 `CHOZU_LANG`、それも無ければOSの言語
-  (日本語なら日本語、それ以外は英語)に合わせる
-- CSVの見出しとプレビュー画面は、`--lang` か `CHOZU_LANG` で明示しない限り日本語のまま
-  (動かした環境で出力ファイルの中身が変わらないように)
-- 英訳は `chozu/i18n/messages/en.toml`(日本語の原文をキーにする方式)
-
-### 追加
-- 同梱サンプルに、現場の帳票に近い `examples/realistic_sample.xlsx` と設定 `realistic_sample.toml`、作り直し用の `make_realistic_sample.py` を追加。README のスクリーンショットと同じサンプル
-- `examples/README.md`(サンプルの説明と、出るはずのNG一覧)
-
 ### ドキュメント
-- README のクイックスタートを、現場風サンプルを使う手順に変更
+- **英語版 README**(`README.en.md`)。PyPI のページは英語版にし、日本語版と相互にリンクする。スクリーンショットを日英それぞれの画面で撮り直した
+- **AI に設定づくりを頼むときの依頼文**(`docs/ai_request_template.md` / `.en.md`)。欄は質問の形で、【必須】は帳票の種類とサンプルの2つだけ
+- AGENT_REFERENCE: 冒頭に作業ごとに先に読む節の案内、AI が設定を作るときの「人への引き渡し」(判断カードは chozu でできる選択肢だけ、
+  UNUSED は人がノイズと答えるまで残す、「〇〇で始まるシートだけ」は `skip_sheets` に今ある他のシートを並べる形になり、
+  後から増えた読まないはずのシートは NG / UNUSED として出る)、`when` が比べる値の定義、range と結合セル、`"F"` と `max_row` / `max_col` など
+- USER_GUIDE: 「対応状況と既知の制限」、全コマンドのオプション表、`mode = "format"` の警告の表を今の実装に合わせた
+- `tests/test_docs_consistency.py`: 文書と実装の突き合わせ(CLI オプション、値の申告の種類、check のコード、古い表現)
 
 ## [0.25.2] - 2026-12-08
 
