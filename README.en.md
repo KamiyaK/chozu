@@ -110,7 +110,9 @@ Extraction works by **landmarks**. A value is specified by a regular
 expression matching a label plus a relative offset from it, as in "the cell
 two columns to the right of the label `幅` (width)". Patterns are matched
 from the start of the cell text, so `ばね幅` (spring width) in the diagram
-below does not match `幅`. Because no cell addresses are hard-coded, one
+below does not match `幅`. The reverse does happen: `幅` also matches a cell
+that continues, such as `幅公差` (width tolerance), so anchor it as `幅$`
+(`chozu check` warns about this). Because no cell addresses are hard-coded, one
 config can cover form variants that drift slightly across years and product
 lines.
 

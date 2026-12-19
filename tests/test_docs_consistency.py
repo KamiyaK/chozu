@@ -61,6 +61,11 @@ _GUIDE_SECTIONS = {
     "extract": "### 3.1 `extract`",
     "preview": "### 3.2 `preview`",
     "init": "### 3.3 `init`",
+    "check": "### 3.4 `check`",
+    "formats": "### 3.4b `formats`",
+    "dump": "#### `dump`",
+    "try": "#### `try`",
+    "diff": "#### `diff`",
 }
 
 #: USER_GUIDE の表に載せないもの(理由つき)
@@ -88,8 +93,11 @@ def _guide_table(cmd: str) -> set:
     heading = _GUIDE_SECTIONS[cmd]
     start = GUIDE.find(heading)
     assert start >= 0, f"USER_GUIDE に見出し {heading!r} がありません"
-    nxt = GUIDE.find("\n### ", start + 1)
-    sec = GUIDE[start: nxt if nxt > 0 else len(GUIDE)]
+    level = heading.split(" ", 1)[0]          # ### か ####
+    nxt = min((i for i in (GUIDE.find("\n### ", start + 1),
+                            GUIDE.find("\n" + level + " ", start + 1)) if i > 0),
+              default=len(GUIDE))
+    sec = GUIDE[start:nxt]
     m = re.search(r"\| オプション \|.*?\n((?:\|.*\n)+)", sec)
     assert m, f"{heading} の節にオプション表がありません"
     opts = set()

@@ -1195,7 +1195,7 @@ are written without them, with `header_match = "ignore_space"`; labels that are 
 guesses the value cell (right, else below) and names fields `field_NN`: check each rule in
 the preview and rename it.
 
-Strings are never parsed as dates: `mode = "date"` on a cell holding `２０２6／4／3`
+Strings are never parsed as dates: `mode = "date"` on a cell holding `２０２6／4／3` (mixed full/half-width, as written in the sample)
 outputs it as written, with no notice. Normalizing such values is for the next stage.
 
 ---
