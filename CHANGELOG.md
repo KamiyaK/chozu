@@ -55,6 +55,8 @@
 - 再現するかどうかの判断を `core.format_plan()` の1か所にまとめた(`should_apply_format()` はその結果を返す)
 - 申告の対象になる書式も読み取り時に残すようにしたので、`dump --formats` の `fmt` に出る書式が増える
 - `tools/count_format_notices.py`: 実帳票で書式の申告が何件出るかを数える調査用スクリプト(パッケージには含めない)
+- `tools/count_range_overflow.py`: 終わりの行を数字で決めた `range` の直下に何が続くかを数える調査用スクリプト。
+  件数だけを出し、値・名前は出さない(パッケージには含めない)
 
 ### 互換性のある変更(出力が変わる)
 - 真偽値のセルを Excel の表示どおり `TRUE` / `FALSE` で出力する(以前は `True` / `False`)。
