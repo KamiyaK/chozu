@@ -10,6 +10,14 @@ a copy found elsewhere: flags and JSON keys below are only guaranteed for that v
 
 Version: 0.25.2 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
 
+**Reading order by task** (read these first; the rest is reference to look up):
+
+| Task | Read first |
+|---|---|
+| Draft or fix a config for a human | §9 (workflow, decision cards, hand-off) → §3 (schema) → §10 (gotchas) |
+| Diagnose NG / UNUSED on an existing config | §2 → §8 → §6.4 (value notices) |
+| Drive chozu from code or another tool | §5 (CLI) → §6 (JSON) → §7 (Python API) |
+
 ---
 
 ## 1. WHAT IT DOES
