@@ -182,6 +182,10 @@ landmark at A1, at = [1, 1, 3, 2]  →  rows 2..4, columns B..C
 - With `dRow_end = "F"` the range also **stops before the first later row that holds another
   rule's landmark** (same section). Without this an open range would swallow the following
   items. A numeric `dRow_end` is taken literally.
+- Merged cells: the value lives only in the merged block's top-left cell. A range picks it up
+  only if that top-left cell is inside the range; the rest of the block reads as empty.
+- `"F"` never goes past `max_row` / `max_col`: cells outside them are not read at all
+  (neither extracted nor UNUSED).
 - Join order is **row-major**: within a row, cells are concatenated left to right with
   **no separator**; rows are joined with `sep`. Rows with no value contribute nothing
   (no empty segment, no trailing `sep`).
@@ -437,6 +441,11 @@ The real defect is upstream: the trigger rule itself is NG. **Fix the trigger fi
 Conditions resolve after all rules are evaluated (I4), so the trigger may live in **any**
 section, including a later one.
 
+The compared value is the trigger rule's **adopted output value**: after `cleanup` and
+`value_replacements` (a `range` value gets no cleanup), and **without** `text_normalize`
+(that is only for matching landmarks). A full-width `Ａ` in the cell does not equal
+`equals = "A"`; unify it with `value_replacements`, or write `equals` as the cell shows it.
+
 ### 4.2 Composition (AND / OR / NOT)
 
 ```toml
@@ -477,10 +486,13 @@ chozu extract <xlsx|glob> <PROFILE> [--toml PATH] [--out-dir DIR] [--tag NAME]
 chozu preview <xlsx> <PROFILE> [--toml PATH] [--sheet NAME]
               [--all|--ng|--unused|--ng-unused|--notices] [-o OUT] [--out-dir DIR]
               [--format html|json|jsonl] [--indent] [--suggest] [--workers N]
+              [--lang ja|en]
 chozu check   <toml> [--format text|json] [--indent] [--resolve PROFILE]
 chozu dump    <xlsx> [PROFILE] [--toml PATH] [--sheet NAME]... [--rows A-B]
               [--list] [--formats] [--normalize NAME] [-o OUT]
 chozu try     <xlsx> [PROFILE] [--toml PATH] --rule '<inline table>'
+              (or --mark RE --at OFFSETS [--mode M] [--occ N] instead of --rule)
+              [--normalize NAME]
               [--section N|NAME] [--replace RULE_NAME] [--sheet NAME]...
               [--all-sheets] [--limit N] [--format text|json]
 chozu diff    <old_ng.csv> <new_ng.csv> [--format text|json] [--limit N] [--all]
