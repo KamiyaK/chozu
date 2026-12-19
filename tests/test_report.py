@@ -63,7 +63,8 @@ def test_environment_only(capsys):
 def test_profile_required_when_several(tmp_path):
     toml = tmp_path / "two.toml"
     toml.write_text(TOML.read_text(encoding="utf-8")
-                    + "\n[OTHER]\nsection_headers = []\nrules = [[]]\n", encoding="utf-8")
+                    + '\n[OTHER]\nsection_headers = [["1.A", 1]]\nrules = [[], []]\n',
+                    encoding="utf-8")
     rep = report.build_report(XLSX, None, toml)
     assert rep["extraction"] == {"skipped": "profile"}
 
@@ -121,3 +122,59 @@ def test_out_file_is_utf8(capsys, tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "### chozu report" in text
     assert "含まれていません" in text and "This report contains no" in text
+
+
+@pytest.mark.parametrize("case", ["broken-toml", "wrong-profile", "missing-xlsx",
+                                  "missing-toml"])
+def test_failures_stay_inside_the_report(capsys, tmp_path, case):
+    """よくある失敗でも、トレースバック(パスが入る)を出さず、報告に収める。"""
+    xlsx, toml, args = str(XLSX), str(TOML), []
+    if case == "broken-toml":
+        bad = tmp_path / "secret_cfg.toml"
+        bad.write_text("broken = [", encoding="utf-8")
+        toml = str(bad)
+    elif case == "wrong-profile":
+        args = ["NOPE"]
+    elif case == "missing-xlsx":
+        xlsx = str(tmp_path / "secret_book.xlsx")
+    else:
+        toml = str(tmp_path / "secret_cfg.toml")
+    assert cli.main(["report", xlsx, *args, "--toml", toml]) == 0
+    cap = capsys.readouterr()
+    both = cap.out + cap.err
+    assert "Traceback" not in both
+    for w in ("secret_cfg", "secret_book", str(tmp_path)):
+        assert w not in both, w
+    assert "### chozu report" in cap.out
+
+
+def test_hint_when_arguments_missing(capsys):
+    _run(capsys)  # 引数なし
+    # _run が読み終えているので、もう一度実行して標準エラーを見る
+    assert cli.main(["report"]) == 0
+    assert "--toml" in capsys.readouterr().err
+
+
+def test_parallel_extraction_leaks_nothing(capfd, tmp_path):
+    """シートが多いと並列で抽出する。子プロセスからも何も漏れないこと。"""
+    from openpyxl import Workbook
+    wb = Workbook()
+    for i in range(70):
+        ws = wb.active if i == 0 else wb.create_sheet()
+        ws.title = f"秘密{i:02d}"
+        ws["A1"] = "1.仕様"
+        ws["A2"], ws["B2"] = "納期", 46113
+    xlsx = tmp_path / "many.xlsx"
+    wb.save(xlsx)
+    toml = tmp_path / "c.toml"
+    toml.write_text('''[ini]
+schema_version = 4
+[T]
+section_headers = [["1.仕様", 1]]
+rules = [[], [ { mark = "納期", at = [0, 1], name = "secret_due", mode = "date" } ]]
+''', encoding="utf-8")
+    assert cli.main(["report", str(xlsx), "--toml", str(toml)]) == 0
+    cap = capfd.readouterr()        # 子プロセスの出力も拾うため fd ごと見る
+    assert "date-from-number 70" in cap.out
+    for w in ("秘密", "secret_due", "46113"):
+        assert w not in cap.out + cap.err, w

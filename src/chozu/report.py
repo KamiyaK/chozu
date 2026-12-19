@@ -64,7 +64,10 @@ def workbook_shape(path: Path) -> dict:
 def config_shape(toml: Path) -> dict:
     """check の件数と指摘コード(文言は出さない。文言には名前が入るため)。"""
     from chozu.check import check_report
-    rec = check_report(toml)
+    try:
+        rec = check_report(toml)
+    except Exception as e:      # 読めないこと自体が報告の中身
+        return {"error": type(e).__name__}
     codes = Counter(m.get("code") or "(no code)" for m in rec["messages"])
     out = {"errors": rec["errors"], "warnings": rec["warnings"],
            "codes": dict(sorted(codes.items()))}
@@ -86,7 +89,7 @@ def extraction_shape(xlsx: Path, profile: str, toml: Path,
     # シート名は出さない。
     print(tr("{n} シートを読んでいます。シート数が多いと時間がかかります。", n=n),
           file=sys.stderr, flush=True)
-    res = core.extract_workbook(xlsx, profile, toml_path=toml, workers=1)
+    res = core.extract_workbook(xlsx, profile, toml_path=toml)
     ng = summary.ng_dict(res.ngs)
     cov = res.coverage
     notices: Counter = Counter()
@@ -124,19 +127,22 @@ def build_report(xlsx: Optional[Path], profile: Optional[str],
     if toml is not None:
         rep["config"] = config_shape(toml)
     if xlsx is not None and toml is not None:
-        if profile is None:
-            names = core.list_profiles(toml)
-            if len(names) == 1:
-                profile = names[0]
-        if profile is None:
-            rep["extraction"] = {"skipped": "profile"}
-        elif rep["config"]["errors"]:
-            rep["extraction"] = {"skipped": "config-errors"}
-        else:
-            try:
+        # どんな失敗でも、トレースバック(ファイルのパスが入る)を画面に出さず、
+        # 例外の種類だけを報告に収める。失敗したこと自体が報告の中身になる。
+        try:
+            if "error" in rep["config"] or rep["config"].get("errors"):
+                rep["extraction"] = {"skipped": "config-errors"}
+                return rep
+            if profile is None:
+                names = core.list_profiles(toml)
+                if len(names) == 1:
+                    profile = names[0]
+            if profile is None:
+                rep["extraction"] = {"skipped": "profile"}
+            else:
                 rep["extraction"] = extraction_shape(xlsx, profile, toml, with_rules)
-            except chozu.ChozuError as e:
-                rep["extraction"] = {"error": type(e).__name__}
+        except Exception as e:
+            rep["extraction"] = {"error": type(e).__name__}
     return rep
 
 
@@ -166,7 +172,10 @@ def render_markdown(rep: dict) -> str:
             rows += [("sheets", wb["sheets"]), ("1904 date system", wb["date1904"])]
         lines += _table(rows)
     cfg = rep.get("config")
-    if cfg:
+    if cfg and "error" in cfg:
+        lines += ["", "**Config (`chozu check`)**", ""]
+        lines += _table([("error", cfg["error"])])
+    elif cfg:
         lines += ["", "**Config (`chozu check`)**", ""]
         rows = [("errors", cfg["errors"]), ("warnings", cfg["warnings"]),
                 ("codes", _counts(cfg["codes"]))]
@@ -224,6 +233,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     xlsx = Path(args.xlsx) if args.xlsx else None
     toml = Path(args.toml) if args.toml else None
+    if xlsx is None or toml is None:
+        print(tr("帳票と設定を付けると、NG や値の申告の件数まで出ます: "
+                 "chozu report 帳票.xlsx --toml 設定.toml -o report.md"), file=sys.stderr)
     rep = build_report(xlsx, args.profile, toml, with_rules=args.rules)
     if args.format == "json":
         from chozu import trace_json
