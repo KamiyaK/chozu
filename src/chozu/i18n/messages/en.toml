@@ -1462,3 +1462,7 @@ text = "output file (UTF-8); paste its content into the issue"
 [[m]]
 ja = "{path} に書きました。この中身を Issue に貼ってください。"
 text = "Wrote {path}. Paste its content into the issue."
+
+[[m]]
+ja = "帳票と設定を付けると、NG や値の申告の件数まで出ます: chozu report 帳票.xlsx --toml 設定.toml -o report.md"
+text = "Add a workbook and a config to include NG and value-notice counts: chozu report your.xlsx --toml your.toml -o report.md"
