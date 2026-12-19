@@ -1,0 +1,25 @@
+name: 要望 / Feature request
+description: こうなると助かる、という提案 / Ideas that would help
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        日本語でも英語でも書けます。You can write in Japanese or English.
+        返事や対応の時期は約束できません([SUPPORT.md](https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md))。
+        No response time is promised.
+  - type: textarea
+    id: problem
+    attributes:
+      label: どんな帳票で困っていますか / What kind of form gives you trouble?
+      description: 値は差し替えて書いてください / Please replace any confidential values
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: 今はどうしていますか / How do you handle it now?
+  - type: textarea
+    id: idea
+    attributes:
+      label: こうなると助かる、という形 / What would help?

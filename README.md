@@ -295,6 +295,14 @@ chozu の動作には使っていません。抽出は完全にルールベー�
 業務で使うときは、バージョンを固定してインストールしてください
 (例: `pip install "chozu==0.25.2"`)。
 
+## 不具合の報告・要望
+
+GitHub の Issue にお願いします。`chozu report 帳票.xlsx --toml 設定.toml` の出力を
+貼ってもらえると、原因の見当が付けやすくなります(セルの値・シート名・ファイル名・
+設定の中身・項目名は含まれません)。返事や修正の時期は約束できません。詳しくは
+[SUPPORT.md](https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md) と
+[行動規範](https://github.com/KamiyaK/chozu/blob/main/CODE_OF_CONDUCT.md)を見てください。
+
 ## ライセンス
 
 MIT License. 詳細は [LICENSE](https://github.com/KamiyaK/chozu/blob/main/LICENSE) を参照。

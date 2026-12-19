@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: よくある勘違い / Common misunderstandings
+    url: https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md#よくある勘違い--common-misunderstandings
+    about: 不具合に見えて実は正常な動作の一覧です / Things that look like bugs but work as intended
+  - name: 対応状況と既知の制限 / Known limitations
+    url: https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#対応状況と既知の制限
+    about: chozu ができること・できないこと / What chozu can and cannot do
