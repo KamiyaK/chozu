@@ -1163,7 +1163,10 @@ result — do not loosen a rule to make it disappear. Use `required = false`,
    UNUSED by **group** (title, symbols, notes), not cell by cell. **Offer only options chozu
    can do** (one rule = one column; no splitting a list into several columns, no value
    conversion). Something chozu cannot do goes in a separate "feature request" note, not
-   in a card. Each card:
+   in a card. Sheet selection is by `skip_sheets` (exact names) only: "only sheets whose
+   name starts with 仕様" becomes `skip_sheets` listing today's other sheets. A sheet added
+   later that should be skipped is then read and shows up as NG/UNUSED (noticed, not
+   silent); say so to the human. Each card:
 
    ```
    Q1. <question>
