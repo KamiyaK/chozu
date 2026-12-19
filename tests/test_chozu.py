@@ -4698,7 +4698,7 @@ def test_integer_rounding_format_is_not_applied(raw):
 @pytest.mark.parametrize("fmt", [
     'mm-dd-yy', 'yyyy"年"m"月"d"日";@', 'h:mm',      # 日付・時刻
     '0.00E+00', '# ?/?',                             # 指数・分数
-    '0.0_ ', '0_);\\(0\\)',                          # 配置指定
+    '0_);\\(0\\)',                                   # 配置指定を除くと "0" だけ
     '[<=999]000;[<=9999]000\\-00;000\\-0000',        # 条件付き
     '@', 'General',
 ])

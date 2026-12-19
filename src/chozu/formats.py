@@ -90,7 +90,8 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
     """書式を分類して (種別, 理由) を返す。
 
     種別:
-      literal   … 引用リテラルを含む。**現在すでに再現対象**
+      literal   … **現在すでに再現対象**(引用リテラル付き、または色・配置・
+                  ロケールだけの指定が付いた数値書式)
       numeric   … 数値トークンのみ。絞り込みを外せば正しく再現できる
       risky     … 解釈できないトークンを含む。外すと **誤変換になる**
       plain     … General など、整形しても素の値と同じ
@@ -109,7 +110,9 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
                 # 配置指定(_ *)やロケール指定([$-411])は値を変えないので、
                 # リテラル付きの書式なら core はそのまま再現している。
                 # ここを「非適用」と表示すると実際の挙動と食い違う。
-                return "literal", tr("リテラル + 数値トークン({label}は無視)", label=label)
+                if '"' in section or "\\" in section:
+                    return "literal", tr("リテラル + 数値トークン({label}は無視)", label=label)
+                return "literal", tr("数値トークン({label}は無視)", label=label)
             return "risky", tr("{label}({harm})", label=label, harm=harm)
 
     # 引用リテラルとエスケープ(\x)はどちらも「そのまま出る文字」。
@@ -124,7 +127,9 @@ def classify(fmt: Optional[str]) -> tuple[str, str]:
     if unknown_chars:
         if _reproduced(fmt):
             # [Red] のような色指定など。値は変えないので core は再現している。
-            return "literal", tr("リテラル + 数値トークン(色などの指定は無視)")
+            if has_literal:
+                return "literal", tr("リテラル + 数値トークン(色などの指定は無視)")
+            return "literal", tr("数値トークン(色などの指定は無視)")
         return "risky", tr("未知の記号 {v}", v=''.join(sorted(unknown_chars)))
     if has_literal:
         return "literal", tr("リテラル + 数値トークン")

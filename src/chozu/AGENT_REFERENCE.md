@@ -156,7 +156,8 @@ format IDs. NOT applied:
 | bare `0` (integer rounding would drop significant digits) | raw value (`211.2`) | none |
 | date / time / 和暦 | ISO form: `2026-04-01`, `12:00:00`, `2026-04-01 12:00:00` | notice `format-date` (§6.4) |
 | exponent, fraction, conditional (even with a quoted literal) | raw value | notice `format-not-applied` |
-| currency / color / alignment with no literal (`¥#,##0`, `[Red]#,##0`, `#,##0_ `) | raw value | notice `format-not-applied` |
+| unquoted currency with no literal (`¥#,##0`) | raw value | notice `format-not-applied` |
+| color / alignment / locale-only `[$-411]` (removed before judging: `[Red]#,##0`, `0.0_ `) | reproduced (`1,234`, `10.0`) | none |
 | General, `@`, no digit placeholder | raw value | none |
 | with a quoted literal: color / alignment / locale-only `[$-411]` dropped | `[Red]0"mm"`→`35mm` | none (meaning unchanged) |
 | with a quoted literal: unquoted currency, `[$¥-411]`, a 2nd number token dropped | partly reproduced (`¥#,##0"円"`→`1,235円`) | notice `format-partial` |
@@ -792,7 +793,7 @@ Not NG: the value may still be output. Logged once per (kind, rule) with the cou
 | `date-time-only` | `mode = "date"`, a time or duration cell | as read (`12:00:00`, `46113 days, 12:00:00`) |
 | `format-date` | `mode = "format"` on a date/time format | ISO form (`2026-04-01`); use `mode = "date"` |
 | `format-unavailable` | `mode = "format"` on a number, workbook without format info (`.xls`, `.ods`) | raw value |
-| `format-not-applied` | `mode = "format"` on a number, format chozu cannot reproduce (exponent, fraction, condition, currency / color / alignment without a literal); `note` = the format | raw value |
+| `format-not-applied` | `mode = "format"` on a number, format chozu cannot reproduce (exponent, fraction, condition, unquoted currency without a literal); `note` = the format | raw value |
 | `format-partial` | `mode = "format"` on a number, format reproduced in part: a leftover other than color / alignment / locale-only, or a negative / zero value whose own section was not used (also when the first section is a bare `0`); `note` = the format | partly reproduced value |
 
 An empty `value` with a `date-unconvertible` / `date-bool` notice means "there was a value,

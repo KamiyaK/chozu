@@ -1418,3 +1418,11 @@ text = 'Rule {rule!r}: the number format cannot be reproduced by mode="format" (
 [[m]]
 ja = 'ルール {rule!r}: mode="format" の表示形式を一部だけ再現しました({count}件)。通貨記号・負の数の括弧などが落ちています'
 text = 'Rule {rule!r}: the number format was reproduced only in part by mode="format" ({count} cells); currency symbols, negative parentheses, etc. were dropped'
+
+[[m]]
+ja = "数値トークン({label}は無視)"
+text = "number token ({label} ignored)"
+
+[[m]]
+ja = "数値トークン(色などの指定は無視)"
+text = "number token (color etc. ignored)"
