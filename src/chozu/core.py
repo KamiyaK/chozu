@@ -329,7 +329,7 @@ def format_plan(fmt: Optional[str]) -> "tuple[bool, Optional[str]]":
 
     申告(format-not-applied)するのは、値の見せ方を指定しているのに
     再現できない書式: 指数・分数・条件付き、未知の記号(引用されていない
-    通貨記号など)、色・配置の指定のせいで数値の書式まで再現できないもの。
+    通貨記号など)。色・配置・ロケールだけの指定は取り除いてから判定する。
     申告しないのは、General・@・"0" 単独(整数丸め)・数値の指定が無い書式と、
     日付・時刻の書式(こちらは format-date で別に申告する)。
     """
@@ -338,7 +338,10 @@ def format_plan(fmt: Optional[str]) -> "tuple[bool, Optional[str]]":
     if is_date_format(fmt):
         return False, None
     section = fmt.split(";")[0]
-    body = _FMT_TEXT_RE.sub("", section)
+    # 色・配置・ロケールだけの指定は、値の意味を変えないので取り除いてから
+    # 判定する([Red]#,##0 → #,##0、0.0_  → 0.0)。以前はこれらがあるだけで
+    # 書式全体を再現せず、0.0_  の 10 が「10.0」でなく「10」になっていた。
+    body = _FMT_HARMLESS_RE.sub("", _FMT_TEXT_RE.sub("", section))
     has_digits = re.search(r"[0#?]", body) is not None
     if _FMT_UNSAFE_RE.search(body):
         # リテラルが付いていても、数値部分が解釈できない書式は再現しない。
@@ -705,7 +708,7 @@ def format_number_ex(raw, fmt: Optional[str]) -> "tuple[str, Optional[str]]":
         elif len(token) == 2 and token.startswith("\\"):
             out.append(token[1])          # \× → ×、\1 → 1
         elif not number_done and re.search(r"[0#?]", token):
-            out.append(_render_number_token(raw, token))
+            out.append(_render_number_token(raw, _FMT_HARMLESS_RE.sub("", token)))
             number_done = True
             leftover.append(re.sub(r"[0#?.,%]", "", token))
         else:

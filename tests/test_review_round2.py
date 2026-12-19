@@ -474,7 +474,7 @@ def test_formats_kind_agrees_with_what_core_applies():
 @pytest.mark.parametrize("fmt, kind", [
     ('0.0"mm"_ ', "literal"),
     ('[$-411]0"個"', "literal"),
-    ('_ * #,##0_ ;_ * -#,##0_ ', "risky"),
+    ('_ * #,##0_ ;_ * -#,##0_ ', "literal"),   # 配置だけ → 取り除いて再現する
     ('0.00E+00"N"', "risky"),
     ('yyyy"年"m"月"d"日"', "risky"),
 ])
