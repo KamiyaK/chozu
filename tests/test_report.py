@@ -178,3 +178,15 @@ rules = [[], [ { mark = "納期", at = [0, 1], name = "secret_due", mode = "date
     assert "date-from-number 70" in cap.out
     for w in ("秘密", "secret_due", "46113"):
         assert w not in cap.out + cap.err, w
+
+
+def test_missing_files_are_named_as_such(capsys, tmp_path):
+    xlsx = tmp_path / "typo_book.xlsx"
+    toml = tmp_path / "typo_cfg.toml"
+    assert cli.main(["report", str(xlsx), "--toml", str(toml)]) == 0
+    cap = capsys.readouterr()
+    assert "| open error | not-found |" in cap.out
+    assert cap.out.count("not-found") == 2          # 帳票と設定の両方
+    assert "見つかりません" in cap.err or "not found" in cap.err
+    for w in ("typo_book", "typo_cfg", str(tmp_path)):
+        assert w not in cap.out + cap.err, w

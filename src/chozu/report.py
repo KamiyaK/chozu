@@ -51,6 +51,14 @@ def environment() -> dict:
 def workbook_shape(path: Path) -> dict:
     """形式・シート数・1904年日付システムかどうか(名前は出さない)。"""
     out: dict = {"format": path.suffix.lower().lstrip(".") or "?"}
+    # 打ち間違いはよくあるので、開けない理由のうち「無い」だけは分けて出す
+    # (パスは出さない)
+    if not path.exists():
+        out["error"] = "not-found"
+        return out
+    if path.is_dir():
+        out["error"] = "is-a-directory"
+        return out
     try:
         reader = core.WorkbookReader(path, need_formats=False)
         out["sheets"] = len(reader.sheet_names)
@@ -63,6 +71,8 @@ def workbook_shape(path: Path) -> dict:
 
 def config_shape(toml: Path) -> dict:
     """check の件数と指摘コード(文言は出さない。文言には名前が入るため)。"""
+    if not toml.exists():
+        return {"error": "not-found"}
     from chozu.check import check_report
     try:
         rec = check_report(toml)
@@ -233,6 +243,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     xlsx = Path(args.xlsx) if args.xlsx else None
     toml = Path(args.toml) if args.toml else None
+    for label, p in ((tr("帳票"), xlsx), (tr("設定"), toml)):
+        if p is not None and not p.exists():
+            print(tr("{what}のファイルが見つかりません。パスを確かめてください。", what=label),
+                  file=sys.stderr)
     if xlsx is None or toml is None:
         print(tr("帳票と設定を付けると、NG や値の申告の件数まで出ます: "
                  "chozu report 帳票.xlsx --toml 設定.toml -o report.md"), file=sys.stderr)
