@@ -204,8 +204,8 @@ landmark at A1, at = [1, 1, 3, 2]  →  rows 2..4, columns B..C
   `strip`. Tabs and full-width spaces around each cell's text stay in the output
   (`"\tP-01  /\u3000P-02"`). Tidying is for the next stage (e.g. Tenugui), not chozu.
 - Values are the original cell text (`mode="text"` rendering), not the normalized text.
-- A numeric `dRow_end` is a hard limit: rows beyond it are **dropped silently** (no NG, no
-  notice). For a list of varying length, set it to the largest count the form can have, and
+- A numeric `dRow_end` is a hard limit: rows beyond it are dropped. When the row right below
+  still has values, the value notice `range-truncated` is raised (§6.4). For a list of varying length, set it to the largest count the form can have, and
   ask the human for that number (§9). `"F"` avoids the limit, but in a section rescued by
   `scan_missing_sections` (§3.5) the range overlaps its neighbours and can pick up
   stray cells below the list — prefer a numeric end there.
@@ -823,6 +823,7 @@ Not NG: the value may still be output. Logged once per (kind, rule) with the cou
 | `format-unavailable` | `mode = "format"` on a number, workbook without format info (`.xls`, `.ods`) | raw value |
 | `format-not-applied` | `mode = "format"` on a number, format chozu cannot reproduce (exponent, fraction, condition, unquoted currency without a literal); `note` = the format | raw value |
 | `format-partial` | `mode = "format"` on a number, format reproduced in part: a leftover other than color / alignment / locale-only, or a negative / zero value whose own section was not used (also when the first section is a bare `0`); `note` = the format | partly reproduced value |
+| `range-truncated` | `mode = "range"` whose end row is a number (not `"F"`): the row right below the range, within its columns, still has values (not empty, not another rule's landmark or the next section header, not a total line). `note` = how many such rows follow (`+3`). Raised regardless of `when` | the range as read (rows below are lost) |
 
 An empty `value` with a `date-unconvertible` / `date-bool` notice means "there was a value,
 but it is not a date" — not "the cell was blank". Strings are never parsed as dates and

@@ -597,7 +597,8 @@ class ValueNotice(NamedTuple):
 #: ValueNotice.kind の一覧(表示順)。
 NOTICE_KINDS = ("date-from-number", "date-serial-1900", "date-unconvertible",
                 "date-bool", "date-time-only", "format-date",
-                "format-unavailable", "format-not-applied", "format-partial")
+                "format-unavailable", "format-not-applied", "format-partial",
+                "range-truncated")
 
 
 def _notice_message(kind: str, rule: str, count: int) -> str:
@@ -626,6 +627,9 @@ def _notice_message(kind: str, rule: str, count: int) -> str:
     if kind == "format-unavailable":
         return tr("ルール {rule!r}: このブックからは表示形式を読めないため、mode=\"format\" "
                   "の値を書式なしで出しました({count}件)", rule=rule, count=count)
+    if kind == "range-truncated":
+        return tr("ルール {rule!r}: 終わりの行を数字で決めた range の下に、まだ値の行が続いています"
+                  "({count}件)。範囲を広げるか \"F\" を検討してください", rule=rule, count=count)
     if kind == "format-not-applied":
         return tr("ルール {rule!r}: mode=\"format\" で再現できない表示形式(指数・分数・"
                   "条件付き・引用されていない通貨記号など)なので、素の値を出しました"
@@ -2522,6 +2526,48 @@ def text_shape(text) -> str:
         return "value"
     return "text"
 
+#: range の直下の行の分類(range-truncated の判定と、tools/count_range_overflow.py の集計で共有)
+_RANGE_TOTAL_RE = re.compile(r"^\s*(合計|小計|総計|計|total|subtotal|sum)\b", re.IGNORECASE)
+_RANGE_NUM_RE = re.compile(r"^[\s+\-]?[\d,]*\.?\d+(e[+\-]?\d+)?\s*$", re.IGNORECASE)
+RANGE_NEXT_KINDS = ("empty", "landmark", "total", "text", "number")
+#: このうち「取りこぼしの候補」として申告するもの
+RANGE_TRUNCATED_KINDS = ("text", "number")
+
+
+def classify_range_next(index: "SheetIndex", row: int, c0: int, c1: int,
+                        mark_rows) -> tuple[str, int]:
+    """数値で終わる range の次の行を分類し、(分類, 空でない行の続く数) を返す。
+
+    列は range の列の範囲(c0〜c1)だけを見る。
+      empty     何も無い
+      landmark  ほかのルールの目印、またはセクションの見出しの行(mark_rows)
+      total     「合計」「小計」「計」「total」「sum」などで始まるセルがある
+      number    上のどれでもなく、数値のセルだけ
+      text      上のどれでもなく、文字のセルがある
+    続く数は text / number のときだけ数える(空行か mark_rows で止まる。上限50)。
+    """
+    def cells(r):
+        out = []
+        for c, _norm in index.rows.get(r, ()):
+            if c0 <= c <= c1:
+                s = to_text(index.raw[(r, c)])
+                if is_valid_cell(s):
+                    out.append(s)
+        return out
+
+    vals = cells(row)
+    if not vals:
+        return "empty", 0
+    if row in mark_rows:
+        return "landmark", 0
+    if any(_RANGE_TOTAL_RE.match(v) for v in vals):
+        return "total", 0
+    kind = "number" if all(_RANGE_NUM_RE.match(v) for v in vals) else "text"
+    n = 0
+    while n < 50 and (row + n) not in mark_rows and cells(row + n):
+        n += 1
+    return kind, n
+
 
 def apply_rule_at(index: SheetIndex, rule: Rule,
                   lm_row: int, lm_col: int, section_end: int, debug: bool,
@@ -2617,9 +2663,20 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
                     used.add(norm)
             if row_parts:
                 parts.append("".join(row_parts))
-        if not parts:
+        value = sep.join(parts) if parts else None  # 行間のみ区切る
+        if (not open_rows and notices is not None and value is not None
+                and lm_row + dr1 < index.last_row):
+            # 終わりの行を数字で決めた範囲: 直下に明細の続きらしい行があれば
+            # 取りこぼしの候補として申告する(値が採れたときだけ。値が無ければ NG)。
+            # 次のセクションの見出し(section_end の次の行)も境界として扱う。
+            nxt = lm_row + dr1 + 1
+            marks = set(boundary_rows or ()) | {section_end + 1}
+            kind, n = classify_range_next(index, nxt, c0, c1, marks)
+            if kind in RANGE_TRUNCATED_KINDS:
+                notices.append(ValueNotice("range-truncated", rule.name, nxt, c0,
+                                           "", value, f"+{n}"))
+        if value is None:
             return None, cells
-        value = sep.join(parts)  # 行間のみ区切る(末尾に区切りを残さない)
         if debug:
             logger.debug("  %s: range=%r", rule.name, value)
         return value, cells
