@@ -53,3 +53,23 @@ def test_failures_stay_quiet(capfd, tmp_path, case):
     assert "Traceback" not in both
     for w in ("secret_book", "secret_cfg", str(tmp_path)):
         assert w not in both, w
+
+
+def _load(name):
+    s = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+@pytest.mark.parametrize("name,extra", [
+    ("count_range_overflow", ["--toml", str(TOML)]),
+    ("count_format_notices", []),
+])
+def test_missing_paths_say_so(capfd, tmp_path, name, extra):
+    """パスを打ち間違えたら、0件で処理したふりをせず、見つからないと言って止まる。"""
+    mod = _load(name)
+    assert mod.main([str(tmp_path / "typo_book.xlsx"), *extra]) == 2
+    cap = capfd.readouterr()
+    assert "見つからない" in cap.err and cap.out == ""
+    assert "typo_book" not in cap.err + cap.out

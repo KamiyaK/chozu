@@ -43,6 +43,33 @@ def _bucket(n):
     return "1行" if n <= 1 else "2〜3行" if n <= 3 else "4行以上"
 
 
+def expand_paths(args):
+    """引数をファイルの一覧にする(グロブ可)。(あるファイル, 見つからなかった数) を返す。
+
+    パスを打ち間違えたとき、0 件のまま「処理中」と出て何も分からない、を防ぐ。
+    見つからなかったものの名前は出さない(数だけ)。
+    """
+    found, missing = [], 0
+    for p in args:
+        hits = sorted(glob.glob(p)) if any(ch in p for ch in "*?[") else [p]
+        hits = [h for h in hits if Path(h).is_file()]
+        if not hits:
+            missing += 1
+        found += hits
+    return found, missing
+
+
+def report_missing(found, missing) -> bool:
+    """見つからなかったものを標準エラーに出す。1つも無ければ False(中止)。"""
+    if missing:
+        print(f"見つからないファイル(またはグロブ)が {missing} 件あります。パスを確かめてください。",
+              file=sys.stderr)
+    if not found:
+        print("読むファイルがありません。", file=sys.stderr)
+        return False
+    return True
+
+
 def count(paths, toml, profile_name):
     prof = core.load_profile(toml, profile_name)
     fixed = [r for sec in prof.rules for r in sec
@@ -121,9 +148,9 @@ def main(argv=None) -> int:
                     help="プロファイル名(設定にプロファイルが1つなら省略可)")
     ap.add_argument("-o", "--out", default=None, help="出力ファイル(UTF-8)")
     a = ap.parse_args(argv)
-    paths = []
-    for p in a.xlsx:
-        paths += sorted(glob.glob(p)) if any(ch in p for ch in "*?[") else [p]
+    paths, missing = expand_paths(a.xlsx)
+    if not report_missing(paths, missing):
+        return 2
     try:
         name = a.profile
         if name is None:

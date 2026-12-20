@@ -13,11 +13,39 @@
 """
 
 import argparse
+import glob
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from chozu import core
+
+
+def expand_paths(args):
+    """引数をファイルの一覧にする(グロブ可)。(あるファイル, 見つからなかった数) を返す。
+
+    パスを打ち間違えたとき、0 件のまま「処理中」と出て何も分からない、を防ぐ。
+    見つからなかったものの名前は出さない(数だけ)。
+    """
+    found, missing = [], 0
+    for p in args:
+        hits = sorted(glob.glob(p)) if any(ch in p for ch in "*?[") else [p]
+        hits = [h for h in hits if Path(h).is_file()]
+        if not hits:
+            missing += 1
+        found += hits
+    return found, missing
+
+
+def report_missing(found, missing) -> bool:
+    """見つからなかったものを標準エラーに出す。1つも無ければ False(中止)。"""
+    if missing:
+        print(f"見つからないファイル(またはグロブ)が {missing} 件あります。パスを確かめてください。",
+              file=sys.stderr)
+    if not found:
+        print("読むファイルがありません。", file=sys.stderr)
+        return False
+    return True
 
 
 def count(paths, n_examples=3):
@@ -52,7 +80,10 @@ def main(argv=None) -> int:
     ap.add_argument("xlsx", nargs="+")
     ap.add_argument("--examples", type=int, default=3)
     a = ap.parse_args(argv)
-    by_kind, by_fmt, examples = count(a.xlsx, a.examples)
+    paths, missing = expand_paths(a.xlsx)
+    if not report_missing(paths, missing):
+        return 2
+    by_kind, by_fmt, examples = count(paths, a.examples)
     print("種別ごとのセル数:")
     for kind in ("format-not-applied", "format-partial"):
         print(f"  {kind:20} {by_kind.get(kind, 0):>8,}")
