@@ -988,8 +988,8 @@ ja = "メッセージとプレビュー画面の言語(ja/en)。省略時、メ�
 text = "Language of messages and of the preview page (ja/en). If omitted, messages follow the CHOZU_LANG environment variable or the OS language; the preview page follows CHOZU_LANG or ja"
 
 [[m]]
-ja = "出力形式(既定: html)。json/jsonl は色や配置に符号化しない素のトレースで、機械処理向け"
-text = "Output format (default: html). json/jsonl is the raw trace, not encoded into colors or layout, for machine processing"
+ja = "出力形式(既定: html)。json/jsonl は色や配置に符号化しない素のトレースで、機械処理向け。sources は取得元セルの表(Markdown)"
+text = "Output format (default: html). json/jsonl is the raw trace, not encoded into colors or layout, for machine processing. sources is the source-cell table (Markdown)"
 
 [[m]]
 ja = "--format json のとき整形して出力する(人が読む用)"
@@ -1482,3 +1482,31 @@ text = "config"
 [[m]]
 ja = "{what}のファイルが見つかりません。パスを確かめてください。"
 text = "The {what} file was not found. Check the path."
+
+[[m]]
+ja = "シート"
+text = "Sheet"
+
+[[m]]
+ja = "項目"
+text = "Field"
+
+[[m]]
+ja = "値"
+text = "Value"
+
+[[m]]
+ja = "セル"
+text = "Cells"
+
+[[m]]
+ja = "目印"
+text = "Landmark"
+
+[[m]]
+ja = "状態"
+text = "Status"
+
+[[m]]
+ja = "取得元セルの表: {0} ({1}シート)"
+text = "Source-cell table: {0} ({1} sheet(s))"

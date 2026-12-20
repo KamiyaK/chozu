@@ -30,8 +30,8 @@ Only the two [Required] lines are needed. Leave [Optional] lines blank and the A
 6. Return:
    - The config TOML (mark assumptions with `# assumed:` comments)
    - The decision cards (a list of questions)
-   - A source-cell table (sheet, field, value, source cell; copied as the trace shows,
-     with tabs and full-width spaces written visibly as `\t` `\u3000`)
+   - A source-cell table (the output of `chozu preview … --format sources`, as is;
+     do not copy it by hand)
    - A summary of the run (number of sheets; counts of NG, UNUSED and value notices;
      whether any rule never matched or had several candidates)
    - Where the preview HTML was saved
