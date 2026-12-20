@@ -13,6 +13,9 @@
 
 ## [Unreleased]
 
+### ドキュメント
+- README(日英)の「なぜ chozu なのか」の比較表を、言い過ぎのない形に直した(pandas・LLM・RPA の評価)
+
 ### 追加
 - UNUSED の下ごしらえ: トレースの `unused[].shape` と実行結果の JSON の `ng.unused_by_shape` に、
   文字の種類だけで分けた形(`blank` / `symbol` / `value` / `text`)を出す。意味は推し量らない。
