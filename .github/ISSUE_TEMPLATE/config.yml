@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: 使ってみた感想・質問 / Feedback and questions
+    url: https://github.com/KamiyaK/chozu/discussions
+    about: 不具合でも要望でもない、使ってみた感想や質問はこちらへ / Impressions and questions that are not bugs or requests
   - name: よくある勘違い / Common misunderstandings
     url: https://github.com/KamiyaK/chozu/blob/main/SUPPORT.md#よくある勘違い--common-misunderstandings
     about: 不具合に見えて実は正常な動作の一覧です / Things that look like bugs but work as intended

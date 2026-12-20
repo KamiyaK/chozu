@@ -21,6 +21,9 @@
   (空行・ほかのルールの目印・次の見出し・「合計」などの行は除く)。補足に続く行数。`when` に関係なく出す。
   判定は `core.classify_range_next()` 1か所で、`tools/count_range_overflow.py` も同じものを使う
 
+### ドキュメント
+- 使ってみた感想・質問の受け皿として GitHub Discussions を案内(SUPPORT.md、Issue の様式を選ぶ画面)
+
 ### 変更
 - `chozu report`: 帳票や設定のファイルが無いときは `not-found` と出し、画面にも「見つかりません」と案内する
   (以前は読み取りの例外名 `SheetError` だけで、原因が分からなかった)。パスは出さない
