@@ -163,7 +163,8 @@ def sheet_to_dict(trace: "core.SheetTrace",
         "rules": rules,
         "conditions": [condition_to_dict(c) for c in trace.conditions],
         "unused": [
-            {"section": sec, "row": r, "col": c, "a1": _a1((r, c)), "text": v}
+            {"section": sec, "row": r, "col": c, "a1": _a1((r, c)), "text": v,
+             "shape": core.text_shape(v)}
             for sec, cells in sorted(trace.unused.items())
             for r, c, v in cells
         ],

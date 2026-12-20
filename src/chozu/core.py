@@ -2500,6 +2500,32 @@ def _resolve_range_offsets(offsets: tuple, lm_row: int, lm_col: int,
     return int(dr0), int(dc0), int(dr1), int(dc1), sep, open_rows
 
 
+#: 文字の種類だけで見たセルの形(意味は推し量らない)。
+#: UNUSED の下ごしらえ(トレース・実行結果の JSON)と、init の「優先度低」の判定で共有。
+TEXT_SHAPES = ("blank", "symbol", "value", "text")
+_SHAPE_WS_RE = re.compile(r"\s+")
+_SHAPE_CODE_RE = re.compile(r"[A-Za-z0-9\-_/.:#()\s]+")
+
+
+def text_shape(text) -> str:
+    """セルの文字列を、文字の種類だけで4つに分ける。
+
+      blank   空白だけ
+      symbol  文字(かな・漢字・英字)も数字も無い(★ ? - - - ※ など。長音符は記号扱い)
+      value   英数字と記号だけで、数字を含む(P-01、12.5 など)
+      text    上のどれでもない(ラベルや文の可能性があるもの)
+    それが見出しなのか、拾うべき項目なのかは判断しない(人と AI が判断する)。
+    """
+    import unicodedata
+    s = _SHAPE_WS_RE.sub("", str(text))
+    if not s:
+        return "blank"
+    if not any(unicodedata.category(ch) in ("Lo", "Lu", "Ll", "Lt", "Nd") for ch in s):
+        return "symbol"
+    if _SHAPE_CODE_RE.fullmatch(str(text)) and any(ch.isdigit() for ch in s):
+        return "value"
+    return "text"
+
 #: range の直下の行の分類(range-truncated の判定と、tools/count_range_overflow.py の集計で共有)
 _RANGE_TOTAL_RE = re.compile(r"^\s*(合計|小計|総計|計|total|subtotal|sum)\b", re.IGNORECASE)
 _RANGE_NUM_RE = re.compile(r"^[\s+\-]?[\d,]*\.?\d+(e[+\-]?\d+)?\s*$", re.IGNORECASE)

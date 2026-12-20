@@ -421,7 +421,7 @@ def test_rescued_section_trace_matches_extract(tmp_path):
     w2 = next(r for r in rec["rules"] if r["name"] == "w2")
     assert w2["chosen"]["a1"] == "A8" and w2["candidate_count"] == 1
     assert rec["unused"] == [{"section": 1, "row": 6, "col": 1, "a1": "A6",
-                              "text": "2.検査(改)"}]
+                              "text": "2.検査(改)", "shape": "text"}]
 
 
 def test_no_rescue_keeps_per_section_behaviour(tmp_path):

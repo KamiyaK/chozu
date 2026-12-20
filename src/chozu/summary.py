@@ -62,6 +62,14 @@ def coverage_dict(cov: "Optional[core.Coverage]") -> Optional[dict]:
     }
 
 
+def _shapes(ngs) -> dict:
+    out = {k: 0 for k in core.TEXT_SHAPES}
+    for n in ngs:
+        if n.ng_type == "UNUSED":
+            out[core.text_shape(n.pattern)] += 1
+    return out
+
+
 def ng_dict(ngs: "list[core.NgRecord]") -> dict:
     s = core.summarize_ngs(ngs)
     by_type = {t: s.by_type.get(t, 0)
@@ -71,6 +79,8 @@ def ng_dict(ngs: "list[core.NgRecord]") -> dict:
         "required": sum(by_type[t] for t in _REQUIRED),
         "optional": sum(by_type[t] for t in _OPTIONAL),
         "unused": by_type["UNUSED"],
+        # UNUSED を文字の種類だけで分けた件数(判断カードの下ごしらえ。意味は推し量らない)
+        "unused_by_shape": _shapes(ngs),
         "by_type": by_type,
         "by_item": [{"name": n, "count": c} for n, c in s.top_items()],
         # 必須NG・任意NGの多い順(UNUSED は数えない)

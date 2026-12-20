@@ -14,6 +14,9 @@
 ## [Unreleased]
 
 ### 追加
+- UNUSED の下ごしらえ: トレースの `unused[].shape` と実行結果の JSON の `ng.unused_by_shape` に、
+  文字の種類だけで分けた形(`blank` / `symbol` / `value` / `text`)を出す。意味は推し量らない。
+  判定は `core.text_shape()` 1か所で、`init` の「優先度低」も同じものを使う
 - 値の申告 `range-truncated`: 終わりの行を数字で決めた `range` の直下に、まだ値の行が続いているとき
   (空行・ほかのルールの目印・次の見出し・「合計」などの行は除く)。補足に続く行数。`when` に関係なく出す。
   判定は `core.classify_range_next()` 1か所で、`tools/count_range_overflow.py` も同じものを使う
