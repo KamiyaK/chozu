@@ -13,6 +13,11 @@
 
 ## [Unreleased]
 
+### 追加
+- 値の申告 `range-truncated`: 終わりの行を数字で決めた `range` の直下に、まだ値の行が続いているとき
+  (空行・ほかのルールの目印・次の見出し・「合計」などの行は除く)。補足に続く行数。`when` に関係なく出す。
+  判定は `core.classify_range_next()` 1か所で、`tools/count_range_overflow.py` も同じものを使う
+
 ### 変更
 - `chozu report`: 帳票や設定のファイルが無いときは `not-found` と出し、画面にも「見つかりません」と案内する
   (以前は読み取りの例外名 `SheetError` だけで、原因が分からなかった)。パスは出さない

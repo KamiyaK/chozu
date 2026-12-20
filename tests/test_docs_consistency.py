@@ -137,7 +137,7 @@ def test_user_guide_option_tables_match(cmd):
 # ---------------------------------------------------------------------------
 
 def _notice_table(text: str) -> set:
-    return set(re.findall(r"^\| `((?:date|format)-[a-z0-9-]+)` \|", text, re.M))
+    return set(re.findall(r"^\| `((?:date|format|range)-[a-z0-9-]+)` \|", text, re.M))
 
 
 @pytest.mark.parametrize("name,text", [("USER_GUIDE", GUIDE),

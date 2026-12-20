@@ -26,47 +26,48 @@ from __future__ import annotations
 
 import argparse
 import glob
-import re
 import sys
 from collections import Counter
 from pathlib import Path
 
 from chozu import core
 
-TOTAL_RE = re.compile(r"^\s*(合計|小計|総計|計|total|subtotal|sum)\b", re.IGNORECASE)
-NUM_RE = re.compile(r"^[\s+\-]?[\d,]*\.?\d+(e[+\-]?\d+)?\s*$", re.IGNORECASE)
 CATS = ("空行", "目印・見出し", "合計らしい", "文字あり", "数値だけ")
 CANDIDATES = ("文字あり", "数値だけ")
-MAX_RUN = 50
-
-
-def _cells(index, r, c0, c1):
-    return [v for c, v in index.rows.get(r, ()) if c0 <= c <= c1]
-
-
-def _classify(index, r, c0, c1, mark_rows):
-    cells = _cells(index, r, c0, c1)
-    if not cells:
-        return "空行"
-    if r in mark_rows:
-        return "目印・見出し"
-    if any(TOTAL_RE.match(v) for v in cells):
-        return "合計らしい"
-    if all(NUM_RE.match(v) for v in cells):
-        return "数値だけ"
-    return "文字あり"
-
-
-def _run_length(index, r, c0, c1, mark_rows):
-    """r から続く「空でなく、目印・見出しでもない」行の数。"""
-    n = 0
-    while n < MAX_RUN and _cells(index, r + n, c0, c1) and (r + n) not in mark_rows:
-        n += 1
-    return n
+#: 分類は本体(core.classify_range_next)と同じものを使う。range-truncated の申告と
+#: 判定がずれないように、ここで別の判定を持たない
+_LABEL = dict(zip(core.RANGE_NEXT_KINDS, CATS))
 
 
 def _bucket(n):
     return "1行" if n <= 1 else "2〜3行" if n <= 3 else "4行以上"
+
+
+def expand_paths(args):
+    """引数をファイルの一覧にする(グロブ可)。(あるファイル, 見つからなかった数) を返す。
+
+    パスを打ち間違えたとき、0 件のまま「処理中」と出て何も分からない、を防ぐ。
+    見つからなかったものの名前は出さない(数だけ)。
+    """
+    found, missing = [], 0
+    for p in args:
+        hits = sorted(glob.glob(p)) if any(ch in p for ch in "*?[") else [p]
+        hits = [h for h in hits if Path(h).is_file()]
+        if not hits:
+            missing += 1
+        found += hits
+    return found, missing
+
+
+def report_missing(found, missing) -> bool:
+    """見つからなかったものを標準エラーに出す。1つも無ければ False(中止)。"""
+    if missing:
+        print(f"見つからないファイル(またはグロブ)が {missing} 件あります。パスを確かめてください。",
+              file=sys.stderr)
+    if not found:
+        print("読むファイルがありません。", file=sys.stderr)
+        return False
+    return True
 
 
 def count(paths, toml, profile_name):
@@ -106,10 +107,11 @@ def count(paths, toml, profile_name):
                 c1 = lc + dc1 if isinstance(dc1, int) else index.last_col
                 nxt = lr + dr1 + 1
                 seen += 1
-                cat = _classify(index, nxt, c0, c1, mark_rows)
+                kind, n = core.classify_range_next(index, nxt, c0, c1, mark_rows)
+                cat = _LABEL[kind]
                 cats[cat] += 1
                 if cat in CANDIDATES:
-                    runs[_bucket(_run_length(index, nxt, c0, c1, mark_rows))] += 1
+                    runs[_bucket(n)] += 1
     return {"rules": len(fixed), "seen": seen, "cats": cats, "runs": runs,
             "errors": errors, "files": len(paths)}
 
@@ -146,9 +148,9 @@ def main(argv=None) -> int:
                     help="プロファイル名(設定にプロファイルが1つなら省略可)")
     ap.add_argument("-o", "--out", default=None, help="出力ファイル(UTF-8)")
     a = ap.parse_args(argv)
-    paths = []
-    for p in a.xlsx:
-        paths += sorted(glob.glob(p)) if any(ch in p for ch in "*?[") else [p]
+    paths, missing = expand_paths(a.xlsx)
+    if not report_missing(paths, missing):
+        return 2
     try:
         name = a.profile
         if name is None:
