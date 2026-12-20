@@ -132,12 +132,16 @@ lines.
 
 | | chozu | pandas / polars | AI-OCR / LLM | RPA |
 |---|:---:|:---:|:---:|:---:|
-| Reads forms (non-tabular sheets) | ✅ | ❌ | ✅ | △ |
-| Deterministic (same result every time) | ✅ | ✅ | ❌ | △ |
+| Reads forms (non-tabular sheets) | ✅ | △ if you code the cell positions | ✅ | ✅ |
+| Deterministic (same result every time) | ✅ | ✅ | ❌ | ✅ |
 | Tolerates layout drift | ✅ | ❌ | ✅ | ❌ |
-| Reports everything it missed | ✅ | ❌ | ❌ | ❌ |
-| Runs locally (no data sent anywhere) | ✅ | ✅ | ❌ | △ |
-| Config as version-controlled text | ✅ | — | ❌ | ❌ |
+| Reports everything it missed | ✅ built in | △ build it yourself | ❌ | △ build it yourself |
+| Runs locally (no data sent anywhere) | ✅ | ✅ | △ usually sent out | ✅ |
+| Config as version-controlled text | ✅ | ✅ as code | — | △ depends on the product |
+
+Any of these can get close with enough work. What chozu has from the start is the
+combination: the same result every time even when the layout drifts, and a full
+report of everything it missed.
 
 "Probably right" is not good enough when transcribing dimensions and
 specification values. chozu returns **exactly the same output for the same
