@@ -1471,6 +1471,7 @@ text = "Add a workbook and a config to include NG and value-notice counts: chozu
 ja = "ルール {rule!r}: 終わりの行を数字で決めた range の下に、まだ値の行が続いています({count}件)。範囲を広げるか \"F\" を検討してください"
 text = "Rule {rule!r}: rows with values continue below a range whose end row is a number ({count} cells). Consider a larger range or \"F\""
 
+[[m]]
 ja = "帳票"
 text = "workbook"
 
