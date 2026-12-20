@@ -145,17 +145,10 @@ def low_priority_reason(text: str) -> Optional[str]:
     ラベルの帳票もあるので、捨てずに「優先度低」として雛形に残す
     (コメントアウトした行で出し、使うならコメントを外す)。
     """
-    s = _WS_RE.sub("", str(text))
-    if not s:
-        return tr("空白だけ")
-    # 文字(かな・漢字・英字。長音符などの修飾文字は除く)か数字が無い
-    if not any(unicodedata.category(ch) in ("Lo", "Lu", "Ll", "Lt", "Nd")
-               for ch in s):
-        return tr("記号だけ")
-    # 英数字と記号だけで、数字を含む(部品番号などの値に見える)
-    if _CODE_LIKE_RE.fullmatch(str(text)) and any(ch.isdigit() for ch in s):
-        return tr("値に見える")
-    return None
+    # 判定は core.text_shape 1か所(UNUSED の下ごしらえと同じもの)
+    shape = core.text_shape(text)
+    return {"blank": tr("空白だけ"), "symbol": tr("記号だけ"),
+            "value": tr("値に見える")}.get(shape)
 
 
 def _auto_name(counter: dict, label: str) -> str:

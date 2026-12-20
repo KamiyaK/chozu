@@ -649,10 +649,15 @@ Compact + `ensure_ascii=False` by default. JSON on stdout is always UTF-8 (§5).
                   "trigger_value":null,"trigger_missing":false,
                   "test":"all_of ['kind_a'] かつ none_of ['special']",
                   "members":["kind_a","special"],"holds":false}],
-  "unused":  [{"section":1,"row":9,"col":5,"a1":"E9","text":"余り"}],
+  "unused":  [{"section":1,"row":9,"col":5,"a1":"E9","text":"余り","shape":"text"}],
   "ignored": []
 }
 ```
+
+`shape` sorts a cell by its characters only, never by meaning: `blank` (whitespace only),
+`symbol` (no letter or digit: `★` `?` `- - -` `※`), `value` (ASCII letters/symbols with a
+digit: `P-01`, `12.5`), `text` (anything else). Use it to group UNUSED for decision cards;
+whether a group is noise is for the human to say (§9).
 
 Contains only facts — no interpretation, no "possibly". Coordinates are 1-based
 `row`/`col` plus A1 notation. The trace is written to a file (`-o`, or
@@ -773,6 +778,7 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
                  "conditions":[{"name":"kind_a","holds":200,"fails":210,"trigger_missing":2}],
                  "notices":[{"kind":"date-from-number","rule":"issued","count":12}]},
     "ng": {"required":37,"optional":5,"unused":120,
+           "unused_by_shape":{"blank":0,"symbol":64,"value":21,"text":35},
            "by_type":{"NG1":30,"NG2":7,"NG11":5,"NG12":0,"UNUSED":120},
            "by_item":[{"name":"od","count":22}],
            "worst_sheets":[{"sheet":"S031","count":6}], "worst_sheets_truncated":false},
@@ -1170,7 +1176,8 @@ result — do not loosen a rule to make it disappear. Use `required = false`,
    impactful first. Typical: which fields are required (and under which `when`), whether
    blank is valid (`allow_empty`), the maximum length of repeated lists (`range` end),
    whether to normalize here or downstream, which UNUSED groups to silence. Ask about
-   UNUSED by **group** (title, symbols, notes), not cell by cell. **Offer only options chozu
+   UNUSED by **group** (title, symbols, notes), not cell by cell; the trace's `unused[].shape`
+   and the run JSON's `ng.unused_by_shape` give a first split by characters. **Offer only options chozu
    can do** (one rule = one column; no splitting a list into several columns, no value
    conversion). Something chozu cannot do goes in a separate "feature request" note, not
    in a card. Sheet selection is by `skip_sheets` (exact names) only: "only sheets whose
