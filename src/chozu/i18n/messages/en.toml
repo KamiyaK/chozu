@@ -1466,3 +1466,15 @@ text = "Wrote {path}. Paste its content into the issue."
 [[m]]
 ja = "帳票と設定を付けると、NG や値の申告の件数まで出ます: chozu report 帳票.xlsx --toml 設定.toml -o report.md"
 text = "Add a workbook and a config to include NG and value-notice counts: chozu report your.xlsx --toml your.toml -o report.md"
+
+[[m]]
+ja = "帳票"
+text = "workbook"
+
+[[m]]
+ja = "設定"
+text = "config"
+
+[[m]]
+ja = "{what}のファイルが見つかりません。パスを確かめてください。"
+text = "The {what} file was not found. Check the path."
