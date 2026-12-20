@@ -31,6 +31,21 @@
 > English explicitly with `--lang en` or `CHOZU_LANG=en`, so that output files
 > do not change depending on the machine that produced them.
 
+## Where to start
+
+| What you want | Entry | Go to |
+|---|---|---|
+| Try it and see what it does | GUI | [Try it first](#try-it-first-5-minutes) |
+| Make a config for your own forms | Ask an AI | [Let an AI draft your config](#let-an-ai-draft-your-config) |
+| Check that the results are right | GUI preview | [Finding and fixing what gets missed](#finding-and-fixing-what-gets-missed) |
+| Run it monthly or in bulk | Command line (CLI) | [Using the command line](#using-the-command-line) |
+
+The suggested path is **try the GUI → let an AI draft the config → check it in the
+GUI preview → schedule it on the command line**. If you are at home on the command
+line, start anywhere.
+<sub>For engineers driving chozu from an AI or their own tools, there is also a
+reference written for machines: [AGENT_REFERENCE.md](https://github.com/KamiyaK/chozu/blob/main/docs/AGENT_REFERENCE.md).</sub>
+
 ## Try it first (5 minutes)
 
 Running it once in the GUI is faster than reading about it. We will extract
@@ -98,6 +113,8 @@ for how to write one.
 > If `chozu ui` fails with `No module named 'tkinter'`, your Python has no
 > tkinter. On Windows, use the python.org installer with "tcl/tk and IDLE"
 > checked; on Ubuntu and similar, `sudo apt install python3-tk` installs it.
+
+**Next:** for your own forms → [Let an AI draft your config](#let-an-ai-draft-your-config)
 
 ## What chozu is
 
@@ -241,6 +258,9 @@ it asks the AI to read `chozu agent-guide` first, draft the config, run it
 against the samples, and bring back a short list of questions for the
 judgments the samples cannot settle. Extraction itself stays deterministic;
 the AI only helps with setup.
+
+**Next:** check the config in the GUI preview (the steps in [Try it first](#try-it-first-5-minutes),
+with your own config and files) → to run it monthly, [Using the command line](#using-the-command-line)
 
 ## Finding and fixing what gets missed
 

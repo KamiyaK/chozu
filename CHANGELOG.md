@@ -15,17 +15,17 @@
 
 ### ドキュメント
 - README(日英)の「なぜ chozu なのか」の比較表を、言い過ぎのない形に直した(pandas・LLM・RPA の評価)
+- 使ってみた感想・質問の受け皿として GitHub Discussions を案内(SUPPORT.md、Issue の様式を選ぶ画面)
+- README(日英)の冒頭に「どこから始める?」の表(やりたいこと → 入口)と、各入口の最後に「次は」の案内
 
 ### 追加
+- `chozu preview --format sources`: 取得元セルの表(シート・項目・値・セル・目印・状態)を Markdown で出す。値は整えず、タブや全角空白を `\t` `\u3000` のように見える形で書く。AI への依頼の様式も、手で書き写さずこれを使うよう変更
 - UNUSED の下ごしらえ: トレースの `unused[].shape` と実行結果の JSON の `ng.unused_by_shape` に、
   文字の種類だけで分けた形(`blank` / `symbol` / `value` / `text`)を出す。意味は推し量らない。
   判定は `core.text_shape()` 1か所で、`init` の「優先度低」も同じものを使う
 - 値の申告 `range-truncated`: 終わりの行を数字で決めた `range` の直下に、まだ値の行が続いているとき
   (空行・ほかのルールの目印・次の見出し・「合計」などの行は除く)。補足に続く行数。`when` に関係なく出す。
   判定は `core.classify_range_next()` 1か所で、`tools/count_range_overflow.py` も同じものを使う
-
-### ドキュメント
-- 使ってみた感想・質問の受け皿として GitHub Discussions を案内(SUPPORT.md、Issue の様式を選ぶ画面)
 
 ### 変更
 - `chozu report`: 帳票や設定のファイルが無いときは `not-found` と出し、画面にも「見つかりません」と案内する
@@ -93,9 +93,6 @@
 - 1904年日付システムのブックで `date-serial-1900` を出さない(抽出・`chozu formats` とも)
 - 書式の1つ目のセクションが `0` だけ(`0;-0;"-"` など)でも、負の値・0 のときに `format-partial` を出す
 - 英語表示の細部(`formats` の理由のかっこの前の空白、`try` などの単数・複数)
-
-### 追加
-- `chozu preview --format sources`: 取得元セルの表(シート・項目・値・セル・目印・状態)を Markdown で出す。値は整えず、タブや全角空白を `\t` `\u3000` のように見える形で書く。AI への依頼の様式も、手で書き写さずこれを使うよう変更
 
 ### ドキュメント
 - **英語版 README**(`README.en.md`)。PyPI のページは英語版にし、日本語版と相互にリンクする。スクリーンショットを日英それぞれの画面で撮り直した
