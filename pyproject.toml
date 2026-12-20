@@ -15,16 +15,24 @@ requires-python = ">=3.11"  # tomllib(標準ライブラリ)のため
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Kamiya" }]
-keywords = ["excel", "extraction", "manufacturing", "forms", "etl"]
+keywords = ["excel", "xlsx", "spreadsheet", "extraction", "data-extraction", "manufacturing", "forms", "etl"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Intended Audience :: Manufacturing",
   "Topic :: Office/Business",
   "Natural Language :: Japanese",
+  "Natural Language :: English",
+  "Environment :: Console",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Typing :: Typed",
 ]
+# 書くのは CI で確かめている版・OS だけ(.github/workflows/test.yml と揃える)。
+# ライセンスは license = "MIT"(SPDX)で示すので、License の classifier は書かない
 
 # 実行時依存は最小に(これがライブラリとしての礼儀)
 dependencies = [
