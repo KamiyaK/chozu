@@ -24,6 +24,17 @@ promised.** Reminders do not change the order in which things are handled.
 - やり取りは[行動規範](CODE_OF_CONDUCT.md)に沿ってお願いします。
   Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
+## 使ってみた感想・質問 / Feedback and questions
+
+不具合でも要望でもない、使ってみた感想や質問は
+[Discussions](https://github.com/KamiyaK/chozu/discussions) にお願いします。
+「どこで詰まったか」「どの表示が分かりにくかったか」のような声が、いちばん役に立ちます。
+書き方の例はピン留めの投稿にあります。
+
+Impressions and questions that are neither bugs nor requests go to
+[Discussions](https://github.com/KamiyaK/chozu/discussions). "Where did you get stuck?" and
+"which display was confusing?" help the most. See the pinned post for an example.
+
 ## 報告の前に / Before reporting
 
 1. `chozu check 設定.toml` を実行して、指摘が出ていないか見てください。
