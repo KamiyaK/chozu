@@ -493,7 +493,7 @@ chozu extract <xlsx|glob> <PROFILE> [--toml PATH] [--out-dir DIR] [--tag NAME]
               [--format text|json] [--fail-on ng|any]
 chozu preview <xlsx> <PROFILE> [--toml PATH] [--sheet NAME]
               [--all|--ng|--unused|--ng-unused|--notices] [-o OUT] [--out-dir DIR]
-              [--format html|json|jsonl] [--indent] [--suggest] [--workers N]
+              [--format html|json|jsonl|sources] [--indent] [--suggest] [--workers N]
               [--lang ja|en]
 chozu check   <toml> [--format text|json] [--indent] [--resolve PROFILE]
 chozu dump    <xlsx> [PROFILE] [--toml PATH] [--sheet NAME]... [--rows A-B]
@@ -680,6 +680,14 @@ before editing the config.
 ```
 
 Without `--suggest` neither `suggest` nor any `suggestions` key is present.
+
+**Source-cell table — `--format sources`.** The same trace as a Markdown table
+(default file `sources.md`), one row per rule: sheet, field, value, cells, landmark
+(the A1 of the chosen landmark cell), status (`OK`, the NG kind, or notice kinds).
+The value is what `extract` writes, **not tidied**: it is wrapped in `「」` so leading and
+trailing spaces show, and tab, newline, U+3000, `\` and `|` are written as `\t` `\n`
+`\u3000` `\\` `\|`. When you report a source-cell table, give this file instead of
+copying the trace by hand.
 
 ### 6.2 Check — `--format json`
 

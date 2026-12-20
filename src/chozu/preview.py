@@ -769,6 +769,63 @@ def _chunks(seq, n):
     return out
 
 
+_SRC_ESC = {"\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r",
+            "\u3000": "\\u3000", "|": "\\|"}
+
+
+def source_value_text(value) -> str:
+    """取得元セルの表に載せる値。**整えずに**見える形にする。
+
+    人や AI が手で書き写すと、末尾のタブや全角空白を無意識に整えて
+    しまう。ここでは値を変えず、見えない文字だけを \\t / \\u3000 のように
+    書き表し、「」で囲んで前後の空白の有無も分かるようにする。
+    Markdown の表を壊さないよう | も逃がす。
+    """
+    if value is None:
+        return ""
+    return "「" + "".join(_SRC_ESC.get(ch, ch) for ch in str(value)) + "」"
+
+
+def sources_rows(recs: "list[dict]") -> "list[list[str]]":
+    """トレース(collect_traces の結果)から、取得元セルの表の行を作る。
+
+    1ルール1行。列はシート/項目/値/セル/目印/状態(目印は採用した
+    見出しセルの番地)。値は extract が書く
+    値そのもの(source_value_text で見える形にしたもの)。範囲のルールは
+    セル列に参照したセルを並べる。
+    """
+    rows = []
+    for rec in recs:
+        for r in rec.get("rules", []):
+            cells = ", ".join(c["a1"] for c in r.get("target_cells", []))
+            # 目印は番地だけ。トレースの候補の文字は照合用に空白などを
+            # 整えた形なので、値と並べると取り違えのもとになる。
+            ch = r.get("chosen")
+            mark = ch["a1"] if ch else ""
+            state = [r["ng"]] if r.get("ng") else []
+            state += sorted({n["kind"] for n in r.get("notices", [])})
+            sheet = source_value_text(rec.get("sheet", ""))[1:-1]
+            rows.append([sheet,
+                         r["name"],
+                         source_value_text(r.get("value")) if not r.get("ng")
+                         else "",
+                         cells, mark, ", ".join(state) or "OK"])
+    return rows
+
+
+def write_sources_table(path, recs: "list[dict]") -> Path:
+    """取得元セルの表を Markdown で書く(UTF-8)。"""
+    head = [tr("シート"), tr("項目"), tr("値"), tr("セル"), tr("目印"),
+            tr("状態")]
+    lines = ["| " + " | ".join(head) + " |",
+             "|" + "---|" * len(head)]
+    lines += ["| " + " | ".join(row) + " |" for row in sources_rows(recs)]
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def collect_traces(excel_path, profile_name, toml_path,
                    which="all", sheets: Optional[list] = None,
                    lang: Optional[str] = None,
@@ -963,10 +1020,10 @@ def main(argv=None) -> int:
                     help=tr("メッセージとプレビュー画面の言語(ja/en)。"
                          "省略時、メッセージは環境変数 CHOZU_LANG か OS の言語、"
                          "プレビュー画面は CHOZU_LANG か ja"))
-    ap.add_argument("--format", choices=("html", "json", "jsonl"),
+    ap.add_argument("--format", choices=("html", "json", "jsonl", "sources"),
                     default="html",
                     help=tr(("出力形式(既定: html)。json/jsonl は色や配置に符号化しない素のトレースで、"
-                             "機械処理向け")))
+                             "機械処理向け。sources は取得元セルの表(Markdown)")))
     ap.add_argument("--indent", action="store_true",
                     help=tr("--format json のとき整形して出力する(人が読む用)"))
     args = ap.parse_args(argv)
@@ -974,7 +1031,7 @@ def main(argv=None) -> int:
     out_lang = output_language(args.lang)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    if args.format in ("json", "jsonl"):
+    if args.format in ("json", "jsonl", "sources"):
         from chozu import trace_json
         which = ("all" if args.all else
                  "ng_unused" if args.ng_unused else
@@ -991,7 +1048,13 @@ def main(argv=None) -> int:
         # カレント。以前は --out-dir を指定しても無視してカレントに書いていた。
         out = args.out
         if out is None:
-            out = Path(args.out_dir or ".") / f"trace.{args.format}"
+            name = ("sources.md" if args.format == "sources"
+                    else f"trace.{args.format}")
+            out = Path(args.out_dir or ".") / name
+        if args.format == "sources":
+            write_sources_table(out, recs)
+            logger.info(tr("取得元セルの表: {0} ({1}シート)", out, len(recs)))
+            return 0
         trace_json.write_traces(out, recs, jsonl=(args.format == "jsonl"),
                                 indent=args.indent)
         logger.info(tr("トレース出力: {0} ({1}シート)", out, len(recs)))
