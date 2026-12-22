@@ -2565,14 +2565,12 @@ def classify_range_next(index: "SheetIndex", row: int, c0: int, c1: int,
 
 def apply_rule_at(index: SheetIndex, rule: Rule,
                   lm_row: int, lm_col: int, section_end: int, debug: bool,
-                  used: set,
                   boundary_rows: Optional[frozenset] = None,
                   notices: Optional[list] = None,
                   ) -> tuple[Optional[str], list[tuple[int, int]]]:
     """ランドマーク位置にルールを適用し (値, 読んだセル座標) を返す。
 
-    有効な値が取れなければ (None, [...])。採用したセル値は used に登録
-    (MODE_RANGEでは連結前の個々の値も登録し、未使用レポートへの混入を防ぐ)。
+    有効な値が取れなければ (None, [...])。
     オフセットは負値も可(ランドマークより上/左)。シート範囲外は値なし扱い。
 
     boundary_rows: 同セクション内で「他ルールのランドマーク」が存在する行。
@@ -2641,7 +2639,7 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
                     and r in boundary_rows):
                 break  # 他ルールの領域に入った → 開放範囲はここまで
             row_parts: list[str] = []
-            for c, norm in index.rows.get(r, ()):
+            for c, _norm in index.rows.get(r, ()):
                 if not (c0 <= c <= c1):
                     continue
                 if (r, c) == (lm_row, lm_col):
@@ -2653,8 +2651,6 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
                 if is_valid_cell(s):
                     row_parts.append(s)
                     cells.append((r, c))
-                    used.add(s)
-                    used.add(norm)
             if row_parts:
                 parts.append("".join(row_parts))
         value = sep.join(parts) if parts else None  # 行間のみ区切る
@@ -3048,7 +3044,6 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
         r0, r1 = ranges[sec]
         sec_name = (profile.section_names[sec]
                     if sec < len(profile.section_names) else str(sec))
-        used: set[str] = set()
         used_cells: set[tuple[int, int]] = set()  # 採用したセル座標
         used_by_sec[sec] = used_cells
         # 救済されたセクションだけ、他セクションが使ったセルを避ける
@@ -3087,7 +3082,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
             rt = (RuleTrace(section=sec, rule=rule)
                   if trace is not None else None)
 
-            def _try(r: int, c: int, v: str):
+            def _try(r: int, c: int) -> bool:
                 """ランドマーク候補1件から値を取り出し、採れたら確定する。
 
                 戻り値: 値が採れたか。採れなかった場合、呼び出し側は次の
@@ -3098,7 +3093,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                     hit_cell = (r, c)   # occ が指す位置に到達した最初の候補
                 found: list = []
                 got, tcells = apply_rule_at(index, rule, r, c, r1,
-                                            opt.debug, used,
+                                            opt.debug,
                                             boundary_rows=boundary_rows,
                                             notices=found)
                 if found:
@@ -3110,8 +3105,6 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                     got = None      # 他セクションが使った値セルは取らない
                 if got is not None:
                     value = got
-                    used.add(v)
-                    used.add(got)
                     used_cells.add((r, c))          # ランドマーク自身
                     used_cells.update(tcells)       # 値を読んだセル
                     if rt is not None:
@@ -3139,8 +3132,8 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                         # 続けるが、値を上書きしてはいけない(正の occ 側の
                         # `if value is not None: continue` と対称)。
                         break
-                    r, c, v = cands[i]
-                    _try(r, c, v)
+                    r, c, _v = cands[i]
+                    _try(r, c)
             else:
                 for r, c, v in _cells():
                     if not rule.regex.match(v):
@@ -3153,7 +3146,7 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
                     found_n += 1
                     if found_n < need:
                         continue
-                    if _try(r, c, v) and rt is None:
+                    if _try(r, c) and rt is None:
                         break
 
             # allow_empty: ランドマークは在ったが値が空。ランドマーク自身の
@@ -3173,11 +3166,8 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
             # _emit_outcomes() で必須/任意を解決して列とNGを生成する。
             if value is not None and opt.clean_values \
                     and rule.mode != MODE_RANGE:
-                cleaned = clean_value(value, profile.value_replacements,
-                                      profile.cleanup_steps)
-                if cleaned != value:
-                    used.add(cleaned)
-                    value = cleaned
+                value = clean_value(value, profile.value_replacements,
+                                    profile.cleanup_steps)
             if value is not None and rt is not None:
                 rt.cleaned_value = value
             outcomes.append(_Outcome(
