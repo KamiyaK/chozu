@@ -25,6 +25,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from chozu import core, i18n, uihelpers
 from chozu import dashboard as chozu_dashboard
+from chozu import draftwindow
 from chozu import preview as chozu_preview
 from chozu.check import check_messages, split_by_profile
 from chozu.i18n import t
@@ -96,6 +97,8 @@ class App(tk.Tk):
             row=0, column=1, sticky="ew", **pad)
         ttk.Button(frm_cfg, text=t("panel.browse"), command=self._pick_toml).grid(
             row=0, column=2, **pad)
+        ttk.Button(frm_cfg, text=t("draft.open_button"),
+                   command=self._open_draft).grid(row=0, column=3, **pad)
 
         ttk.Label(frm_cfg, text=t("panel.output_dir")).grid(row=1, column=0, sticky="e", **pad)
         ttk.Entry(frm_cfg, textvariable=self.out_dir).grid(
@@ -104,7 +107,7 @@ class App(tk.Tk):
             row=1, column=2, **pad)
 
         row2 = ttk.Frame(frm_cfg)
-        row2.grid(row=2, column=0, columnspan=3, sticky="w")
+        row2.grid(row=2, column=0, columnspan=4, sticky="w")
         ttk.Label(row2, text=t("panel.profile")).pack(side="left", **pad)
         self.cmb_profile = ttk.Combobox(
             row2, textvariable=self.profile, state="readonly", width=12)
@@ -242,6 +245,30 @@ class App(tk.Tk):
         if p:
             self.toml_path.set(p)
             self._reload_varieties()
+
+    def _open_draft(self) -> None:
+        """「帳票から設定の下書きを作る」画面を開く(開いていれば前に出す)。"""
+        win = getattr(self, "draft_window", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            win.focus_set()
+            return
+        self.draft_window = draftwindow.DraftWindow(
+            self, on_created=self._use_draft,
+            preview_dir=lambda: Path(self.out_dir.get()) / "preview")
+
+    def _use_draft(self, path: Path, profile: str) -> bool:
+        """作った下書きを設定欄に読み込む。読み込んだら True。
+
+        ジョブが残っているときは切り替えない。ジョブは前の設定の
+        プロファイル名を持っているので、設定だけ替えると実行できなくなる。
+        """
+        if self.jobs or (self.worker is not None and self.worker.is_alive()):
+            return False
+        self.toml_path.set(str(path))
+        self._reload_varieties()
+        self.profile.set(profile)
+        return True
 
     def _reload_varieties(self, silent: bool = False) -> None:
         """TOMLから品種キー一覧をコンボボックスへ読み込む。"""
