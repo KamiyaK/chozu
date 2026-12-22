@@ -12,11 +12,11 @@ fmt には外部フォーマッタ taplo を使用する: pip install "chozu[fmt
 from __future__ import annotations
 
 import argparse
+import difflib
 import re
 import shutil
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 from chozu import core
@@ -69,7 +69,6 @@ def _set_mark(old: str, new: str, note: str = "") -> dict:
 
 def _closest(word: str, choices) -> "str | None":
     """綴りの近い候補を1つ返す(十分近いものが無ければ None)。"""
-    import difflib
     got = difflib.get_close_matches(word, sorted(choices), n=1, cutoff=0.7)
     return got[0] if got else None
 

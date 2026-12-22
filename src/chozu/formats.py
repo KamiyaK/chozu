@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 
+import argparse
+import logging
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -419,8 +421,6 @@ def render_text(rep: dict) -> str:
 
 
 def main(argv=None) -> int:
-    import argparse
-    import logging
     ap = argparse.ArgumentParser(
         prog="chozu formats",
         description=tr("帳票の表示形式(number format)を調査する(診断専用・抽出の挙動は変えません)"))

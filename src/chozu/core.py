@@ -63,7 +63,6 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 import math
-import warnings
 
 from chozu.i18n import tr
 from dataclasses import dataclass, field
@@ -71,7 +70,6 @@ from datetime import date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import (ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal,
                      InvalidOperation)
-from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple, Optional
 
@@ -2516,7 +2514,6 @@ def text_shape(text) -> str:
       text    上のどれでもない(ラベルや文の可能性があるもの)
     それが見出しなのか、拾うべき項目なのかは判断しない(人と AI が判断する)。
     """
-    import unicodedata
     s = _SHAPE_WS_RE.sub("", str(text))
     if not s:
         return "blank"

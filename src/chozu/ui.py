@@ -19,7 +19,6 @@ import queue
 import threading
 import time
 import tkinter as tk
-import tomllib
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 

@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import html
 import json
 import logging
@@ -172,14 +173,12 @@ def compute_suggestions(index: core.SheetIndex, trace: core.SheetTrace,
     挙げることがある(適合率は高くない)。既定では無効で、
     --suggest / UIのチェックで明示的に有効化したときのみ計算する。
     """
-    import difflib
-    import re as _re
     out: dict[int, list[dict]] = {}
     for i, rt in enumerate(trace.rule_traces):
         if rt.ng != "NG1":
             continue
         r0, r1 = trace.ranges[rt.section]
-        literal = _re.sub(r"[\\.^$*+?()\[\]{}|]", "", rt.rule.pattern)
+        literal = re.sub(r"[\\.^$*+?()\[\]{}|]", "", rt.rule.pattern)
         if len(literal) < 1:
             continue
         cands = []
@@ -199,10 +198,10 @@ def compute_suggestions(index: core.SheetIndex, trace: core.SheetTrace,
         cands.sort(key=lambda t: -t[0])
         items = []
         for score, r, c, v in cands[:max_candidates]:
-            proposed = f"{rt.rule.pattern}|{_re.escape(v)}"
+            proposed = f"{rt.rule.pattern}|{re.escape(v)}"
             try:
-                rx = _re.compile(proposed)
-            except _re.error:
+                rx = re.compile(proposed)
+            except re.error:
                 continue
             impact = [(ir, ic, iv)
                       for ir, ic, iv in index.iter_range(r0, r1)
@@ -237,7 +236,6 @@ def compute_header_suggestions(index: core.SheetIndex,
     提案は表示のみで、自動適用はしない(compute_suggestions と同じ方針)。
     推定なので、無関係な行を挙げることがある。
     """
-    import difflib
     out: dict[int, list[dict]] = {}
     known = profile.header_to_section
     for sec in range(1, len(trace.ranges)):
