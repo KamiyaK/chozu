@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from chozu import core
+from chozu import core, i18n
 from chozu.i18n import tr
 
 logger = logging.getLogger("chozu")
@@ -151,10 +151,55 @@ def low_priority_reason(text: str) -> Optional[str]:
             "value": tr("値に見える")}.get(shape)
 
 
-def _auto_name(counter: dict, label: str) -> str:
-    n = counter.setdefault("i", 0) + 1
-    counter["i"] = n
-    return f"field_{n:02d}"
+#: 項目名にするラベルの長さの上限。長い注意書きなどが、そのまま列名に
+#: なるのを防ぐ。
+_NAME_MAX = 30
+
+#: 本体CSVの先頭に chozu が自分で付ける列(シート名・元ファイル)。同じ名前の
+#: 項目を作ると、CSV を読む側で区別できなくなるので避ける。
+_RESERVED_KEYS = ("report.sheet_name", "report.source_file")
+
+
+def name_from_label(label: str) -> Optional[str]:
+    """ラベルの文字から項目名(= CSVの列名)を作る。向かなければ None。
+
+    空白は取り除く(「品  番」→「品番」)。英数字どうしの間の空白だけは、
+    取ると単語がつながって読めなくなるので1つ残す(「Part  No」→「Part No」)。
+    末尾のコロンは落とす。記号だけのラベルや、値に見えるラベルは None。
+    """
+    if low_priority_reason(label):
+        return None
+    text = re.sub(r"(?<=[A-Za-z0-9.])\s+(?=[A-Za-z0-9])", "\0", label.strip())
+    text = _WS_RE.sub("", text).replace("\0", " ")
+    text = re.sub(r"[\x00-\x1f\x7f]", "", text).rstrip("::").strip()
+    return text[:_NAME_MAX].strip() or None
+
+
+class _Namer:
+    """重ならない項目名を付ける。
+
+    ラベルから名前を作れればそれを使い、同じ名前が重なったら2つ目から
+    _2, _3 を付ける。作れないときは field_01 のような連番にする。
+    """
+
+    def __init__(self, used=()):
+        self._used = set(used)
+        for lang in i18n.available_languages():
+            self._used.update(i18n.t(k, lang=lang) for k in _RESERVED_KEYS)
+
+    def __call__(self, label: str) -> str:
+        base = name_from_label(label)
+        if base is None:
+            n = 1
+            while (name := f"field_{n:02d}") in self._used:
+                n += 1
+        else:
+            name, n = base, 2
+            while name in self._used:
+                name = f"{base}_{n}"
+                n += 1
+        self._used.add(name)
+        return name
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +212,7 @@ def infer_plain(index: core.SheetIndex) -> tuple[list, list[InferredRule]]:
     header_rows = {r for _, _, r in sections}
     used_as_value: set[tuple[int, int]] = set()
     rules: list[InferredRule] = []
-    counter: dict = {}
+    namer = _Namer()
 
     for r in sorted(index.rows):
         if r in header_rows:
@@ -198,7 +243,7 @@ def infer_plain(index: core.SheetIndex) -> tuple[list, list[InferredRule]]:
                 section=_section_of(r, sections),
                 pattern=label_pattern(v),
                 offsets=(target[0] - r, target[1] - c),
-                name=_auto_name(counter, v),
+                name=namer(v),
                 source=src, label_text=v,
                 occurrence=_occurrence(index, sections, r, c, label_pattern(v)),
                 low_priority=low_priority_reason(v)))
@@ -322,7 +367,7 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
     # 方式A: 塗りセルを幾何でペアリング
     remain = [rc for rc in sorted(filled) if rc not in paired]
     remain_set = set(remain)
-    counter: dict = {}
+    namer = _Namer(r.name for r in rules)       # @タグの名前とは重ねない
     for rc in remain:
         if rc in paired:
             continue
@@ -346,7 +391,7 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
             section=_section_of(r, sections),
             pattern=label_pattern(label) if label else ".*",
             offsets=(partner[0] - r, partner[1] - c),
-            name=_auto_name(counter, label),
+            name=namer(label),
             source="幾何推定(塗り)", label_text=label,
             occurrence=(_occurrence(index, sections, r, c,
                                     label_pattern(label)) if label else 1)))

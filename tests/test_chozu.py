@@ -499,8 +499,8 @@ def test_scaffold_annotated(tmp_path):
     by_name = {r.name: r for r in rules}
     assert by_name["part_no"].offsets == (-1, 1)      # ラベル→値(右上)
     assert by_name["part_no"].pattern == "品\\s*番"
-    assert by_name["field_01"].label_text == "幅"
-    assert by_name["field_01"].offsets == (0, 2)
+    assert by_name["幅"].label_text == "幅"
+    assert by_name["幅"].offsets == (0, 2)
 
     text = scaffold.emit_toml("NEW", sections, rules)
     out = tmp_path / "draft.toml"; out.write_text(text, encoding="utf-8")
