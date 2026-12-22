@@ -1221,8 +1221,11 @@ draft does: whitespace inside a label becomes `\s*` (`'品\s*番'`); headers wit
 are written without them, with `header_match = "ignore_space"`; labels that are only symbols
 (`★`, `?`, `- - -`) or look like values (`P-01`) are kept as **commented-out** rules marked
 "low priority" — uncomment one only if it is a real label (`φ` is not demoted). It still
-guesses the value cell (right, else below) and names fields `field_NN`: check each rule in
-the preview and rename it.
+guesses the value cell (right, else below): check each rule in the preview. Field names, and so
+the CSV columns, come from the label with whitespace removed (`品  番` → `品番`; one space is kept
+between ASCII words) and a trailing colon dropped, cut at 30 characters. A repeated label gets
+`_2`, `_3`; labels that are only symbols or look like values get `field_NN`. `@tag` names are used
+as written. A wrong guess also gives a wrong column name, so rename where the label is not the field.
 
 Strings are never parsed as dates: `mode = "date"` on a cell holding `２０２6／4／3` (mixed full/half-width, as written in the sample)
 outputs it as written, with no notice. Normalizing such values is for the next stage.
