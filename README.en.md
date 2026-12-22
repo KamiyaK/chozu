@@ -104,8 +104,10 @@ After a few seconds the status becomes "Done", and the output folder
   </tr>
 </table>
 
-To try chozu on your own forms, `chozu init your-form.xlsx -o your-form.toml`
-drafts a starting config TOML for you. See the comments in
+To try chozu on your own forms, the **Draft from a form...** button drafts a starting
+config TOML for you (on the command line: `chozu init your-form.xlsx -o your-form.toml`).
+The draft contains guesses, so check it with the "Check in preview" button that follows.
+See the comments in
 `examples/realistic_sample.toml` and the
 [user guide (Japanese)](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md)
 for how to write one.
@@ -115,6 +117,7 @@ for how to write one.
 > checked; on Ubuntu and similar, `sudo apt install python3-tk` installs it.
 
 **Next:** for your own forms → [Let an AI draft your config](#let-an-ai-draft-your-config)
+(if you cannot use an AI, start from **Draft from a form...** above)
 
 ## What chozu is
 

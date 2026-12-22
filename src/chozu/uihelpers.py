@@ -39,6 +39,37 @@ def job_tag(profile: str, path: "str | Path", taken: Iterable[str],
     return f"{profile}_{stem}_{n}"
 
 
+def draft_path(excel: "str | Path", suffix: str) -> Path:
+    """下書きの保存先の候補。帳票と同じフォルダの、まだ無い名前にする。
+
+    作り直すたびに同じ名前を出すと、毎回「上書きしますか」と聞かれ、
+    うっかり「はい」を押すと手を入れた設定が消える。最初から空いている
+    名前(帳票_下書き.toml, 帳票_下書き_2.toml, ...)を出せば、どちらも起きない。
+    """
+    excel = Path(excel)
+    cand = excel.with_name(f"{excel.stem}{suffix}.toml")
+    n = 2
+    while cand.exists():
+        cand = excel.with_name(f"{excel.stem}{suffix}_{n}.toml")
+        n += 1
+    return cand
+
+
+def text_editor_command(path: "str | Path", platform: str) -> "list[str]":
+    """設定ファイルを開くコマンド。platform は sys.platform の値。
+
+    .toml には、ふつうの PC では開くアプリが決まっていない。関連付けに任せると
+    Windows は「どのアプリで開きますか」と聞いてきて、そこで手が止まる。
+    だから必ず入っているメモ帳を名指しする(メモ帳が付ける BOM は
+    core.read_toml が外すので、保存し直しても読める)。
+    """
+    if platform.startswith("win"):
+        return ["notepad.exe", str(path)]
+    if platform == "darwin":
+        return ["open", "-t", str(path)]        # -t: 既定のテキストエディタ
+    return ["xdg-open", str(path)]
+
+
 def fit_text(text: str, max_px: int, measure: Callable[[str], int],
              ellipsis: str = "…") -> str:
     """text を、描画幅が max_px に収まる長さへ切り詰める。
