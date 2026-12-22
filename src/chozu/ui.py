@@ -67,6 +67,20 @@ class App(tk.Tk):
         self.collect_stats = tk.BooleanVar(value=True)  # 分析用の集計を取る
         self.preview_mode = tk.StringVar(value=t("options.preview_none"))
         self.preview_suggest = tk.BooleanVar(value=False)  # ニアミス提案
+        # 「詳細設定」にたたむ項目と、その初期値。閉じていても、初期値から
+        # 変えた件数をボタンに出す(隠れた設定が気づかれずに効くのを防ぐ)。
+        self.detail_options = [
+            ("options.ng_in_csv", self.ng_in_csv),
+            ("options.clean_values", self.clean_values),
+            ("options.timestamp", self.timestamp),
+            ("options.collect_stats", self.collect_stats),
+            ("options.debug_log", self.debug_mode),
+            ("options.suggest", self.preview_suggest),
+        ]
+        self.detail_defaults = [v.get() for _, v in self.detail_options]
+        self.details_open = False
+        for _, var in self.detail_options:
+            var.trace_add("write", lambda *_: self._refresh_details())
         self.language = tk.StringVar(
             value=i18n.language_name(i18n.get_language()))
 
@@ -98,46 +112,52 @@ class App(tk.Tk):
         ttk.Button(frm_cfg, text=t("panel.browse"), command=self._pick_toml).grid(
             row=0, column=2, **pad)
         ttk.Button(frm_cfg, text=t("draft.open_button"),
-                   command=self._open_draft).grid(row=0, column=3, **pad)
+                   command=self._open_draft).grid(
+            row=1, column=1, sticky="w", **pad)
 
-        ttk.Label(frm_cfg, text=t("panel.output_dir")).grid(row=1, column=0, sticky="e", **pad)
+        ttk.Label(frm_cfg, text=t("panel.output_dir")).grid(row=2, column=0, sticky="e", **pad)
         ttk.Entry(frm_cfg, textvariable=self.out_dir).grid(
-            row=1, column=1, sticky="ew", **pad)
+            row=2, column=1, sticky="ew", **pad)
         ttk.Button(frm_cfg, text=t("panel.browse"), command=self._pick_out_dir).grid(
-            row=1, column=2, **pad)
+            row=2, column=2, **pad)
 
-        row2 = ttk.Frame(frm_cfg)
-        row2.grid(row=2, column=0, columnspan=4, sticky="w")
-        ttk.Label(row2, text=t("panel.profile")).pack(side="left", **pad)
+        # 実行のたびに変えうるものだけを表に出す。1行に全部並べると、
+        # 最初の大きさの画面では右側が切れて見えない。
+        row = ttk.Frame(frm_cfg)
+        row.grid(row=3, column=0, columnspan=3, sticky="w")
+        ttk.Label(row, text=t("panel.profile")).pack(side="left", **pad)
         self.cmb_profile = ttk.Combobox(
-            row2, textvariable=self.profile, state="readonly", width=12)
+            row, textvariable=self.profile, state="readonly", width=12)
         self.cmb_profile.pack(side="left", **pad)
-        ttk.Checkbutton(row2, text=t("options.ng_in_csv"),
-                        variable=self.ng_in_csv).pack(side="left", **pad)
-        ttk.Checkbutton(row2, text=t("options.clean_values"),
-                        variable=self.clean_values).pack(side="left", **pad)
-        ttk.Checkbutton(row2, text=t("options.timestamp"),
-                        variable=self.timestamp).pack(side="left", **pad)
-        ttk.Checkbutton(row2, text=t("options.collect_stats"),
-                        variable=self.collect_stats).pack(side="left", **pad)
-        ttk.Checkbutton(row2, text=t("options.debug_log"),
-                        variable=self.debug_mode).pack(side="left", **pad)
-        ttk.Label(row2, text=t("panel.language")).pack(side="left", **pad)
-        cmb_lang = self.cmb_lang = ttk.Combobox(
-            row2, textvariable=self.language, state="readonly", width=8,
-            values=[i18n.language_name(c) for c in i18n.available_languages()])
-        cmb_lang.pack(side="left", **pad)
-        cmb_lang.bind("<<ComboboxSelected>>", self._on_language_change)
-        ttk.Label(row2, text=t("panel.preview_html")).pack(side="left", **pad)
+        ttk.Label(row, text=t("panel.preview_html")).pack(side="left", **pad)
         self.cmb_preview = ttk.Combobox(
-            row2, textvariable=self.preview_mode, state="readonly", width=16,
+            row, textvariable=self.preview_mode, state="readonly", width=16,
             values=[t("options.preview_none"), t("options.preview_ng"),
                     t("options.preview_unused"), t("options.preview_ng_unused"),
                     t("options.preview_notices"),
                     t("options.preview_all")])
         self.cmb_preview.pack(side="left", **pad)
-        ttk.Checkbutton(row2, text=t("options.suggest"),
-                        variable=self.preview_suggest).pack(side="left", **pad)
+        self.btn_details = ttk.Button(row, command=self._toggle_details)
+        self.btn_details.pack(side="left", **pad)
+
+        self.frm_details = ttk.Frame(frm_cfg)
+        self.frm_details.grid(row=4, column=0, columnspan=3, sticky="w")
+        for n, (key, var) in enumerate(self.detail_options):
+            ttk.Checkbutton(self.frm_details, text=t(key), variable=var).grid(
+                row=n // 3, column=n % 3, sticky="w", **pad)
+        last = ttk.Frame(self.frm_details)
+        last.grid(row=2, column=0, columnspan=3, sticky="w")
+        # 言語の右に置くと、言語まで戻すように見えるので左に置く
+        self.btn_reset = ttk.Button(last, text=t("panel.details_reset"),
+                                    command=self._reset_details)
+        self.btn_reset.pack(side="left", **pad)
+        ttk.Label(last, text=t("panel.language")).pack(side="left", **pad)
+        cmb_lang = self.cmb_lang = ttk.Combobox(
+            last, textvariable=self.language, state="readonly", width=8,
+            values=[i18n.language_name(c) for c in i18n.available_languages()])
+        cmb_lang.pack(side="left", **pad)
+        cmb_lang.bind("<<ComboboxSelected>>", self._on_language_change)
+        self._refresh_details()
 
         # --- ジョブ一覧 ---
         frm_jobs = ttk.LabelFrame(self, text=t("jobs.title"))
@@ -245,6 +265,28 @@ class App(tk.Tk):
         if p:
             self.toml_path.set(p)
             self._reload_varieties()
+
+    def _toggle_details(self) -> None:
+        self.details_open = not self.details_open
+        self._refresh_details()
+
+    def _reset_details(self) -> None:
+        """詳細設定のチェックだけを初期値に戻す(言語とプレビューは変えない)。"""
+        for (_, var), default in zip(self.detail_options, self.detail_defaults):
+            var.set(default)
+
+    def _refresh_details(self) -> None:
+        """詳細設定の開閉と、初期値から変えた件数の表示を合わせる。"""
+        n = sum(var.get() != default for (_, var), default
+                in zip(self.detail_options, self.detail_defaults))
+        label = t("panel.details_changed", n=n) if n else t("panel.details")
+        self.btn_details.config(
+            text=f"{label} {'▾' if self.details_open else '▸'}")
+        self.btn_reset.config(state="normal" if n else "disabled")
+        if self.details_open:
+            self.frm_details.grid()
+        else:
+            self.frm_details.grid_remove()
 
     def _open_draft(self) -> None:
         """「帳票から設定の下書きを作る」画面を開く(開いていれば前に出す)。"""
