@@ -9,6 +9,9 @@ language_name = "日本語"
 title = "chozu — 帳票抽出ツール"
 
 [panel]
+details = "詳細設定"
+details_changed = "詳細設定(初期値から {n}件変更)"
+details_reset = "初期値に戻す"
 settings = "設定"
 config_toml = "設定TOML:"
 output_dir = "出力先:"
