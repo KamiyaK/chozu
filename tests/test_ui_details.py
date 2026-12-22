@@ -12,8 +12,10 @@ def app():
     from chozu import i18n
     from chozu.ui import App
     before = i18n.get_language()
-    i18n.set_language("ja")
     a = App()
+    # 起動時の言語は OS で変わる(英語の Windows では英語)。日本語にそろえる
+    a.language.set(i18n.language_name("ja"))
+    a._on_language_change()
     a.update()
     yield a
     a.destroy()
