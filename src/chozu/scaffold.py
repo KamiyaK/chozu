@@ -53,7 +53,25 @@ _TAG_RE = re.compile(r"@([\w\-]+)(:[LV])?")
 NO_SECTION_HEADER = "__セクション見出しなし__"
 
 # 塗りとして無視する色(未設定・白・黒=罫線扱い)
-_IGNORE_FILLS = {None, "00000000", "FFFFFFFF", "FFFFFF", "0"}
+_IGNORE_FILLS = {None, "00000000", "FFFFFFFF", "00FFFFFF", "FFFFFF", "0"}
+
+
+def _is_marked(fill) -> bool:
+    """教師シートの「注目セル」の塗りか(塗りなしと白は違う)。
+
+    Excel のパレットの「白、背景1」は RGB ではなくテーマ色(0番)で入るので、
+    RGB だけを見ると白く塗ったセルまで注目セルになる。同じ列の灰色
+    (tint が負)は色として扱う。
+    """
+    if fill is None or fill.patternType != "solid":
+        return False
+    color = fill.fgColor
+    kind = getattr(color, "type", None)
+    if kind == "theme":
+        return not (color.theme == 0 and (color.tint or 0) >= 0)
+    if kind == "indexed":
+        return color.indexed not in (1, 9)      # 旧パレットの白
+    return getattr(color, "rgb", None) not in _IGNORE_FILLS
 
 
 @dataclass
@@ -306,10 +324,7 @@ def infer_annotated(teacher_path: Path, sheet: Optional[str],
                            "読めません: {2!r}(@項目名 または @項目名:L / :V の形で"
                            "書いてください)", cell.row, cell.column,
                            text.strip()[:40]))
-            fill = cell.fill
-            if (fill is not None and fill.patternType == "solid"
-                    and getattr(fill.fgColor, "rgb", None)
-                    not in _IGNORE_FILLS):
+            if _is_marked(cell.fill):
                 filled.append((cell.row, cell.column))
 
     rules: list[InferredRule] = []

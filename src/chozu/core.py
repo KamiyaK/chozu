@@ -71,7 +71,7 @@ from datetime import time as dt_time
 from decimal import (ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal,
                      InvalidOperation)
 from pathlib import Path
-from typing import Callable, Iterator, NamedTuple, Optional
+from typing import Callable, Iterable, Iterator, NamedTuple, Optional
 
 try:
     from python_calamine import CalamineWorkbook
@@ -3299,6 +3299,13 @@ class CondStat(NamedTuple):
         return self.holds / self.total if self.total else 0.0
 
 
+def _ordered_notices(counts: dict) -> tuple:
+    """{(種別, ルール名): 件数} を、種別の並び順 → ルール名の順のタプルにする。"""
+    order = {k: i for i, k in enumerate(NOTICE_KINDS)}
+    return tuple((k, rname, n) for (k, rname), n in sorted(
+        counts.items(), key=lambda kv: (order.get(kv[0][0], 99), kv[0][1])))
+
+
 class SheetStat(NamedTuple):
     """1シート分のカバレッジ集計(内部用)。
 
@@ -3343,6 +3350,40 @@ class Coverage:
         return num / den if den else 1.0
 
     @staticmethod
+    def merged(parts: "Iterable[tuple[str, Coverage]]"
+               ) -> "Optional[Coverage]":
+        """(プロファイル名, Coverage) の列を1つに合算する。空なら None。
+
+        合算を項目と同じ場所に置くのは、項目を足したときに合算を直し忘れると、
+        画面からその情報が黙って消えるため。
+
+        条件の名前はプロファイルごとに付ける。違うプロファイルの同じ名前の
+        条件を足すと、片方が一度も成立していなくても隠れてしまう。2種類以上
+        あるときだけ「[プロファイル] 条件」と区別して並べる。
+        """
+        parts = list(parts)
+        if not parts:
+            return None
+        many = len({label for label, _ in parts}) > 1
+        conds: dict = {}
+        notices: dict = {}
+        for label, cov in parts:
+            for c in cov.conditions:
+                name = f"[{label}] {c.name}" if many else c.name
+                h, f, m = conds.get(name, (0, 0, 0))
+                conds[name] = (h + c.holds, f + c.fails, m + c.missing)
+            for kind, rule, n in cov.notices:
+                notices[(kind, rule)] = notices.get((kind, rule), 0) + n
+        sums = {name: sum(getattr(cov, name) for _, cov in parts)
+                for name in ("sheets_total", "sheets_clean", "req_total",
+                             "req_filled", "opt_total", "opt_filled",
+                             "unused")}
+        return Coverage(
+            **sums,
+            conditions=tuple(CondStat(n, *conds[n]) for n in sorted(conds)),
+            notices=_ordered_notices(notices))
+
+    @staticmethod
     def from_stats(stats: "list[SheetStat]", sheets_total: int,
                    sheets_clean: int) -> "Coverage":
         agg: dict = {}
@@ -3361,9 +3402,7 @@ class Coverage:
         for st in stats:
             for key in st.notices:
                 counts[key] = counts.get(key, 0) + 1
-        order = {k: i for i, k in enumerate(NOTICE_KINDS)}
-        notices = tuple((k, rname, n) for (k, rname), n in sorted(
-            counts.items(), key=lambda kv: (order.get(kv[0][0], 99), kv[0][1])))
+        notices = _ordered_notices(counts)
         return Coverage(
             sheets_total=sheets_total,
             sheets_clean=sheets_clean,

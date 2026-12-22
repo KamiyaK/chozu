@@ -39,6 +39,20 @@ def job_tag(profile: str, path: "str | Path", taken: Iterable[str],
     return f"{profile}_{stem}_{n}"
 
 
+#: 読める帳票の拡張子(python-calamine が読める形式のうち、動作を確かめたもの)
+WORKBOOK_EXTENSIONS = (".xlsx", ".xlsm", ".xls", ".ods")
+
+#: ファイル選択画面の絞り込み("*.xlsx *.xlsm ...")
+WORKBOOK_PATTERNS = " ".join(f"*{ext}" for ext in WORKBOOK_EXTENSIONS)
+
+
+def workbooks_in(folder: "str | Path") -> "list[Path]":
+    """フォルダ直下の帳票(~$ で始まるロックファイルは除く)。名前順。"""
+    return sorted(p for p in Path(folder).iterdir()
+                  if p.suffix.lower() in WORKBOOK_EXTENSIONS
+                  and not p.name.startswith("~$") and p.is_file())
+
+
 def draft_path(excel: "str | Path", suffix: str) -> Path:
     """下書きの保存先の候補。帳票と同じフォルダの、まだ無い名前にする。
 

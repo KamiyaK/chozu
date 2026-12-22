@@ -152,7 +152,7 @@ class DraftWindow(tk.Toplevel):
     def _pick_excel(self) -> None:
         p = filedialog.askopenfilename(
             parent=self, title=t("draft.select_excel"),
-            filetypes=[(t("dialog.filter_excel"), "*.xlsx *.xlsm"),
+            filetypes=[(t("dialog.filter_excel"), uihelpers.WORKBOOK_PATTERNS),
                        (t("dialog.filter_all"), "*.*")])
         if p:
             self.load_excel(p)

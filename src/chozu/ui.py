@@ -349,7 +349,7 @@ class App(tk.Tk):
             return
         paths = filedialog.askopenfilenames(
             title=t("dialog.select_excel"),
-            filetypes=[(t("dialog.filter_excel"), "*.xlsx *.xlsm"),
+            filetypes=[(t("dialog.filter_excel"), uihelpers.WORKBOOK_PATTERNS),
                        (t("dialog.filter_all"), "*.*")])
         for p in paths:
             profile = self.profile.get()
@@ -371,8 +371,7 @@ class App(tk.Tk):
         folder = filedialog.askdirectory(title=t("dialog.select_folder"))
         if not folder:
             return
-        paths = [p for p in sorted(Path(folder).glob("*.xls[xm]"))
-                 if not p.name.startswith("~$")]
+        paths = uihelpers.workbooks_in(folder)
         if not paths:
             messagebox.showinfo(t("dialog.no_excel"), t("dialog.no_excel_msg"))
             return
@@ -563,8 +562,9 @@ class App(tk.Tk):
                         )
                         agg_ngs.extend(res.ngs)
                         if res.coverage is not None:
-                            cov_parts.append(res.coverage)
+                            cov_parts.append((job["profile"], res.coverage))
                         if res.stats is not None:
+                            res.stats.group = job["profile"]
                             if agg_stats is None:
                                 agg_stats = res.stats
                             else:
@@ -631,7 +631,7 @@ class App(tk.Tk):
                                    t("status.error", e=e)))
                 # 全ジョブ分を束ねてダッシュボード/差分へ渡す
                 self.q.put(("run_summary", agg_ngs,
-                            _combine_coverage(cov_parts), agg_stats))
+                            core.Coverage.merged(cov_parts), agg_stats))
             finally:
                 # 正常終了・ジョブ例外・致命的例外のいずれでも UI へ完了を通知。
                 # 例外はここで消えず、finally 通過後にそのまま伝播する。
@@ -676,20 +676,6 @@ class App(tk.Tk):
         self.txt_log.insert("end", text + "\n")
         self.txt_log.see("end")
         self.txt_log.configure(state="disabled")
-
-
-def _combine_coverage(parts: list):
-    """複数ジョブの Coverage を1つに合算する(全フィールド加算)。"""
-    if not parts:
-        return None
-    return core.Coverage(
-        sheets_total=sum(c.sheets_total for c in parts),
-        sheets_clean=sum(c.sheets_clean for c in parts),
-        req_total=sum(c.req_total for c in parts),
-        req_filled=sum(c.req_filled for c in parts),
-        opt_total=sum(c.opt_total for c in parts),
-        opt_filled=sum(c.opt_filled for c in parts),
-        unused=sum(c.unused for c in parts))
 
 
 def main() -> None:

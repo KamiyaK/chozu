@@ -204,6 +204,11 @@ class RunStats:
     signatures: Counter = field(default_factory=Counter)   # 類型->シート数
     signature_samples: dict = field(default_factory=dict)  # 類型->シート名
     signatures_truncated: bool = False
+    # 帳票の種類(GUI ではプロファイル名)。違う種類を merge() したとき、欠落の
+    # 類型は other_groups に分けて持つ。混ぜて多数派を決めると、様式が違う
+    # だけの普通のシートが「外れシート」になるため。
+    group: str = ""
+    other_groups: dict = field(default_factory=dict)   # group -> RunStats
 
     # ------------------------------------------------------------ 収集
     def slots_for(self, profile) -> "list[list[RuleStat]]":
@@ -321,6 +326,17 @@ class RunStats:
                 if not mine_spot.label_hint:
                     mine_spot.label_hint = spot.label_hint
         self.unused_truncated = self.unused_truncated or other.unused_truncated
+        for part in (other, *other.other_groups.values()):
+            if part.group == self.group:
+                mine = self
+            else:
+                mine = self.other_groups.setdefault(
+                    part.group, RunStats(group=part.group))
+            mine._merge_signatures(part)
+            self.signatures_truncated = (self.signatures_truncated
+                                         or mine.signatures_truncated)
+
+    def _merge_signatures(self, other: "RunStats") -> None:
         for sig, n in other.signatures.items():
             if sig in self.signatures or len(self.signatures) < MAX_SIGNATURES:
                 self.signatures[sig] += n
@@ -363,7 +379,16 @@ class RunStats:
         変わるため ―― 4枚中1枚(25%)は目立つが、2000枚中5枚(0.25%)も
         見逃せない。強調の線引きは表示側に任せ、ここでは事実を並べる。
         max_share を渡した場合のみ、その割合未満に絞る。
+
+        違う種類の帳票を merge() してあるときは、種類ごとに多数派を決める
+        (全体比も、その種類の中での割合)。
         """
+        out = []
+        for part in (self, *self.other_groups.values()):
+            out += part._own_outliers(max_share)
+        return sorted(out, key=lambda o: (o[2], o[1]))
+
+    def _own_outliers(self, max_share: "Optional[float]") -> "list[tuple]":
         if not self.signatures:
             return []
         total = sum(self.signatures.values())
