@@ -11,6 +11,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Iterable
 
+from chozu import core
+
 
 def job_tag(profile: str, path: "str | Path", taken: Iterable[str],
             *, prefer_plain: bool = False) -> str:
@@ -25,16 +27,22 @@ def job_tag(profile: str, path: "str | Path", taken: Iterable[str],
       2. 品種名_ファイル名
       3. 品種名_ファイル名_2, _3, ...(別フォルダの同名ファイルなど)
     Windows のファイル名は大文字小文字を区別しないので、比較もそうする。
+
+    比べるのはタグではなく、実際に書くファイル名。タグ P_a のNGレポートと
+    タグ P_a_ng の本体CSVは、タグが違っても同じ output_P_a_ng.csv になる。
     """
-    used = {t.casefold() for t in taken}
+    def names(tag: str) -> set:
+        return {n.casefold() for n in core.output_names(tag)}
+
+    used = set().union(*(names(t) for t in taken))
     stem = Path(path).stem
     candidates = [profile] if prefer_plain else []
     candidates.append(f"{profile}_{stem}")
     for cand in candidates:
-        if cand.casefold() not in used:
+        if not names(cand) & used:
             return cand
     n = 2
-    while f"{profile}_{stem}_{n}".casefold() in used:
+    while names(f"{profile}_{stem}_{n}") & used:
         n += 1
     return f"{profile}_{stem}_{n}"
 
