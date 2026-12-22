@@ -74,15 +74,6 @@ def _chart(parent, title: str, pairs, color: str) -> None:
     _draw_bars(cv, pairs, color)
 
 
-# 種別ごとの色(必須=赤系、任意=橙、UNUSED=灰)
-_TYPE_COLOR = {
-    "NG1": "#c0392b", "NG2": "#e74c3c",
-    "NG11": "#e67e22", "NG12": "#f39c12",
-    "UNUSED": "#7f8c8d",
-}
-_TOP_N = 15
-
-
 class FilterPanel(ttk.LabelFrame):
     """NGレコードの絞り込みパネル(ダッシュボードと差分ビューで共用)。
 

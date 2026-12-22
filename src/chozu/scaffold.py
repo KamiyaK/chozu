@@ -123,7 +123,6 @@ def _occurrence(index: core.SheetIndex, sections: list, row: int, col: int,
 
 
 _WS_RE = re.compile(r"\s+")
-_CODE_LIKE_RE = re.compile(r"[A-Za-z0-9\-_/.:#()\s]+")
 
 
 def label_pattern(text: str) -> str:

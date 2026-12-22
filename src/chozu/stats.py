@@ -48,14 +48,6 @@ MAX_SHEET_SAMPLES = 10
 MAX_SIGNATURES = 200
 
 
-def _bump(counter: dict, key, cap: int) -> None:
-    """上限付きのカウントアップ。上限超過後は既知のキーだけ数える。"""
-    if key in counter:
-        counter[key] += 1
-    elif len(counter) < cap:
-        counter[key] = 1
-
-
 def _sample(lst: list, value, cap: int) -> None:
     if len(lst) < cap and value not in lst:
         lst.append(value)

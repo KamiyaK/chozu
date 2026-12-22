@@ -207,7 +207,7 @@ def _rule(mode):
 
 def _apply(index, mode):
     notices: list = []
-    value, _cells = core.apply_rule_at(index, _rule(mode), 1, 1, 1, False, set(),
+    value, _cells = core.apply_rule_at(index, _rule(mode), 1, 1, 1, False,
                                        notices=notices)
     return value, [n.kind for n in notices]
 
