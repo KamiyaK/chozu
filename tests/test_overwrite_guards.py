@@ -36,7 +36,7 @@ def test_report_still_writes_elsewhere(tmp_path):
 def test_report_json_is_utf8_whatever_the_console(tmp_path, monkeypatch):
     toml = tmp_path / "a.toml"
     toml.write_text(TOML.read_text(encoding="utf-8").replace(
-        'name = "h_name"', 'name = "品名・①"'), encoding="utf-8")
+        '"width"', '"品名・①"'), encoding="utf-8")
     raw = io.BytesIO()
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp932"))
     assert report.main([str(BOOK), "SPEC", "--toml", str(toml),
