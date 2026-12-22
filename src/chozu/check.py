@@ -513,7 +513,10 @@ def fmt(toml_path: Path, diff_only: bool = False) -> int:
     if diff_only:
         # --diff 単独ではファイルが書き換わるため --check と併用してドライラン
         args[2:2] = ["--check", "--diff"]
-    proc = subprocess.run(args, capture_output=True, text=True)
+    # taplo は UTF-8 で書く。指定しないと Windows では cp932 で読もうとして、
+    # 日本語を含む差分で落ちる(または文字化けする)
+    proc = subprocess.run(args, capture_output=True, encoding="utf-8",
+                          errors="replace")
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
     if proc.returncode == 0 and not diff_only:
