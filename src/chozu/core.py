@@ -265,9 +265,6 @@ MODE_LABELS = {v: k for k, v in MODE_NAMES.items()}
 
 _INVALID_VALUES = frozenset({"None", "none", "NULL", "", " ", "　"})
 
-#: 表示形式の引用リテラル(MODE_FORMAT で 0"mm" → 35mm の再現に使う)
-_FMT_LITERAL_RE = re.compile(r'"([^"]*)"')
-
 #: 「そのまま出る文字」= 引用リテラル "..." またはエスケープ \x
 _FMT_TEXT_RE = re.compile(r'"[^"]*"|\\.')
 
