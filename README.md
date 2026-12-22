@@ -90,8 +90,10 @@ chozu ui
   </tr>
 </table>
 
-自分の帳票で試すときは、設定TOMLのたたき台を `chozu init 自分の帳票.xlsx -o 自分の帳票.toml`
-で作れます。書き方は `examples/realistic_sample.toml` のコメントと
+自分の帳票で試すときは、画面の **帳票から下書きを作る...** ボタンで、設定TOMLの下書きを作れます
+(コマンドなら `chozu init 自分の帳票.xlsx -o 自分の帳票.toml`)。推測が入っているので、
+続けて出る「プレビューで確かめる」で答え合わせをしてから使ってください。
+書き方は `examples/realistic_sample.toml` のコメントと
 [ユーザーガイド](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md)を見てください。
 
 > `chozu ui` で `No module named 'tkinter'` と出るときは、Python に tkinter が入っていません。
@@ -99,6 +101,7 @@ chozu ui
 > Ubuntu などは `sudo apt install python3-tk` で入ります。
 
 **次は:** 自分の帳票で使うなら → [設定づくりを AI に頼む](#設定づくりを-ai-に頼む)
+(AI を使えないときは、上の **帳票から下書きを作る...** から)
 
 ## chozu とは
 
