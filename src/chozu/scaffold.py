@@ -467,6 +467,42 @@ def emit_toml(profile_name: str, sections: list,
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class DraftResult:
+    """設定の下書きを作った結果。rules が空なら、ファイルは書いていない。"""
+
+    out: Path
+    sheet: str
+    profile_name: str
+    sections: list
+    rules: "list[InferredRule]"
+
+
+def make_draft(excel: "str | Path", out: "str | Path", *,
+               sheet: Optional[str] = None,
+               annotated: "str | Path | None" = None,
+               profile_name: str = "NEW") -> DraftResult:
+    """帳票から設定TOMLの下書きを作って書き出す(`chozu init` と GUI の共通部分)。
+
+    sheet を省略すると先頭のシート。項目を1つも推定できなかったときは
+    何も書かず、rules が空の結果を返す(伝え方は呼び出し側が決める)。
+    """
+    out_path = core.guard_output(out, excel, annotated)
+    reader = core.WorkbookReader(excel, need_formats=False)
+    if not reader.sheet_names:
+        raise core.SheetError(tr("{name}: シートがありません", name=Path(excel).name))
+    sheet = sheet or reader.sheet_names[0]
+    index = reader.sheet_index(sheet)
+    if annotated:
+        sections, rules = infer_annotated(Path(annotated), sheet, index)
+    else:
+        sections, rules = infer_plain(index)
+    if rules:
+        out_path.write_text(emit_toml(profile_name, sections, rules),
+                            encoding="utf-8")
+    return DraftResult(out_path, sheet, profile_name, sections, rules)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description=tr("chozu init — 設定TOMLの雛形生成(要プレビュー確認)"))
@@ -487,25 +523,15 @@ def main(argv=None) -> int:
                 "は設定用の名前です)"),
                name=name,
                v=', '.join(sorted(core.RESERVED_TABLES))))
-    out_path = core.guard_output(args.out, args.excel, args.annotated)
-    reader = core.WorkbookReader(args.excel, need_formats=False)
-    if not reader.sheet_names:
-        raise core.SheetError(tr("{name}: シートがありません", name=Path(args.excel).name))
-    sheet = args.sheet or reader.sheet_names[0]
-    index = reader.sheet_index(sheet)
-
-    if args.annotated:
-        sections, rules = infer_annotated(Path(args.annotated), sheet, index)
-    else:
-        sections, rules = infer_plain(index)
+    res = make_draft(args.excel, args.out, sheet=args.sheet,
+                     annotated=args.annotated, profile_name=name)
+    sections, rules = res.sections, res.rules
 
     if not rules:
         logger.error(tr(("ルールを1件も推定できませんでした。--annotated "
                          "での注釈付けを検討してください。")))
         return 1
 
-    text = emit_toml(args.profile_name, sections, rules)
-    out_path.write_text(text, encoding="utf-8")
     n_tag = sum(1 for r in rules if r.source.startswith("タグ"))
     logger.info(tr("生成: {0} (セクション{1} / ルール{2}件: タグ{3}・推定{4})",
                    args.out, len(sections), len(rules), n_tag,
