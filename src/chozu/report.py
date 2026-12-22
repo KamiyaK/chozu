@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Optional
 
 import chozu
-from chozu import core
+from chozu import core, trace_json
 from chozu.i18n import tr
 
 SCHEMA_VERSION = 1
@@ -243,6 +243,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     xlsx = Path(args.xlsx) if args.xlsx else None
     toml = Path(args.toml) if args.toml else None
+    if args.out:
+        # 読む前に確かめる。取り違えると、帳票や設定が報告文で上書きされる
+        core.guard_output(args.out, xlsx, toml)
     for label, p in ((tr("帳票"), xlsx), (tr("設定"), toml)):
         if p is not None and not p.exists():
             print(tr("{what}のファイルが見つかりません。パスを確かめてください。", what=label),
@@ -252,7 +255,6 @@ def main(argv=None) -> int:
                  "chozu report 帳票.xlsx --toml 設定.toml -o report.md"), file=sys.stderr)
     rep = build_report(xlsx, args.profile, toml, with_rules=args.rules)
     if args.format == "json":
-        from chozu import trace_json
         text = trace_json.dumps(rep, indent=True) + "\n"
     else:
         text = render_markdown(rep)
@@ -262,6 +264,8 @@ def main(argv=None) -> int:
         Path(args.out).write_text(text, encoding="utf-8")
         print(tr("{path} に書きました。この中身を Issue に貼ってください。", path=args.out),
               file=sys.stderr)
+    elif args.format == "json":
+        trace_json.print_json(rep, indent=True)     # Windows でも UTF-8 で出す
     else:
         sys.stdout.write(text)
     return 0

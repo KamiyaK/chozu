@@ -155,6 +155,11 @@ def guard_output(out: "str | Path", *inputs: "str | Path | None") -> Path:
     return out
 
 
+def output_names(tag: str) -> "tuple[str, str]":
+    """1つのタグから書き出すファイル名(本体CSV, NGレポート)。"""
+    return f"output_{tag}.csv", f"output_{tag}_ng.csv"
+
+
 #: Windowsのファイル名に使えない文字。Excelのシート名には < > " | が使える
 #: ので、シート名をそのままファイル名にすると書き出せないシートが出る。
 _UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -3707,8 +3712,7 @@ def run_extraction(
     if timestamp:
         # 上書きせず履歴が残るよう、ファイル名末尾に日時を付ける。
         tag = f"{tag}_{timestamp_suffix()}"
-    csv_path = out_dir / f"output_{tag}.csv"
-    ng_path = out_dir / f"output_{tag}_ng.csv"
+    csv_path, ng_path = (out_dir / n for n in output_names(tag))
 
     opt = ExtractOptions(debug=debug, ng_placeholders=ng_placeholders,
                          clean_values=clean_values,
@@ -3810,19 +3814,35 @@ def run_batch(
     # 出力名は入力のファイル名(拡張子抜き)から作る。別フォルダの同名
     # ブック(a/x.xlsx と b/x.xlsx)は同じ出力名になり、後のものが前の
     # 結果を黙って上書きしていた。2つ目以降には連番を付けて分ける。
+    # 名前の違うブックでも重なることがある: p.xlsx のNGレポートと
+    # p_ng.xlsx の本体CSVは、どちらも output_<プロファイル>_p_ng.csv になる。
+    # そこでブック名ではなく、実際に書くファイル名の全部で比べる。
     out_stems: dict[Path, str] = {}
     _taken: set[str] = set()
+    _stems: set[str] = set()
+
+    def _names(stem: str) -> set:
+        return {os.path.normcase(x)
+                for x in output_names(f"{profile_name}_{stem}")}
+
     for f in files:
         stem, n = f.stem, 1
-        while os.path.normcase(stem) in _taken:
+        while _names(stem) & _taken:
             n += 1
             stem = f"{f.stem}_{n}"
-        _taken.add(os.path.normcase(stem))
+        _taken |= _names(stem)
         out_stems[f] = stem
         if n > 1 and not merge:
-            logger.warning(
-                tr("同じ名前のブックが複数あります: {0} の出力名を {1} として"
-                   "区別します", f, f"output_{profile_name}_{stem}.csv"))
+            new = output_names(f"{profile_name}_{stem}")[0]
+            if os.path.normcase(f.stem) in _stems:
+                logger.warning(
+                    tr("同じ名前のブックが複数あります: {0} の出力名を {1} として"
+                       "区別します", f, new))
+            else:
+                logger.warning(
+                    tr("{0} の出力名がほかのブックの出力と重なるので、{1} にします",
+                       f, new))
+        _stems.add(os.path.normcase(f.stem))
     if profile.stamp is not None:
         logger.info(tr("設定: {0}", profile.stamp.oneline()))
     # 1回の実行では同じ日時サフィックスを使う(ファイル間のまとまりを保つ)
@@ -3863,8 +3883,7 @@ def run_batch(
             merged_ngs.extend(res.ngs)
         else:
             tag = f"{profile_name}_{out_stems[f]}{stamp_sfx}"
-            csv_path = out_dir / f"output_{tag}.csv"
-            ng_path = out_dir / f"output_{tag}_ng.csv"
+            csv_path, ng_path = (out_dir / n for n in output_names(tag))
             save_csv(csv_path, _csv_header(res.header_rows, lang), res.rows)
             save_ng_csv(ng_path, res.ngs, lang=lang, stamp=profile.stamp)
             outputs[f] = (csv_path, ng_path)

@@ -540,6 +540,10 @@ ja = "同じ名前のブックが複数あります: {0} の出力名を {1} と
 text = "Several workbooks have the same name: output name for {0} is {1}"
 
 [[m]]
+ja = "{0} の出力名がほかのブックの出力と重なるので、{1} にします"
+text = "The output name for {0} clashes with another workbook's output; using {1}"
+
+[[m]]
 ja = "{name}: UTF-8 で読めません。chozu が出力した _ng.csv を指定してください(Excelで開いて別の文字コードで保存し直すと読めなくなります)"
 text = "{name}: cannot be read as UTF-8. Specify an _ng.csv written by chozu (saving it from Excel in another encoding makes it unreadable)"
 
