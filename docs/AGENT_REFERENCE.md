@@ -354,7 +354,7 @@ as written); normalization is for matching only.
 |---|---|---|
 | `strip` | trim surrounding whitespace | `" x "`→`x` |
 | `unwrap_brackets` | remove **one** pair of round brackets `()` / `（）` enclosing the **whole** value, only if no other round bracket is inside | `(F0012)`→`F0012`; `(a)(b)`, `[x]`, `F(12)` unchanged |
-| `dedupe_list` | split on `,` `、` `，`; **only if a duplicate exists**, drop duplicates (first kept) and rejoin with `,` | `A,A`→`A`; `A、B，A`→`A,B`; `A,B` unchanged |
+| `dedupe_list` | split on `,` `、` `，`; **only if a duplicate exists**, drop duplicates (first kept) and rejoin with `,`. **Skipped if any part is a plain number** (thousands separators, dimensions) | `A,A`→`A`; `A、B，A`→`A,B`; `A,B`, `1,000,000`, `10,10,5` unchanged |
 
 `cleanup = []` disables all three. If the result would be empty, the original value is kept.
 `value_replacements = [[regex, repl], ...]` is `re.sub` (anywhere in the value, all

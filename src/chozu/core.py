@@ -389,6 +389,8 @@ normalize_keep_kana = text_normalize.normalize_keep_kana
 
 # 値クリーンアップ(既定の汎用ルール。ドメイン固有の語彙は含めない)
 _LIST_SPLIT_RE = re.compile(r"\s*[,、，]\s*")
+#: 区切った中の「数字だけ」の部分。1つでもあれば重複を集約しない。
+_LIST_NUMBER_RE = re.compile(r"[+\-]?\d+(?:\.\d+)?")
 
 #: cleanup で指定できる汎用ステップ
 CLEANUP_STEPS = ("strip", "unwrap_brackets", "dedupe_list")
@@ -428,6 +430,9 @@ def clean_value(value: str, replacements: tuple = (),
         "strip"            前後の空白除去
         "unwrap_brackets"  全体を包む括弧を1組だけ除去 "(F0012)" → "F0012"
         "dedupe_list"      カンマ/読点区切りの重複を集約 "A,A" → "A"
+                           数字だけの部分があれば何もしない。桁区切り
+                           "1,000,000" や寸法 "10,10,5" の同じ数字は、
+                           重複ではなく意味のある値なので消してはいけない
     replacements:
         ((コンパイル済み正規表現, 置換後), ...) を順に適用
     """
@@ -441,7 +446,8 @@ def clean_value(value: str, replacements: tuple = (),
     if "dedupe_list" in steps:
         parts = [p.strip() for p in _LIST_SPLIT_RE.split(s)]
         parts = [p for p in parts if p]
-        if len(parts) > 1:
+        if (len(parts) > 1
+                and not any(_LIST_NUMBER_RE.fullmatch(p) for p in parts)):
             uniq = list(dict.fromkeys(parts))
             if len(uniq) < len(parts):
                 s = ",".join(uniq)
@@ -2632,13 +2638,15 @@ def apply_rule_at(index: SheetIndex, rule: Rule,
         dr0, dc0, dr1, dc1, sep, open_rows = _resolve_range_offsets(
             rule.offsets, lm_row, lm_col, section_end, index)
         c0 = max(1, lm_col + dc0)
-        c1 = max(1, lm_col + dc1)
+        # 右端・下端は1に寄せない。範囲が丸ごとシートの外(左や上)に出たときに
+        # 寄せると、関係のない端の列・行を値として拾ってしまう。
+        c1 = lm_col + dc1
         start_row = max(1, lm_row + dr0)
         parts: list[str] = []
         cells: list[tuple[int, int]] = []
         # 範囲の下端はシートの最終行で頭打ちにする(その先に値は無い)。
         # at に巨大な数を書かれても、空の行を延々と回り続けない。
-        end_row = min(max(1, lm_row + dr1), index.last_row)
+        end_row = min(lm_row + dr1, index.last_row)
         for r in range(start_row, end_row + 1):
             if (open_rows and boundary_rows and r > start_row
                     and r in boundary_rows):
