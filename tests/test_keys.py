@@ -224,3 +224,72 @@ def test_draft_window_keys(app, tmp_path, monkeypatch):
     assert win.excel.get() == str(book)
     _press(win, "<Escape>")
     assert not win.winfo_exists() and app.winfo_exists()
+
+
+def test_to_tsv_keeps_rows_and_columns():
+    pytest.importorskip("tkinter")
+    from chozu.keys import to_tsv
+    assert to_tsv([["a\tb", 1, None], [], ["c\nd", "50%"]]) == (
+        "a b\t1\t\n\nc d\t50%")
+
+
+def test_dashboard_copy_gives_full_text(app):
+    from chozu import dashboard
+    res = core.run_extraction(SAMPLE, "SPEC", TOML, out_dir=app.out_dir.get(),
+                              collect_stats=True)
+    dash = dashboard.open_dashboard(app, res.ngs, res.coverage,
+                                    stats=res.stats)
+    dash.update()
+    _press(dash, "<Control-c>")
+    overview = dash.clipboard_get()
+    for label, n in core.summarize_ngs(res.ngs).top_items(20):
+        assert f"{label}\t{n}" in overview
+
+    dash._nb.select(1)
+    _press(dash._rules_tv, "<Control-c>")
+    lines = dash.clipboard_get().splitlines()
+    assert len(lines) == 1 + len(res.stats.rule_list())
+    pattern = max((r.pattern for r in res.stats.rule_list()), key=len)
+    assert any(line.endswith("\t" + pattern) for line in lines)
+
+    dash._nb.select(2)
+    dash.update()
+    dash.btn_copy.invoke()
+    assert dash.clipboard_get() != overview
+
+    # 入力欄の Ctrl+C は、選んだ文字のコピーのまま
+    dash._nb.select(0)
+    entry = next(w for f in dash.filters.winfo_children()
+                 for w in (f, *f.winfo_children())
+                 if w.winfo_class() == "TEntry")
+    entry.insert(0, "abc")
+    entry.selection_range(0, "end")
+    _press(entry, "<Control-c>")
+    assert dash.clipboard_get() == "abc"
+
+
+def test_dashboard_copy_with_nothing_to_copy(app):
+    from chozu import dashboard
+    dash = dashboard.open_dashboard(app, [], None, stats=None)
+    dash.update()
+    dash._nb.select(1)
+    dash.clipboard_clear()
+    dash.clipboard_append("前のもの")
+    dash.btn_copy.invoke()
+    assert dash.clipboard_get() == "前のもの"
+
+
+def test_diff_copy(app):
+    from chozu import dashboard
+    ngs = core.run_extraction(SAMPLE, "SPEC", TOML,
+                              out_dir=app.out_dir.get()).ngs
+    view = dashboard._DiffView(app, core.diff_ngs([], ngs))
+    view.update()
+    text = view._first_list
+    _press(text, "<Control-c>")          # 何も選んでいない → 一覧をコピー
+    copied = view.clipboard_get()
+    assert all(n.name in copied and n.sheet in copied for n in ngs)
+
+    text.tag_add("sel", "1.0", "1.4")    # 選んでいる → その文字だけ
+    _press(text, "<Control-c>")
+    assert view.clipboard_get() == text.get("1.0", "1.4")

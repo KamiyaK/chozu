@@ -14,7 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 from typing import Optional
 
-from chozu import core, keys
+from chozu import core, keys, theme
 from chozu.i18n import t
 from chozu.uihelpers import fit_text, wheel_steps
 
@@ -187,6 +187,8 @@ class _Dashboard(tk.Toplevel):
         self.lbl_source.pack(side="left")
         ttk.Button(top, text=t("dash.open_ngcsv"),
                    command=self._open_other).pack(side="right")
+        self.btn_copy = keys.copy_button(top, self._copy_rows)
+        self.btn_copy.pack(side="right", padx=6)
 
         # 絞り込みパネル(全グラフに一括で効く)
         self.filters = FilterPanel(self, self.ngs, self._render)
@@ -241,6 +243,7 @@ class _Dashboard(tk.Toplevel):
 
         keys.bind_keys(self, {
             "open": (self._open_other, "keys.dash_open"),
+            "copy": (lambda: self.btn_copy.invoke(), "keys.dash_copy"),
             "stop": (self.destroy, "keys.close"),
         }, scroll=True)
         keys.bind_scroll(self, self._scroll_target)
@@ -279,6 +282,7 @@ class _Dashboard(tk.Toplevel):
 
     def _render(self) -> None:
         self._clear_body()
+        self._copy: list = []           # 概要タブのコピー用(行のリスト)
         if not self.ngs and self.coverage is None:
             ttk.Label(self._body, text=t("dash.no_data")).pack(
                 padx=12, pady=12)
@@ -318,19 +322,21 @@ class _Dashboard(tk.Toplevel):
         amb = st.ambiguous_rules()
         const = st.constant_rules()
         if dead:
-            ttk.Label(warn, foreground="#c0392b", font=("", 10, "bold"),
-                      text=t("dash3.dead_head", n=len(dead))).pack(anchor="w")
-            ttk.Label(warn, foreground="#c0392b", text=t("dash3.dead_hint"),
+            ttk.Label(warn, foreground=theme.BAD, font=("", 10, "bold"),
+                      text=f"{t('mark.bad')} "
+                           + t("dash3.dead_head", n=len(dead))).pack(anchor="w")
+            ttk.Label(warn, foreground=theme.BAD, text=t("dash3.dead_hint"),
                       wraplength=700).pack(anchor="w", padx=12)
             for r in dead[:8]:
                 ttk.Label(warn, text=t("dash3.dead_line",
                                        name=r.display_name, pattern=r.pattern)).pack(
                     anchor="w", padx=24)
         if amb:
-            ttk.Label(warn, foreground="#e67e22", font=("", 10, "bold"),
-                      text=t("dash3.amb_head", n=len(amb))).pack(
+            ttk.Label(warn, foreground=theme.WARN, font=("", 10, "bold"),
+                      text=f"{t('mark.warn')} "
+                           + t("dash3.amb_head", n=len(amb))).pack(
                 anchor="w", pady=(6, 0))
-            ttk.Label(warn, foreground="#e67e22", text=t("dash3.amb_hint"),
+            ttk.Label(warn, foreground=theme.WARN, text=t("dash3.amb_hint"),
                       wraplength=700).pack(anchor="w", padx=12)
             for r in amb[:8]:
                 ttk.Label(warn, text=t("dash3.amb_line",
@@ -339,10 +345,11 @@ class _Dashboard(tk.Toplevel):
                                        ex=", ".join(r.multi_sheets[:3]))).pack(
                     anchor="w", padx=24)
         if const:
-            ttk.Label(warn, foreground="#8a6d3b", font=("", 10, "bold"),
-                      text=t("dash3.const_head", n=len(const))).pack(
+            ttk.Label(warn, foreground=theme.SAME, font=("", 10, "bold"),
+                      text=f"{t('mark.same')} "
+                           + t("dash3.const_head", n=len(const))).pack(
                 anchor="w", pady=(6, 0))
-            ttk.Label(warn, foreground="#8a6d3b", text=t("dash3.const_hint"),
+            ttk.Label(warn, foreground=theme.SAME, text=t("dash3.const_hint"),
                       wraplength=700).pack(anchor="w", padx=12)
             for r in const[:8]:
                 v = r.top_values(1)[0][0] if r.top_values(1) else ""
@@ -353,19 +360,19 @@ class _Dashboard(tk.Toplevel):
         if not (dead or amb or const):
             # 問題が無ければ箱ごと畳む(空の箱は概要タブに無い見た目)
             ttk.Label(warn, text=t("dash3.warn_none"),
-                      foreground="#2d7d46").pack(anchor="w", padx=8, pady=4)
+                      foreground=theme.GOOD).pack(anchor="w", padx=8, pady=4)
 
         # --- 全ルールの表(列見出しクリックで並べ替え) ---
-        cols = ("section", "name", "hit", "fill", "candmax", "values",
+        cols = ("mark", "section", "name", "hit", "fill", "candmax", "values",
                 "pattern")
         box = ttk.LabelFrame(self._tab_rules, text=t("dash3.table_box"))
         box.pack(fill="both", expand=True, padx=8, pady=4)
         ttk.Label(box, text=t("dash3.table_note"),
-                  foreground="#666").pack(anchor="w", padx=4, pady=(2, 0))
+                  foreground=theme.NOTE).pack(anchor="w", padx=4, pady=(2, 0))
         tv = self._rules_tv = ttk.Treeview(box, columns=cols, show="headings",
                                           height=18)
-        widths = {"section": 100, "name": 140, "hit": 70, "fill": 70,
-                  "candmax": 60, "values": 60, "pattern": 200}
+        widths = {"mark": 110, "section": 90, "name": 130, "hit": 70, "fill": 70,
+                  "candmax": 60, "values": 60, "pattern": 150}
         for c in cols:
             tv.heading(c, text=t(f"dash3.col_{c}"),
                        command=lambda cc=c: self._sort_rules(cc))
@@ -376,19 +383,30 @@ class _Dashboard(tk.Toplevel):
         tv.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y", pady=4)
         tv.pack(fill="both", expand=True, padx=4, pady=4)
-        tv.tag_configure("dead", background="#f8d7da")
-        tv.tag_configure("amb", background="#fde9d5")
+        tv.tag_configure("dead", background=theme.ROW_BAD)
+        tv.tag_configure("amb", background=theme.ROW_WARN)
         self._rules_sort = ("hit", False)
         self._fill_rules_table()
 
     def _fill_rules_table(self) -> None:
         tv = self._rules_tv
         tv.delete(*tv.get_children())
+        for r in self._sorted_rules():
+            tags = ("dead",) if r.is_dead() else (
+                ("amb",) if r.is_ambiguous() else ())
+            tv.insert("", "end", tags=tags, values=(
+                self._rule_mark(r), r.section_name, r.display_name,
+                f"{r.hit_rate() * 100:.0f}%", f"{r.fill_rate() * 100:.0f}%",
+                r.cand_max, r.distinct_values(), _ellipsize(r.pattern, 40)))
+
+    def _sorted_rules(self) -> list:
         key, reverse = self._rules_sort
         rows = self.stats.rule_list()
 
         def sort_key(r):
             return {
+                # 印の付いたものを、重い順に(降順で先頭に来る)
+                "mark": (r.is_dead(), r.is_ambiguous(), r.is_constant()),
                 "section": (r.section, r.name),
                 "name": r.name,
                 "hit": r.hit_rate(),
@@ -399,13 +417,45 @@ class _Dashboard(tk.Toplevel):
             }[key]
 
         rows.sort(key=sort_key, reverse=reverse)
-        for r in rows:
-            tags = ("dead",) if r.is_dead() else (
-                ("amb",) if r.is_ambiguous() else ())
-            tv.insert("", "end", tags=tags, values=(
-                r.section_name, r.display_name,
-                f"{r.hit_rate() * 100:.0f}%", f"{r.fill_rate() * 100:.0f}%",
-                r.cand_max, r.distinct_values(), _ellipsize(r.pattern, 40)))
+        return rows
+
+    @staticmethod
+    def _rule_mark(r) -> str:
+        """表の印。行の色が見分けられなくても、これだけで分かるようにする。"""
+        if r.is_dead():
+            return f"{t('mark.bad')} {t('dash3.mark_dead')}"
+        if r.is_ambiguous():
+            return f"{t('mark.warn')} {t('dash3.mark_amb')}"
+        if r.is_constant():
+            return f"{t('mark.same')} {t('dash3.mark_const')}"
+        return ""
+
+    # ------------------------------------------------------------ コピー
+    def _copy_rows(self) -> list:
+        """今のタブの中身を、切り詰めずに表の行にする。"""
+        tab = self._nb.index(self._nb.select())
+        if tab == 0:
+            return self._copy
+        st = self.stats
+        if st is None:
+            return []
+        if tab == 1:
+            cols = self._rules_tv["columns"] if st.rules else ()
+            return [[t(f"dash3.col_{c}") for c in cols]] + [
+                [self._rule_mark(r), r.section_name, r.display_name,
+                 f"{r.hit_rate() * 100:.0f}%", f"{r.fill_rate() * 100:.0f}%",
+                 r.cand_max, r.distinct_values(), r.pattern]
+                for r in self._sorted_rules()] if cols else []
+        return ([[t("dash3.spots_head")],
+                 [t(f"dash3.col_{c}")
+                  for c in ("cell", "count", "label", "samples")]]
+                + [[sp.a1, sp.count, sp.label_hint, " / ".join(sp.samples)]
+                   for sp in st.top_unused_spots(100)]
+                + [[], [t("dash3.outlier_head")],
+                   [t(f"dash3.col_{c}")
+                    for c in ("sheets", "n", "share", "missing")]]
+                + [[", ".join(sheets), n, f"{share * 100:.1f}%", ", ".join(sig)]
+                   for sheets, sig, n, share in st.outlier_sheets()[:50]])
 
     def _sort_rules(self, col: str) -> None:
         key, reverse = self._rules_sort
@@ -414,7 +464,7 @@ class _Dashboard(tk.Toplevel):
         if key == col:
             reverse = not reverse
         else:
-            reverse = col in ("hit", "fill", "candmax", "values")
+            reverse = col in ("mark", "hit", "fill", "candmax", "values")
         self._rules_sort = (col, reverse)
         self._fill_rules_table()
 
@@ -450,7 +500,7 @@ class _Dashboard(tk.Toplevel):
         box = ttk.LabelFrame(self._tab_holes, text=t("dash3.spots_head"))
         box.pack(fill="both", expand=True, padx=8, pady=4)
         ttk.Label(box, text=t("dash3.spots_hint"),
-                  foreground="#666", wraplength=700).pack(anchor="w",
+                  foreground=theme.NOTE, wraplength=700).pack(anchor="w",
                                                           padx=4, pady=(2, 0))
         cols = ("cell", "count", "label", "samples")
         tv = ttk.Treeview(box, columns=cols, show="headings", height=10)
@@ -471,7 +521,7 @@ class _Dashboard(tk.Toplevel):
         obox = ttk.LabelFrame(self._tab_holes, text=t("dash3.outlier_head"))
         obox.pack(fill="both", expand=True, padx=8, pady=4)
         ttk.Label(obox, text=t("dash3.outlier_hint"),
-                  foreground="#666", wraplength=700).pack(anchor="w",
+                  foreground=theme.NOTE, wraplength=700).pack(anchor="w",
                                                           padx=4, pady=(2, 0))
         ocols = ("sheets", "n", "share", "missing")
         otv = ttk.Treeview(obox, columns=ocols, show="headings", height=8)
@@ -510,17 +560,24 @@ class _Dashboard(tk.Toplevel):
             lbl.pack(anchor="w", padx=8, pady=1)
             if c.holds == 0:
                 # 一度も成立していない = 設定が効いていない疑い
-                lbl.configure(foreground="#c0392b")
+                lbl.configure(foreground=theme.BAD,
+                              text=f"{t('mark.bad')} {line}")
             elif c.missing:
-                lbl.configure(foreground="#e67e22")
+                lbl.configure(foreground=theme.WARN,
+                              text=f"{t('mark.warn')} {line}")
+            self._copy.append([line])
 
     def _render_charts(self, parent, records, top_n: int) -> None:
         """1まとまり分のグラフ4枚を描く。"""
         s = core.summarize_ngs(records)
-        _chart(parent, t("dash.by_type"), s.type_counts(), "#34495e")
-        _chart(parent, t("dash.by_item"), s.top_items(top_n), "#c0392b")
-        _chart(parent, t("dash.by_sheet"), s.top_sheets(top_n), "#e67e22")
-        _chart(parent, t("dash.unused"), s.top_unused(top_n), "#7f8c8d")
+        for title, pairs, color in (
+                (t("dash.by_type"), s.type_counts(), theme.BAR_TYPE),
+                (t("dash.by_item"), s.top_items(top_n), theme.BAR_ITEM),
+                (t("dash.by_sheet"), s.top_sheets(top_n), theme.BAR_SHEET),
+                (t("dash.unused"), s.top_unused(top_n), theme.BAR_UNUSED)):
+            _chart(parent, title, pairs, color)
+            # 画面では切り詰める長い名前も、コピーでは全文にする
+            self._copy += [[], [title], *([lab, n] for lab, n in pairs)]
 
     def _render_by_section(self, records, top_n: int) -> None:
         """セクション(区画)ごとにグラフ一式を分けて描く。
@@ -542,6 +599,7 @@ class _Dashboard(tk.Toplevel):
                 text=f"{t('dash2.section_head', name=sec)} "
                      f"{t('dash2.section_count', n=len(recs))}")
             box.pack(fill="x", padx=6, pady=6)
+            self._copy += [[], [t("dash2.section_head", name=sec)]]
             self._render_charts(box, recs, top_n)
 
     def _render_coverage(self) -> None:
@@ -570,6 +628,10 @@ class _Dashboard(tk.Toplevel):
                         command=self._update_fill).pack(anchor="w", padx=8,
                                                         pady=(2, 6))
         self._update_fill()
+        self._copy += [[t("dash.clean_rate"), pct(cov.clean_rate()),
+                        cov.sheets_clean, cov.sheets_total],
+                       [t("dash.fill_rate"), pct(cov.fill_rate()),
+                        cov.req_filled, cov.req_total]]
 
     def _update_fill(self) -> None:
         cov = self.coverage
@@ -630,10 +692,14 @@ class _DiffView(tk.Toplevel):
         self.geometry("680x620")
         self.diff = diff
 
-        self.lbl_summary = ttk.Label(self, font=("", 11, "bold"))
-        self.lbl_summary.pack(anchor="w", padx=10, pady=(8, 2))
+        top = ttk.Frame(self)
+        top.pack(fill="x", padx=10, pady=(8, 2))
+        self.lbl_summary = ttk.Label(top, font=("", 11, "bold"))
+        self.lbl_summary.pack(side="left")
+        self.btn_copy = keys.copy_button(top, self._copy_rows)
+        self.btn_copy.pack(side="right")
         ttk.Label(self, text=t("diff.same_set_note"),
-                  foreground="#666").pack(anchor="w", padx=10)
+                  foreground=theme.NOTE).pack(anchor="w", padx=10)
 
         # 絞り込みは悪化/改善の両リストに効く。件数(サマリー)も連動する。
         both = list(diff.regressions) + list(diff.fixes)
@@ -643,8 +709,10 @@ class _DiffView(tk.Toplevel):
         self._body = ttk.Frame(self)
         self._body.pack(fill="both", expand=True)
         self._render()
-        keys.bind_keys(self, {"stop": (self.destroy, "keys.close")},
-                       scroll=True)
+        keys.bind_keys(self, {
+            "copy": (lambda: self.btn_copy.invoke(), "keys.diff_copy"),
+            "stop": (self.destroy, "keys.close"),
+        }, scroll=True)
         keys.bind_scroll(self, lambda: self._first_list)
         self.focus_set()                # 開いてすぐキーが効くように
 
@@ -654,14 +722,26 @@ class _DiffView(tk.Toplevel):
         f = self.filters.filter()
         regs = f.apply(self.diff.regressions)
         fixes = f.apply(self.diff.fixes)
+        self._shown = ((t("diff.regressions"), regs), (t("diff.fixes"), fixes))
         # 継続(common)は明細を持たないため、絞り込み対象外として総数を出す
         self.lbl_summary.config(text=t("diff.summary").format(
             reg=len(regs), fix=len(fixes), common=self.diff.common_count))
-        self._first_list = self._list(t("diff.regressions"), regs, "#c0392b")
-        self._list(t("diff.fixes"), fixes, "#27ae60")
+        self._first_list = self._list(t("diff.regressions"), regs,
+                                      theme.BAD)
+        self._list(t("diff.fixes"), fixes, theme.GOOD)
+
+    def _copy_rows(self) -> list:
+        rows = [[self.lbl_summary.cget("text")]]
+        for title, records in self._shown:
+            rows += [[], [title, len(records)],
+                     *([n.sheet, n.name, n.ng_type, n.pattern]
+                       for n in records)]
+        return rows
 
     def _list(self, title, records, color) -> tk.Text:
-        box = ttk.LabelFrame(self._body, text=f"{title}  ({len(records)})")
+        head = ttk.Label(self._body, text=f"{title}  ({len(records)})",
+                         foreground=color)
+        box = ttk.LabelFrame(self._body, labelwidget=head)
         box.pack(fill="both", expand=True, padx=10, pady=6)
         lb = tk.Text(box, height=8, wrap="none", font=("Consolas", 9))
         sb = ttk.Scrollbar(box, command=lb.yview)

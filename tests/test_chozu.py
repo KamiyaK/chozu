@@ -2970,16 +2970,13 @@ def test_ng12_target_not_painted_as_ng2(color_dataset, tmp_path):
 
 
 def test_ng2_and_ng12_use_different_colors():
-    """CSSで NG2(x) と NG12(xo) の背景色が異なること。"""
-    from pathlib import Path
-    from chozu import preview
-    src = Path(preview.__file__).read_text(encoding="utf-8")
-    assert ".x{background:#f8b4b4}" in src
-    assert ".xo{background:" in src
-    # 同じ色を割り当てていない
-    import re
-    xo = re.search(r'\.xo\{background:(#[0-9a-fA-F]{6})\}', src).group(1)
-    assert xo.lower() != "#f8b4b4"
+    """CSSで NG2(x) と NG12(xo) の背景が異なり、どちらも斜線であること。"""
+    from chozu import preview, theme
+    assert f".x{{background:{theme.CELL_NG2}}}" in preview.CSS
+    assert f".xo{{background:{theme.CELL_NG12}}}" in preview.CSS
+    assert theme.CELL_NG2 != theme.CELL_NG12
+    assert all("repeating-linear-gradient" in c
+               for c in (theme.CELL_NG2, theme.CELL_NG12))
 
 
 def test_undetected_section_uses_neutral_color(color_dataset, tmp_path):
@@ -3500,16 +3497,20 @@ def test_dashboard_analysis_tabs(analysis_dataset):
         rows = [tv.item(i, "values") for i in tv.get_children()]
         assert len(rows) == 5                    # ルール数と一致
         # 既定は当たり率の低い順 = 効いていないルールが先頭
-        assert rows[0][1] == "note_dead"
+        assert rows[0][2] == "note_dead"
         # 死んだ/曖昧なルールに色タグが付く
-        tags = {tv.item(i, "values")[1]: tv.item(i, "tags")
+        tags = {tv.item(i, "values")[2]: tv.item(i, "tags")
                 for i in tv.get_children()}
         assert "dead" in tags["note_dead"]
         assert "amb" in tags["note_multi"]
+        # 色が無くても分かるように、文字の印も付く
+        marks = {r[2]: r[0] for r in rows}
+        assert marks["note_dead"].startswith("✕")
+        assert marks["note_multi"].startswith("!")
         # 並べ替え(最大候補で降順)
         dash._sort_rules("candmax"); root.update()
         first = tv.item(tv.get_children()[0], "values")
-        assert first[1] == "note_multi"
+        assert first[2] == "note_multi"
         # 取りこぼしタブ
         spots = [dash._spots_tv.item(i, "values")
                  for i in dash._spots_tv.get_children()]

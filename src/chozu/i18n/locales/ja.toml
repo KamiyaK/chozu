@@ -235,6 +235,10 @@ conditions = "条件(when)の成立状況"
 cond_line = "{name}: 成立 {rate}%  (成立 {holds} / 不成立 {fails} / 引き金非検出 {missing})"
 
 [dash3]
+col_mark = "印"
+mark_dead = "不一致"
+mark_amb = "候補が複数"
+mark_const = "常に同じ"
 tab_overview = "概要"
 tab_rules = "ルール"
 warn_box = "要注意のルール"
@@ -251,7 +255,7 @@ dead_line = "{name}  ←  {pattern}"
 amb_head = "候補が複数あるルール {n}件"
 amb_hint = "同じランドマークが複数見つかっています。occ の指定で先頭を黙って採用しているため、意図と違うセルを拾っている可能性があります。"
 amb_line = "{name}: {many}/{sheets}シートで複数(最大{mx}個)  例: {ex}"
-const_head = "常に同じ値のルール {n}件"
+const_head = "値がいつも同じルール {n}件"
 const_hint = "全シートで同じ値です。隣の固定ラベルを拾っている可能性があります(意図的な固定値なら問題ありません)。"
 const_line = "{name}: 常に「{value}」"
 col_section = "セクション"
@@ -299,6 +303,11 @@ has_errors = "設定ファイルに直すところがあるので、プレビュ
 close = "閉じる"
 
 [keys]
+copy = "コピー"
+copied = "コピーしました"
+copy_empty = "コピーするものがありません"
+dash_copy = "今のタブの数値をコピーする(Excel に貼れます)"
+diff_copy = "一覧をコピーする(Excel に貼れます)"
 # F1 で出すキーの一覧(keys.py)
 title = "使えるキー"
 help = "この一覧を出す"
@@ -309,3 +318,9 @@ main_run = "実行"
 main_stop = "実行を中止する(実行中だけ)"
 main_open = "帳票を追加する"
 dash_open = "別のNG.csvを開く"
+
+[mark]
+# 警告の印。色が見分けられなくても区別できるように、文字の前に付ける
+bad = "✕"
+warn = "!"
+same = "同"
