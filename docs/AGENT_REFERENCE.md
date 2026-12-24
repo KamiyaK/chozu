@@ -760,7 +760,9 @@ copying the trace by hand.
 
 **NG report** (`output_<tag>_ng.csv`). Columns (positional; header text is localized,
 **NG codes are not**):
-`sheet, section, name, ng_type, pattern, required`.
+`sheet, section, name, ng_type, pattern, required`; with `--merge`, a 7th column
+`source file` (the same label as in the main CSV: the file name, prefixed with folder names
+only when two inputs share a name).
 Line 1 may be a `# chozu: <path> (更新 ... / sha256:...)` provenance note —
 `load_ng_csv()` skips it; files without it still load. Encoding: UTF-8 with BOM.
 
@@ -954,7 +956,7 @@ instead of reporting every NG as fixed.
 {"schema":1,"kind":"ng_diff",
  "old":{"path":"a_ng.csv","config":"… sha256:aaa","total":{"required":37,"optional":5,"unused":120}},
  "new":{"path":"b_ng.csv","config":"… sha256:bbb","total":{"required":15,"optional":5,"unused":98}},
- "same_config": false,
+ "same_config": false, "source_note": null,
  "regressions":{"required":2,"optional":0,"unused":0},
  "fixes":{"required":24,"optional":0,"unused":22},
  "common": 138,
@@ -968,6 +970,11 @@ instead of reporting every NG as fixed.
   changing a rule's `mark` turns every NG it still has into one fix + one regression
   (the pattern differs); NG1 → NG2 on the same item is one fix + one regression.
   **Read `by_item[].net`** for the per-item change; `net > 0` is a real worsening.
+- When both files have the `source file` column (`--merge`), `source` is part of the identity
+  and appears in the records. `source_note` is `null`, or `"missing_column"` (only one side has
+  it: same-named sheets of different files are collapsed into one record; re-run the old side
+  with this version), or `"no_common_file"` (no file with NG is on both sides, e.g. renamed
+  files: every NG shows up as a fix or a regression).
 - `by_item` is sorted worst first. UNUSED is not an item and is excluded from it.
 - `same_config`: `true` (same digest — the diff then reflects input differences),
   `false`, or `null` when either file lacks the provenance line.
@@ -1018,7 +1025,8 @@ list_profiles(toml_path) -> list[str]
 summarize_ngs(ngs) -> NgSummary          # .type_counts() .top_items(n) .top_sheets(n) .top_unused(n)
 NgFilter(ng_types=None, section=None, required=None, sheet_contains=None).apply(ngs)
 load_ng_csv(path, strict=False) -> list[NgRecord]   # strict=True: reject rows that are not NG records
-diff_ngs(old, new) -> NgDiff             # .regressions .fixes .common_count
+diff_ngs(old, new) -> NgDiff             # .regressions .fixes .common_count .source_note
+                                         # NgRecord.source is "" unless the result was merged
 sections_of(ngs) / ng_types_of(ngs)
 ```
 

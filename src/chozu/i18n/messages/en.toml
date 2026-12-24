@@ -1518,3 +1518,11 @@ text = "Source-cell table: {0} ({1} sheet(s))"
 [[m]]
 ja = "プレビューの作成を中止しました({done}/{total}シート処理済み)"
 text = "Preview cancelled ({done}/{total} sheets processed)"
+
+[[m]]
+ja = "注意: 片方に「元ファイル」列が無いので、違うファイルにある同じ名前のシートは区別していません"
+text = "Note: one side has no \"Source file\" column, so sheets with the same name in different files are not told apart"
+
+[[m]]
+ja = "注意: NGのあるファイル名に共通するものがありません。別の帳票として比べています"
+text = "Note: no file with NG appears on both sides; they are compared as different forms"
