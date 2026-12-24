@@ -8,7 +8,7 @@ This file ships inside the package. `chozu agent-guide` prints the copy that mat
 installed version (`--toc` lists sections, `--section 6` prints one section). Prefer it over
 a copy found elsewhere: flags and JSON keys below are only guaranteed for that version.
 
-Version: 0.25.3 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
+Version: 0.26.0 · Schema: v4 only · Python >= 3.11 · Runtime dep: `python-calamine`
 
 **Reading order by task** (read these first; the rest is reference to look up):
 
@@ -771,7 +771,7 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
 
 ```jsonc
 {
-  "schema": 1, "kind": "extract_result", "chozu_version": "0.25.3",
+  "schema": 1, "kind": "extract_result", "chozu_version": "0.26.0",
   "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
   "totals": {"files":1,"failed":0,"sheets_done":412,
              "ng_required":37,"ng_optional":5,"unused":120,
