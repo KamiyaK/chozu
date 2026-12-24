@@ -185,8 +185,9 @@ def sheet_to_dict(trace: "core.SheetTrace",
     if profile is not None:
         out["profile"] = profile.name
         if profile.stamp is not None:
-            # どの設定で出したトレースかを1行の中に残す(取り違え検知)
-            out["config"] = {"path": profile.stamp.path,
+            # どの設定で出したトレースかを1行の中に残す(取り違え検知)。
+            # 人に渡すことのあるファイルなので、フォルダの場所は書かない
+            out["config"] = {"path": profile.stamp.name,
                              "mtime": profile.stamp.mtime,
                              "digest": profile.stamp.digest}
     return out

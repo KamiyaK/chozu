@@ -459,7 +459,7 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
     # 使った設定の素性(パス・更新日時・内容ハッシュ)。
     # 「編集したはずの設定が反映されていない」事故に、開いた瞬間気づける。
     if getattr(profile, "stamp", None) is not None:
-        side.append(f'<p class="stamp" title="{_esc(profile.stamp.path)}">'
+        side.append(f'<p class="stamp" title="{_esc(profile.stamp.name)}">'
                     f'{t("preview.config", lang=lang)}: '
                     f'{_esc(Path(profile.stamp.path).name)} '
                     f'({profile.stamp.mtime} / {profile.stamp.digest})</p>')
@@ -1013,8 +1013,7 @@ def build_previews(excel_path, profile_name, toml_path,
         targets = [s for s in reader.sheet_names if s not in skip]
         select = which
 
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = core.make_out_dir(out_dir)
     tag = _free_tag(out_dir, tag or profile_name, excel_path, targets)
 
     # 並列数の自動決定。シートが少なければ逐次(プロセス起動コスト回避)。
