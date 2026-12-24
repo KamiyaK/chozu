@@ -8,6 +8,7 @@
     primary  F5       その画面の主な作業(実行、プレビューで確かめる)
     open     Ctrl+O   ファイルを選ぶ
     stop     Esc      今していることをやめる(実行の中止、画面を閉じる)
+    copy     Ctrl+C   画面の数値や一覧をコピー(Excel に貼れる形)
     scroll   矢印など  上下に動かす
     help     F1       使えるキーの一覧(どの画面にも自動で付く)
 
@@ -17,7 +18,7 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 from typing import Callable
 
 from chozu.i18n import t
@@ -27,6 +28,7 @@ from chozu.i18n import t
 KEYS = {
     "primary": ("F5", ("<F5>",)),
     "open": ("Ctrl+O", ("<Control-o>", "<Control-O>")),
+    "copy": ("Ctrl+C", ("<Control-c>", "<Control-C>")),
     "stop": ("Esc", ("<Escape>",)),
     "help": ("F1", ("<F1>",)),
 }
@@ -47,6 +49,47 @@ _OWN_ARROWS = {"Entry", "TEntry", "TCombobox", "Text", "Treeview", "Listbox",
 def with_key(text: str, action: str) -> str:
     """ボタンの文字にキーの名前を添える(「実行 (F5)」)。"""
     return f"{text} ({KEYS[action][0]})"
+
+
+def _keeps_own_copy(widget) -> bool:
+    """入力欄や、文字を選んである Text では、ふつうの Ctrl+C に任せる。"""
+    try:
+        cls = widget.winfo_class()
+        if cls == "Text":
+            return bool(widget.tag_ranges("sel"))
+    except (AttributeError, tk.TclError):
+        return False
+    return cls in {"Entry", "TEntry", "TCombobox", "Spinbox", "TSpinbox"}
+
+
+def to_tsv(rows) -> str:
+    """行のリストを、Excel にそのまま貼れるタブ区切りにする。
+
+    セルの中のタブや改行は空白にする(列や行がずれるため)。
+    """
+    def cell(v) -> str:
+        s = "" if v is None else str(v)
+        return " ".join(s.splitlines()).replace("\t", " ")
+
+    return "\n".join("\t".join(map(cell, r)) for r in rows)
+
+
+def copy_button(parent, rows: "Callable[[], list]") -> ttk.Button:
+    """「コピー (Ctrl+C)」ボタン。押すと rows() をクリップボードへ入れる。"""
+    label = with_key(t("keys.copy"), "copy")
+    btn = ttk.Button(parent, text=label)
+
+    def copy() -> None:
+        text = to_tsv(rows())
+        if text:
+            btn.clipboard_clear()
+            btn.clipboard_append(text)
+        # 何か起きたことが分かるように、少しのあいだ文字を変える
+        btn.config(text=t("keys.copied" if text else "keys.copy_empty"))
+        btn.after(1500, lambda: btn.winfo_exists() and btn.config(text=label))
+
+    btn.config(command=copy, width=max(16, len(label) + 4))
+    return btn
 
 
 def bind_keys(window, actions: "dict[str, tuple[Callable, str]]",
@@ -71,8 +114,14 @@ def bind_keys(window, actions: "dict[str, tuple[Callable, str]]",
 
     for action, func in [*((a, f) for a, (f, _) in actions.items()),
                          ("help", show_help)]:
+        def run(event, f=func, copying=action == "copy"):
+            if copying and _keeps_own_copy(event.widget):
+                return None
+            f()
+            return "break"
+
         for seq in KEYS[action][1]:
-            window.bind(seq, lambda _e, f=func: (f(), "break")[1])
+            window.bind(seq, run)
 
 
 def bind_scroll(window, target: Callable[[], "tk.Misc | None"]) -> None:

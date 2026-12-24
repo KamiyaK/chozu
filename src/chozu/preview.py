@@ -38,7 +38,7 @@ from concurrent.futures import ProcessPoolExecutor, wait
 from pathlib import Path
 from typing import Optional
 
-from chozu import core
+from chozu import core, theme
 from chozu.i18n import t
 from chozu.i18n import tr
 
@@ -62,11 +62,15 @@ CSS = ("*{box-sizing:border-box}body{font-family:'Yu Gothic UI',Meiryo,"
  "text-overflow:ellipsis;vertical-align:top}th{background:#f0f0f0;"
  "font-weight:normal;color:#888;position:sticky}thead th{top:0;z-index:2}"
  "tbody th{left:0;z-index:1}"
- ".v{background:#c7f0c2}.x{background:#f8b4b4}"
- # xo=任意NG(NG12)の参照先。必須(NG2)の赤より淡くして、
- # 「同種の空振りだが任意なので対処は必須でない」ことを色で区別する。
- ".xo{background:#fbe0e0}.u{background:#fff3a3}"
- ".e{background:#e0e0e0;color:#888}"
+ # 背景は印刷でも残す(ブラウザは既定で背景を消すので、斜線も色も無くなる)
+ "td,.lg span{print-color-adjust:exact;-webkit-print-color-adjust:exact}"
+ f".v{{background:{theme.CELL_VALUE}}}.x{{background:{theme.CELL_NG2}}}"
+ # xo=任意NG(NG12)の参照先。必須(NG2)より淡く、斜線もまばらにして、
+ # 「同種の空振りだが任意なので対処は必須でない」ことを区別する。
+ f".xo{{background:{theme.CELL_NG12}}}.u{{background:{theme.CELL_UNUSED}}}"
+ # 斜線の上に文字が乗っても読めるように、白くふちどる
+ ".x,.xo{text-shadow:" + ",".join(["0 0 2px #fff"] * 6) + "}"
+ f".e{{background:{theme.CELL_IGNORED};color:#666}}"
  ".stamp{font-size:11px;color:#666;margin:2px 0 6px;word-break:break-all}"
  ".sub{margin-left:12px;color:#444}"
  ".h{outline:2px dashed #1d6fb8;outline-offset:-2px}"
@@ -323,9 +327,9 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
             mark((r, c), "H" if chosen else "h", f"{i}{'C' if chosen else 'c'}")
         for (r, c) in rt.target_cells:
             if rt.ng == "NG2":
-                mark((r, c), "x", f"{i}x")       # 必須の空振り(赤)
+                mark((r, c), "x", f"{i}x")       # 必須の空振り(赤の斜線)
             elif rt.ng == "NG12":
-                mark((r, c), "xo", f"{i}o")      # 任意の空振り(淡赤)
+                mark((r, c), "xo", f"{i}o")      # 任意の空振り(淡い斜線)
             elif rt.raw_value is not None:
                 mark((r, c), "v", f"{i}v")
 
@@ -440,12 +444,12 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
                                key=lambda kv: _notice_order(kv[0])))
             + '</div>') if notice_total else ''),
         (f'<div class="lg">'
-         f'<span style="background:#c7f0c2">{t("preview.legend_value", lang=lang)}</span>'
+         f'<span class="v">{t("preview.legend_value", lang=lang)}</span>'
          f'<span style="outline:2px solid #1d6fb8">{t("preview.legend_landmark", lang=lang)}</span>'
-         f'<span style="background:#f8b4b4">{t("preview.legend_ng2", lang=lang)}</span>'
-         f'<span style="background:#fbe0e0">{t("preview.legend_ng12", lang=lang)}</span>'
-         f'<span style="background:#fff3a3">{t("preview.legend_unused", lang=lang)}</span>'
-         f'<span style="background:#e0e0e0">{t("preview.legend_ignored", lang=lang)}</span>'
+         f'<span class="x">{t("preview.legend_ng2", lang=lang)}</span>'
+         f'<span class="xo">{t("preview.legend_ng12", lang=lang)}</span>'
+         f'<span class="u">{t("preview.legend_unused", lang=lang)}</span>'
+         f'<span class="e">{t("preview.legend_ignored", lang=lang)}</span>'
          f'<span class="nt">{t("preview.legend_notice", lang=lang)}</span>'
          f'</div>'),
         f'<p id="hint">{t("preview.hint", lang=lang)}</p>',

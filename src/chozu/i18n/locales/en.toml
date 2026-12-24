@@ -230,6 +230,10 @@ conditions = "Condition (when) outcomes"
 cond_line = "{name}: {rate}% held  (held {holds} / not met {fails} / trigger missing {missing})"
 
 [dash3]
+col_mark = "Mark"
+mark_dead = "no match"
+mark_amb = "many matches"
+mark_const = "same value"
 tab_overview = "Overview"
 tab_rules = "Rules"
 warn_box = "Rules needing attention"
@@ -293,6 +297,11 @@ has_errors = "The config file has problems to fix, so the preview was not create
 close = "Close"
 
 [keys]
+copy = "Copy"
+copied = "Copied"
+copy_empty = "Nothing to copy"
+dash_copy = "Copy the numbers on this tab (paste into Excel)"
+diff_copy = "Copy the lists (paste into Excel)"
 title = "Keyboard shortcuts"
 help = "Show this list"
 tab = "Move to the next button or field (press it with Space)"
@@ -302,3 +311,8 @@ main_run = "Run"
 main_stop = "Cancel the run (only while running)"
 main_open = "Add forms"
 dash_open = "Open another NG.csv"
+
+[mark]
+bad = "✕"
+warn = "!"
+same = "="
