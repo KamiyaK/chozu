@@ -22,9 +22,13 @@ NOTE = "#666666"        # 補足
 
 # --- 棒グラフ(文字には使わない) ---
 BAR_TYPE = "#34495e"
+BAR_TYPE_OPT = "#5d86b0"     # 任意の NG(必須より淡く)
 BAR_ITEM = BAD
 BAR_SHEET = WARN
 BAR_UNUSED = "#7f8c8d"
+
+# --- 囲みの背景 ---
+BOX_GOOD = "#e3f0fb"        # この上の文字は GOOD か黒
 
 # --- 表の行の背景 ---
 ROW_BAD = "#f8d7da"
