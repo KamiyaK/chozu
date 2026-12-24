@@ -15,6 +15,7 @@ UI自体は標準ライブラリのみで動作(コア側で python-calamine が
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import threading
 import time
@@ -24,7 +25,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from chozu import core, i18n, uihelpers
 from chozu import dashboard as chozu_dashboard
-from chozu import draftwindow, keys
+from chozu import draftwindow, keys, settings
 from chozu import preview as chozu_preview
 from chozu.check import check_messages, split_by_profile
 from chozu.i18n import t
@@ -45,13 +46,21 @@ class QueueLogHandler(logging.Handler):
         self.q.put(("log", self.format(record)))
 
 
+#: プレビューHTMLの出力対象(選択欄の並び順)
+_PREVIEW_KEYS = ("none", "ng", "unused", "ng_unused", "notices", "all")
+
+
 class App(tk.Tk):
     POLL_MS = 100
 
     def __init__(self):
         super().__init__()
         # 言語はウィジェット生成より先に確定させる(文言は生成時に埋まるため)
-        i18n.set_language(i18n.detect_language())
+        saved = settings.load()
+        i18n.set_language(
+            saved["language"]
+            if saved["language"] in i18n.available_languages()
+            else i18n.detect_language())
         self.title(t("app.title"))
         self.geometry("820x620")
         self.minsize(700, 500)
@@ -64,7 +73,9 @@ class App(tk.Tk):
         self.clean_values = tk.BooleanVar(value=True)   # 図番表記クリーンアップ
         self.timestamp = tk.BooleanVar(value=False)     # 出力名に日時を付ける
         self.collect_stats = tk.BooleanVar(value=True)  # 分析用の集計を取る
-        self.preview_mode = tk.StringVar(value=t("options.preview_none"))
+        self.preview_mode = tk.StringVar(value=t(
+            f"options.preview_{saved['preview']}"
+            if saved["preview"] in _PREVIEW_KEYS else "options.preview_none"))
         self.preview_suggest = tk.BooleanVar(value=False)  # ニアミス提案
         # 「詳細設定」にたたむ項目と、その初期値。閉じていても、初期値から
         # 変えた件数をボタンに出す(隠れた設定が気づかれずに効くのを防ぐ)。
@@ -77,6 +88,11 @@ class App(tk.Tk):
             ("options.suggest", self.preview_suggest),
         ]
         self.detail_defaults = [v.get() for _, v in self.detail_options]
+        # 前に実行したときの状態に戻す。件数は「前回」ではなく初期値と比べる
+        # ので、引き継いだ設定があることに起動直後から気づける。
+        for key, var in self.detail_options:
+            if var is not self.debug_mode and key in saved["options"]:
+                var.set(saved["options"][key])
         self.details_open = False
         for _, var in self.detail_options:
             var.trace_add("write", lambda *_: self._refresh_details())
@@ -87,6 +103,9 @@ class App(tk.Tk):
         self.q: queue.Queue = queue.Queue()
         self.worker: threading.Thread | None = None
         self.cancel_event = threading.Event()   # 実行中の中止要求
+        # この画面で書き出したファイル → (元の帳票, プロファイル, 更新時刻)。
+        # 同じ帳票の出し直しでは、上書きの確認を出さない。
+        self._written: dict = {}
         # 直近実行の集計(ダッシュボード/差分用)。全ジョブ分を束ねる。
         self.last_ngs: list = []
         self.last_coverage = None
@@ -117,9 +136,17 @@ class App(tk.Tk):
             row=0, column=1, sticky="ew", **pad)
         ttk.Button(frm_cfg, text=t("panel.browse"), command=self._pick_toml).grid(
             row=0, column=2, **pad)
-        ttk.Button(frm_cfg, text=t("draft.open_button"),
-                   command=self._open_draft).grid(
-            row=1, column=1, sticky="w", **pad)
+        row = ttk.Frame(frm_cfg)
+        row.grid(row=1, column=1, sticky="w")
+        ttk.Button(row, text=t("draft.open_button"),
+                   command=self._open_draft).pack(side="left", **pad)
+        self.btn_recent = ttk.Menubutton(row, text=t("recent.button"))
+        self.btn_recent.pack(side="left", **pad)
+        # 開くたびに読み直す(もう1つの画面で使ったものも出るように)
+        self.menu_recent = tk.Menu(self.btn_recent, tearoff=False,
+                                   postcommand=self._fill_recent)
+        self.btn_recent["menu"] = self.menu_recent
+        self._fill_recent()
 
         ttk.Label(frm_cfg, text=t("panel.output_dir")).grid(row=2, column=0, sticky="e", **pad)
         ttk.Entry(frm_cfg, textvariable=self.out_dir).grid(
@@ -138,10 +165,7 @@ class App(tk.Tk):
         ttk.Label(row, text=t("panel.preview_html")).pack(side="left", **pad)
         self.cmb_preview = ttk.Combobox(
             row, textvariable=self.preview_mode, state="readonly", width=16,
-            values=[t("options.preview_none"), t("options.preview_ng"),
-                    t("options.preview_unused"), t("options.preview_ng_unused"),
-                    t("options.preview_notices"),
-                    t("options.preview_all")])
+            values=[t(f"options.preview_{k}") for k in _PREVIEW_KEYS])
         self.cmb_preview.pack(side="left", **pad)
         self.btn_details = ttk.Button(row, command=self._toggle_details)
         self.btn_details.pack(side="left", **pad)
@@ -233,7 +257,7 @@ class App(tk.Tk):
     def _preview_key(self) -> str:
         """プレビュー選択の表示ラベルを内部キー(none/ng/all)へ変換する。"""
         label = self.preview_mode.get()
-        for key in ("none", "ng", "unused", "ng_unused", "notices", "all"):
+        for key in _PREVIEW_KEYS:
             if label == t(f"options.preview_{key}"):
                 return key
         return "none"
@@ -273,6 +297,81 @@ class App(tk.Tk):
         if p:
             self.toml_path.set(p)
             self._reload_varieties()
+
+    def _fill_recent(self) -> None:
+        """「最近使った設定」の中身を作る。"""
+        menu = self.menu_recent
+        menu.delete(0, "end")
+        paths = settings.load()["recent"]
+        for p in paths:
+            # ファイル名だけでは同じ名前のものを区別できないので、場所も出す
+            menu.add_command(
+                label=t("recent.item", name=Path(p).name, dir=Path(p).parent),
+                command=lambda p=p: self._use_recent(p))
+        if not paths:
+            menu.add_command(label=t("recent.empty"), state="disabled")
+            return
+        menu.add_separator()
+        menu.add_command(label=t("recent.clear"),
+                         command=settings.clear_recent)
+
+    def _use_recent(self, path: str) -> None:
+        if not Path(path).is_file():
+            # 共有フォルダにつながっていないだけのこともあるので、勝手に消さない
+            if messagebox.askyesno(t("recent.missing_title"),
+                                   t("recent.missing", path=path),
+                                   default="no"):
+                settings.remove_recent(path)
+            return
+        self.toml_path.set(path)
+        self._reload_varieties()
+
+    def _remember(self) -> None:
+        """今の設定を覚える(実行を始めるときに呼ぶ)。"""
+        settings.update(
+            options={key: var.get() for key, var in self.detail_options
+                     if var is not self.debug_mode},
+            language=i18n.get_language(), preview=self._preview_key())
+        settings.add_recent(self.toml_path.get())
+
+    def _confirm_overwrite(self) -> bool:
+        """前の結果を上書きするなら確認する。続けてよければ True。
+
+        この画面で同じ帳票・同じプロファイルから書き出し、その後だれも
+        触っていないファイルは聞かない。設定を直しては出し直す作業のたびに
+        聞くと、読まずに「はい」を押すようになり、確認の意味が無くなる。
+        """
+        if self.timestamp.get():
+            return True                 # 毎回ちがう名前になる
+        out_dir = Path(self.out_dir.get())
+        found = []
+        for job in self.jobs:
+            for name in core.output_names(job["tag"]):
+                path = out_dir / name
+                try:
+                    now = path.stat().st_mtime_ns
+                except OSError:
+                    continue            # まだ無い
+                if self._written.get(os.path.abspath(path)) != (
+                        job["path"], job["profile"], now):
+                    found.append(name)
+        if not found:
+            return True
+        names = "\n".join(f"  {n}" for n in found[:5])
+        if len(found) > 5:
+            names += "\n" + t("overwrite.more", n=len(found) - 5)
+        return messagebox.askyesno(
+            t("overwrite.title"),
+            t("overwrite.msg", dir=out_dir.resolve(), names=names),
+            icon="warning", default="no")
+
+    def _note_written(self, job: dict, paths) -> None:
+        for path in paths:
+            try:
+                self._written[os.path.abspath(path)] = (
+                    job["path"], job["profile"], Path(path).stat().st_mtime_ns)
+            except OSError:
+                pass
 
     def _toggle_details(self) -> None:
         self.details_open = not self.details_open
@@ -516,6 +615,10 @@ class App(tk.Tk):
                                  t("validate.blocked"))
             return
 
+        if not self._confirm_overwrite():
+            return
+        self._remember()
+
         # 直近実行の集計をリセット(このRunの結果で置き換える)
         self.last_ngs = []
         self.last_coverage = None
@@ -572,6 +675,7 @@ class App(tk.Tk):
                                 ("progress", i, n, name)),
                         )
                         extracted = True
+                        self._note_written(job, (res.csv_path, res.ng_path))
                         agg_ngs.extend(res.ngs)
                         if res.coverage is not None:
                             cov_parts.append((job["profile"], res.coverage))
