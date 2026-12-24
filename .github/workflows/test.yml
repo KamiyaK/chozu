@@ -35,7 +35,18 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest -q
+      # Ubuntu には画面が無いので、仮の画面（xvfb）の上で GUI のテストを動かす。
+      # CHOZU_REQUIRE_GUI: 画面が無くて飛ばされた GUI のテストを失敗にする（tests/conftest.py）
+      - name: Test (Ubuntu)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m pytest -q -rs
+        env:
+          CHOZU_REQUIRE_GUI: "1"
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pytest -q -rs
+        env:
+          CHOZU_REQUIRE_GUI: "1"
       - name: Smoke (CLI)
         run: |
           chozu --version
