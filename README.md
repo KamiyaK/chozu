@@ -217,6 +217,9 @@ LLMやエージェントから操作する場合は **[AGENT_REFERENCE.md](https
 同じ文書がパッケージにも入っていて、`chozu agent-guide` でインストール済みの版のものを表示できます。
 画面なしで使うコマンド(結果のJSON出力、`dump` / `try` / `diff`)は、ユーザーガイドの 3.6 にまとめてあります。
 
+**取り出した値の表記ゆれや単位をそろえたいとき**は、別のツール [tenugui](https://github.com/KamiyaK/tenugui)(手拭い)が
+使えます。chozu の CSV をそのまま読んで、`SUS304` / `sus304` の統一や `40mm` → `40` の変換をします(`pip install tenugui`)。
+
 ### 設定づくりを AI に頼む
 
 設定の TOML を一から書くのが一番大変なところです。AI アシスタントを使うなら、

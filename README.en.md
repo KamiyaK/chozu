@@ -252,6 +252,11 @@ for machines). The same document ships inside the package, and
 The headless commands (JSON results, `dump` / `try` / `diff`) are covered in
 section 3.6 of the user guide.
 
+**To normalize spellings and units in the extracted values**, there is a separate
+tool, [tenugui](https://github.com/KamiyaK/tenugui) (documentation in Japanese).
+It reads chozu's CSV as is and turns, for example, `sus304` into `SUS304` and
+`40mm` into `40` (`pip install tenugui`).
+
 ### Let an AI draft your config
 
 Writing a config TOML from scratch is the hardest part. If you use an AI

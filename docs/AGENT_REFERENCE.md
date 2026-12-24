@@ -757,6 +757,9 @@ copying the trace by hand.
 - A required rule with no value holds the literal text `NG1` or `NG2` in its cell
   (`--no-ng-in-csv` leaves it empty). Optional rules with no value are empty.
   **Filter these markers out before treating the column as data**, or use the NG report.
+- Normalizing values (spelling variants, units, splitting `100±5V`) is out of scope for chozu.
+  The companion tool `tenugui` (`pip install tenugui`) takes this CSV as is, with or without
+  `--merge`, and passes the NG markers through unchanged. `tenugui draft <csv>` writes starter rules.
 
 **NG report** (`output_<tag>_ng.csv`). Columns (positional; header text is localized,
 **NG codes are not**):
