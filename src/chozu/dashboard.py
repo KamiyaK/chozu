@@ -18,10 +18,11 @@ from chozu import core, keys, theme
 from chozu.i18n import t
 from chozu.uihelpers import fit_text, wheel_steps
 
-_CHART_W = 520          # キャンバス幅(px)
+_CHART_W = 680          # キャンバス幅(px)
 _ROW_H = 22             # 1バーの行高
-_LABEL_W = 150          # ラベル列の幅
-_VAL_W = 46             # 数値表示のための右余白
+_UNUSED_SHOWN = 5       # UNUSED を最初に出す件数(残りは「もっと見る」)
+_LABEL_W = 190          # ラベル列の幅
+_VAL_W = 150            # 数値表示のための右余白
 
 
 def _ellipsize(s: str, n: int) -> str:
@@ -29,8 +30,47 @@ def _ellipsize(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-def _draw_bars(canvas: tk.Canvas, pairs, color: str) -> None:
-    """横棒グラフを1枚描く。pairs=[(ラベル, 数値), ...](多い順を想定)。"""
+def _pct(x: float) -> str:
+    """割合の表示。1つでも欠けていれば「100.0%」とは出さない。"""
+    text = f"{x * 100:.1f}%"
+    return "99.9%" if text == "100.0%" and x < 1 else text
+
+
+def _unused_rows(summary, n: int) -> list:
+    """UNUSED の多い値。空白だけの値は、まとめて名前を付けて出す。
+
+    そのまま出すと、ラベルの無い棒になって何のことか分からない。
+    """
+    counts: dict = {}
+    for value, k in summary.top_unused():
+        label = value if str(value).strip() else t("dash.blank_value")
+        counts[label] = counts.get(label, 0) + k
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+
+
+def _sheet_shares(records, total: int) -> dict:
+    """項目名 → その項目が NG になったシートの割合。
+
+    1シートに1件までと言えるときだけ出す。同じ名前の別のルールがあると、
+    1シートで2件になり、件数を割っても「シートの何%」にならない。
+    """
+    rules: dict = {}
+    count: dict = {}
+    for r in records:
+        if r.ng_type != "UNUSED":
+            rules.setdefault(r.name, set()).add((r.section, r.pattern))
+            count[r.name] = count.get(r.name, 0) + 1
+    return {name: k / total for name, k in count.items()
+            if len(rules[name]) == 1 and k <= total}
+
+
+def _draw_bars(canvas: tk.Canvas, pairs, color: str, *, notes=None,
+               colors=None) -> None:
+    """横棒グラフを1枚描く。pairs=[(ラベル, 数値), ...](多い順を想定)。
+
+    notes:  ラベル → 数値の代わりに出す文字。
+    colors: ラベル → その棒だけの色。
+    """
     canvas.delete("all")
     if not pairs:
         canvas.configure(height=24)
@@ -55,23 +95,26 @@ def _draw_bars(canvas: tk.Canvas, pairs, color: str) -> None:
     for i, (lab, v) in enumerate(pairs):
         y = 4 + i * _ROW_H
         canvas.create_text(4, y + 9, anchor="w",
-                           text=fit_text(lab, label_px, measure),
+                           text=fit_text(" ".join(str(lab).splitlines()),
+                                         label_px, measure),
                            font=label_font)
         w = int(round(bar_max * v / max_v))
         canvas.create_rectangle(bar_x, y + 2, bar_x + max(w, 1), y + 17,
-                                fill=color, outline="")
+                                fill=(colors or {}).get(lab, color), outline="")
         canvas.create_text(bar_x + max(w, 1) + 4, y + 9, anchor="w",
-                           text=str(v), font=("", 9))
+                           text=(notes or {}).get(lab)
+                           or t("dash.count", n=v), font=("", 9))
     canvas.configure(height=8 + _ROW_H * len(pairs))
 
 
-def _chart(parent, title: str, pairs, color: str) -> None:
+def _chart(parent, title: str, pairs, color: str, **kw):
     box = ttk.LabelFrame(parent, text=title)
     box.pack(fill="x", padx=8, pady=4)
     cv = tk.Canvas(box, width=_CHART_W, height=24, highlightthickness=0,
                    background="white")
     cv.pack(fill="x", padx=4, pady=4)
-    _draw_bars(cv, pairs, color)
+    _draw_bars(cv, pairs, color, **kw)
+    return box, cv
 
 
 class FilterPanel(ttk.LabelFrame):
@@ -177,6 +220,7 @@ class _Dashboard(tk.Toplevel):
         self.ngs = list(ngs)
         self.coverage = coverage        # 別ファイルを開くと None になる
         self.stats = stats              # RunStats(直近実行時のみ)
+        self._more_unused: set = set()  # UNUSED の残りも出している区画
         self._from_file = False         # 別のNG.csvを開いて表示しているか
         self.source_label = source_label
         self.include_opt = tk.BooleanVar(value=False)
@@ -292,6 +336,7 @@ class _Dashboard(tk.Toplevel):
         top_n = self.filters.top()
         self.lbl_shown.config(text=t("filter.shown", n=len(shown), total=len(self.ngs)))
         self._render_coverage()
+        self._render_all_clear()
         self._render_conditions()
         if self.by_section.get():
             self._render_by_section(shown, top_n)
@@ -553,7 +598,8 @@ class _Dashboard(tk.Toplevel):
         box = ttk.LabelFrame(self._body, text=t("dash2.conditions"))
         box.pack(fill="x", padx=8, pady=4)
         for c in conds:
-            line = t("dash2.cond_line").format(
+            line = t("dash2.cond_line" if c.missing
+                     else "dash2.cond_line_found").format(
                 name=c.name, rate=f"{c.hold_rate() * 100:.0f}",
                 holds=c.holds, fails=c.fails, missing=c.missing)
             lbl = ttk.Label(box, text=line)
@@ -567,17 +613,110 @@ class _Dashboard(tk.Toplevel):
                               text=f"{t('mark.warn')} {line}")
             self._copy.append([line])
 
-    def _render_charts(self, parent, records, top_n: int) -> None:
-        """1まとまり分のグラフ4枚を描く。"""
+    def _has_ng(self) -> bool:
+        return any(n.ng_type != "UNUSED" for n in self.ngs)
+
+    def _render_charts(self, parent, records, top_n: int,
+                       section: str = "") -> None:
+        """1まとまり分のグラフを描く。NG と UNUSED は別の枠にする。
+
+        UNUSED は NG より何倍も多いのがふつうで、同じグラフに並べると
+        NG の棒が見えないほど短くなる。
+        """
         s = core.summarize_ngs(records)
-        for title, pairs, color in (
-                (t("dash.by_type"), s.type_counts(), theme.BAR_TYPE),
-                (t("dash.by_item"), s.top_items(top_n), theme.BAR_ITEM),
-                (t("dash.by_sheet"), s.top_sheets(top_n), theme.BAR_SHEET),
-                (t("dash.unused"), s.top_unused(top_n), theme.BAR_UNUSED)):
-            _chart(parent, title, pairs, color)
-            # 画面では切り詰める長い名前も、コピーでは全文にする
-            self._copy += [[], [title], *([lab, n] for lab, n in pairs)]
+        types = [(ty, n) for ty, n in s.type_counts() if ty != "UNUSED"]
+        # 実行全体で NG が無いなら、空のグラフを3枚並べない。絞り込みで
+        # 0件になっただけのときは、NG が無いと誤解しないよう枠は残す。
+        if types or (self._has_ng() and not section):
+            labels = {ty: t(f"dash.type_{ty}") for ty, _ in types}
+            self._add_chart(
+                parent, t("dash.by_type", n=sum(n for _, n in types)),
+                [(labels[ty], n) for ty, n in types], theme.BAR_TYPE,
+                colors={labels[ty]: theme.BAR_TYPE_OPT for ty in labels
+                        if ty in ("NG11", "NG12")})
+            items = s.top_items(top_n)
+            self._add_chart(parent, t("dash.by_item"), items, theme.BAR_ITEM,
+                            notes=self._item_notes(records, items))
+            self._add_chart(parent, t("dash.by_sheet"), s.top_sheets(top_n),
+                            theme.BAR_SHEET)
+        self._render_unused(parent, s, top_n, section)
+
+    def _add_chart(self, parent, title, pairs, color, **kw):
+        # 画面では切り詰める長い名前も、コピーでは全文にする
+        self._copy += [[], [title], *([lab, n] for lab, n in pairs)]
+        return _chart(parent, title, pairs, color, **kw)
+
+    def _item_notes(self, records, items) -> dict:
+        """項目別の棒に添える「3件(シートの 75%)」。
+
+        開いた NG.csv には全シート数が無く、シート名で絞っているあいだは
+        分母が合わない。どちらも件数だけにする。
+        """
+        cov = self.coverage
+        if (cov is None or not cov.sheets_total
+                or self.filters.filter().sheet_contains):
+            return {}
+        shares = _sheet_shares(records, cov.sheets_total)
+        return {name: t("dash.count_share", n=n,
+                        p=max(1, min(99, round(shares[name] * 100)))
+                        if shares[name] < 1 else 100)
+                for name, n in items if name in shares}
+
+    def _render_unused(self, parent, summary, top_n: int,
+                       section: str) -> None:
+        """UNUSED の枠。まず5件だけ出し、残りはボタンで開く。"""
+        total = summary.by_type.get("UNUSED", 0)
+        if not total:
+            return
+        rows = _unused_rows(summary, top_n)
+        box, cv = self._add_chart(parent, t("dash.unused", n=total), rows,
+                                  theme.BAR_UNUSED)
+        if len(rows) <= _UNUSED_SHOWN:
+            return
+        btn = ttk.Button(box)
+        btn.pack(anchor="w", padx=4, pady=(0, 4))
+
+        def draw() -> None:
+            more = section in self._more_unused
+            _draw_bars(cv, rows if more else rows[:_UNUSED_SHOWN],
+                       theme.BAR_UNUSED)
+            btn.config(text=t("dash.less" if more else "dash.more"))
+
+        def toggle() -> None:
+            self._more_unused ^= {section}
+            draw()
+
+        btn.config(command=toggle)
+        self.btn_more = btn
+        draw()
+
+    def _render_all_clear(self) -> None:
+        """必須の NG が1件も無いことを、はっきり伝える。
+
+        絞り込みの結果ではなく全体で判断する。絞り込んで0件になっただけの
+        ときに「ありません」と出すと、見落としになる。
+        """
+        cov = self.coverage
+        if cov is not None and (not cov.sheets_total
+                                or cov.sheets_clean < cov.sheets_total):
+            return
+        if any(n.ng_type in ("NG1", "NG2") for n in self.ngs):
+            return
+        head = f"{t('mark.good')} {t('dash.all_clear')}"
+        unused = sum(n.ng_type == "UNUSED" for n in self.ngs)
+        box = self._all_clear = tk.Frame(
+            self._body, background=theme.BOX_GOOD, highlightthickness=1,
+            highlightbackground=theme.GOOD)
+        box.pack(fill="x", padx=8, pady=6)
+        tk.Label(box, text=head, font=("", 13, "bold"),
+                 foreground=theme.GOOD, background=theme.BOX_GOOD).pack(
+            anchor="w", padx=8, pady=(6, 2 if unused else 6))
+        self._copy.append([head])
+        if unused:
+            tk.Label(box, text=t("dash.all_clear_unused", n=unused),
+                     background=theme.BOX_GOOD, foreground="black",
+                     justify="left", wraplength=640).pack(
+                anchor="w", padx=8, pady=(0, 6))
 
     def _render_by_section(self, records, top_n: int) -> None:
         """セクション(区画)ごとにグラフ一式を分けて描く。
@@ -600,7 +739,7 @@ class _Dashboard(tk.Toplevel):
                      f"{t('dash2.section_count', n=len(recs))}")
             box.pack(fill="x", padx=6, pady=6)
             self._copy += [[], [t("dash2.section_head", name=sec)]]
-            self._render_charts(box, recs, top_n)
+            self._render_charts(box, recs, top_n, sec)
 
     def _render_coverage(self) -> None:
         box = ttk.LabelFrame(self._body, text=t("dash.coverage"))
@@ -610,27 +749,23 @@ class _Dashboard(tk.Toplevel):
             ttk.Label(box, text=t("dash.na")).pack(anchor="w", padx=8, pady=4)
             return
 
-        def pct(x: float) -> str:
-            return f"{x * 100:.1f}%"
-
-        ttk.Label(box, text=f"{t('dash.clean_rate')}: {pct(cov.clean_rate())}",
-                  font=("", 11, "bold")).pack(anchor="w", padx=8, pady=(4, 0))
+        ttk.Label(box, text=f"{t('dash.clean_rate')} {_pct(cov.clean_rate())}",
+                  font=("", 16, "bold")).pack(anchor="w", padx=8, pady=(4, 0))
         ttk.Label(box, text=t("dash.sheets_line").format(
             clean=cov.sheets_clean, total=cov.sheets_total)).pack(
             anchor="w", padx=8)
 
-        self.lbl_fill = ttk.Label(box, font=("", 11, "bold"))
-        self.lbl_fill.pack(anchor="w", padx=8, pady=(6, 0))
-        self.lbl_fill_detail = ttk.Label(box)
-        self.lbl_fill_detail.pack(anchor="w", padx=8)
-        ttk.Checkbutton(box, text=t("dash.include_optional"),
+        row = ttk.Frame(box)
+        row.pack(fill="x", padx=8, pady=(4, 6))
+        self.lbl_fill = ttk.Label(row, foreground=theme.NOTE)
+        self.lbl_fill.pack(side="left")
+        ttk.Checkbutton(row, text=t("dash.include_optional"),
                         variable=self.include_opt,
-                        command=self._update_fill).pack(anchor="w", padx=8,
-                                                        pady=(2, 6))
+                        command=self._update_fill).pack(side="left", padx=12)
         self._update_fill()
-        self._copy += [[t("dash.clean_rate"), pct(cov.clean_rate()),
+        self._copy += [[t("dash.clean_rate"), _pct(cov.clean_rate()),
                         cov.sheets_clean, cov.sheets_total],
-                       [t("dash.fill_rate"), pct(cov.fill_rate()),
+                       [t("dash.fill_rate"), _pct(cov.fill_rate()),
                         cov.req_filled, cov.req_total]]
 
     def _update_fill(self) -> None:
@@ -638,12 +773,12 @@ class _Dashboard(tk.Toplevel):
         if cov is None:
             return
         inc = self.include_opt.get()
-        rate = cov.fill_rate(include_optional=inc)
-        filled = cov.req_filled + (cov.opt_filled if inc else 0)
-        total = cov.req_total + (cov.opt_total if inc else 0)
-        self.lbl_fill.config(text=f"{t('dash.fill_rate')}: {rate * 100:.1f}%")
-        self.lbl_fill_detail.config(text=t("dash.fields_line").format(
-            filled=filled, total=total))
+        self.lbl_fill.config(text=t(
+            "dash.fill_line",
+            name=t("dash.fill_rate_all" if inc else "dash.fill_rate"),
+            rate=_pct(cov.fill_rate(include_optional=inc)),
+            filled=cov.req_filled + (cov.opt_filled if inc else 0),
+            total=cov.req_total + (cov.opt_total if inc else 0)))
 
     def _open_other(self) -> None:
         p = filedialog.askopenfilename(
@@ -667,6 +802,7 @@ class _Dashboard(tk.Toplevel):
         # タブ(前回の実行)で出どころの違う内容が並んでしまう。
         self.stats = None
         self._from_file = True
+        self._more_unused.clear()
         self.lbl_source.config(text=t("dash.source_file", name=Path(p).name))
         # 種別・セクションの選択肢は読み込んだ内容で作り直す
         new_panel = FilterPanel(self, self.ngs, self._render)
