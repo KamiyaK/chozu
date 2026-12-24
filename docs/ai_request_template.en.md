@@ -2,6 +2,7 @@
 
 Fill in "Write here" below and give it to the AI together with sample workbooks.
 **If your forms contain values that must not leave the company, use samples with the values replaced.**
+Check first that your company allows using AI for this.
 
 ## Write here
 Only the two [Required] lines are needed. Leave [Optional] lines blank and the AI will decide.
