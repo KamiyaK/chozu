@@ -589,7 +589,8 @@ Outputs: `output_<tag>.csv`, `output_<tag>_ng.csv`, `output_<tag>_merged.csv` (w
 With several inputs the tag is `<profile>_<workbook file name>`; a second workbook with the
 same file name (from another folder) gets `_2`, `_3`, … so no result is overwritten.
 `--tag` must be a plain file-name part (no path separators).
-Preview files are `preview_<tag>_<sheet>.html`; a sheet name containing characters that
+Preview files are `preview_<tag>_<sheet>.html` (`preview_<tag>_<book>_<sheet>.html` when the
+folder already holds previews of a different workbook with the same sheet names); a sheet name containing characters that
 Windows cannot store (`< > : " / \ | ? *`) is written with those replaced by `_` plus a
 6-hex-digit suffix.
 Do not construct these names — read `csv` / `ng_csv` from the result JSON (§6.4).

@@ -608,10 +608,6 @@ ja = "中止しました({v}/{v2}シート処理済み)"
 text = "Cancelled ({v}/{v2} sheets processed)"
 
 [[m]]
-ja = "並列抽出には toml_path が必要です(Profileオブジェクトのみでは不可)"
-text = "Parallel extraction requires toml_path (a Profile object alone is not enough)"
-
-[[m]]
 ja = "失敗: {0} ({1})"
 text = "Failed: {0} ({1})"
 
@@ -1526,3 +1522,15 @@ text = "Note: one side has no \"Source file\" column, so sheets with the same na
 [[m]]
 ja = "注意: NGのあるファイル名に共通するものがありません。別の帳票として比べています"
 text = "Note: no file with NG appears on both sides; they are compared as different forms"
+
+[[m]]
+ja = "書き出せませんでした。Excel などで開いていれば閉じてください: {e}"
+text = "Could not write the output. If it is open in Excel or another program, close it: {e}"
+
+[[m]]
+ja = "{v}\n結果は別の名前で保存しました: {v2}"
+text = "{v}\nThe results were saved under another name: {v2}"
+
+[[m]]
+ja = "別のブックのプレビューが {0} にあるので、ファイル名を preview_{1}_... にします"
+text = "{0} already has previews of another workbook, so files are named preview_{1}_..."
