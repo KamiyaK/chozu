@@ -200,14 +200,21 @@ class ConfigStamp:
     digest: str          # 内容ハッシュの先頭12桁(sha256)
     size: int            # バイト数
 
+    @property
+    def name(self) -> str:
+        """場所を除いたファイル名。人に渡すファイルにはこちらを書く。"""
+        return Path(self.path).name
+
     def oneline(self, translate: bool = True) -> str:
         """1行表記。ログや出力の先頭に刻む用。
 
         ファイル(_ng.csv の1行目)に刻むときは translate=False で常に同じ
         文言にする。実行した環境の言語で出力ファイルの中身が変わらないように。
+        ファイルにはフォルダの場所も書かない。渡したときに、PCのユーザー名や
+        案件名が伝わるため。
         """
         if not translate:
-            return f"{self.path} (更新 {self.mtime} / sha256:{self.digest})"
+            return f"{self.name} (更新 {self.mtime} / sha256:{self.digest})"
         return tr("{path} (更新 {mtime} / sha256:{digest})",
                   path=self.path,
                   mtime=self.mtime,
@@ -3706,8 +3713,7 @@ def run_extraction(
         (output_SPEC_20260722_153000.csv)。上書きせず履歴を残したいとき用。
     """
     excel_path = Path(excel_path)
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = make_out_dir(out_dir)
     tag = out_tag or profile_name
     if timestamp:
         # 上書きせず履歴が残るよう、ファイル名末尾に日時を付ける。
@@ -3749,6 +3755,27 @@ class BatchResult:
     merged_ng: Optional[Path] = None
     outputs: dict = field(default_factory=dict)
         # 入力Path -> (本体CSV, NG CSV)。結合時は空(merged_csv/merged_ng)。
+
+
+def make_out_dir(out_dir: "str | Path") -> Path:
+    """出力フォルダを作る。chozu が新しく作った out/ には .gitignore も置く。
+
+    中身は帳票の値そのものなので、git にうっかり入らないようにする。
+    もとからある out/ や別の名前のフォルダには置かない。ほかの道具の
+    ファイルまで git から外れてしまうため。
+    """
+    out_dir = Path(out_dir)
+    target = next((d for d in (out_dir, out_dir.parent)
+                   if d.name == "out" and not d.exists()), None)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if target is not None:
+        try:
+            (target / ".gitignore").write_text(
+                "# created by chozu: real form data, keep out of git / "
+                "中身は実データです\n*\n", encoding="utf-8", newline="\n")
+        except OSError:      # 書けなくても、抽出は止めない
+            pass
+    return out_dir
 
 
 def expand_inputs(patterns: list[str | Path]) -> list[Path]:
@@ -3840,8 +3867,7 @@ def run_batch(
             tr(("入力に一致するファイルがありません: {v}(Excelのロックファイル "
                 "~$*.xlsx は対象外です)"),
                v=[str(p) for p in patterns]))
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = make_out_dir(out_dir)
     profile = load_profile(toml_path, profile_name)
     # 出力名は入力のファイル名(拡張子抜き)から作る。別フォルダの同名
     # ブック(a/x.xlsx と b/x.xlsx)は同じ出力名になり、後のものが前の
