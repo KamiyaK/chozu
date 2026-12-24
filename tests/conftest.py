@@ -33,6 +33,7 @@ def _reset_message_language():
 _TCL_STARTUP_ERRORS = (
     "Can't find a usable",
     'invalid command name "tcl_findLibrary"',   # init.tcl が読めず、そこで定義される手続きが無い
+    "couldn't read file",       # auto.tcl などが直接読めなかった
 )
 
 
