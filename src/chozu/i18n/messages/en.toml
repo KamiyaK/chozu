@@ -1514,3 +1514,7 @@ text = "Status"
 [[m]]
 ja = "取得元セルの表: {0} ({1}シート)"
 text = "Source-cell table: {0} ({1} sheet(s))"
+
+[[m]]
+ja = "プレビューの作成を中止しました({done}/{total}シート処理済み)"
+text = "Preview cancelled ({done}/{total} sheets processed)"

@@ -31,9 +31,10 @@ import difflib
 import html
 import json
 import logging
+import multiprocessing
 import os
 import re
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, wait
 from pathlib import Path
 from typing import Optional
 
@@ -732,6 +733,8 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
                                  **profile.read_limits)
     out = []
     for sheet in sheets:
+        if _stop is not None and _stop.is_set():
+            break
         index, trace = trace_sheet(reader, profile, sheet)
         if on_sheet is not None:
             on_sheet(sheet)         # 処理済み(スキップ判定の前に数える)
@@ -750,8 +753,21 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
     return out
 
 
+_stop = None        # 並列ワーカーの中だけで使う、中止の旗
+
+
+def _init_worker(stop) -> None:
+    global _stop
+    _stop = stop
+
+
 def _render_chunk_star(args):
     return _render_chunk(*args)
+
+
+def _cancelled(done: int, total: int) -> core.Cancelled:
+    return core.Cancelled(tr("プレビューの作成を中止しました({done}/{total}シート処理済み)",
+                             done=done, total=total))
 
 
 def _chunks(seq, n):
@@ -887,7 +903,7 @@ def build_previews(excel_path, profile_name, toml_path,
                    workers: Optional[int] = None,
                    suggest: bool = False,
                    lang: Optional[str] = None,
-                   progress=None) -> list[Path]:
+                   progress=None, should_cancel=None) -> list[Path]:
     """複数シートのプレビューHTMLを一括生成する。
 
     which:   出力対象の絞り込み。シート名のリストか、次のいずれか:
@@ -909,6 +925,9 @@ def build_previews(excel_path, profile_name, toml_path,
              done、総数 total、直近シート名 name を受け取る。逐次実行では
              1シートごと、並列実行ではチャンク完了ごとに呼ばれる。UIの
              プログレスバー用(抽出時の progress と同じ形)。
+    should_cancel: 中止を問い合わせる関数。True を返すと core.Cancelled を
+             送出する。処理中のシートは書き終えてから止まるので、書きかけの
+             HTML は残らない(それまでに作った分は残る)。
     戻り値:  生成したHTMLのパス一覧
     """
     profile = core.load_profile(toml_path, profile_name)
@@ -957,6 +976,8 @@ def build_previews(excel_path, profile_name, toml_path,
 
         def _on_sheet(sheet):
             nonlocal done
+            if should_cancel is not None and should_cancel():
+                raise _cancelled(done, total)
             done += 1
             if progress is not None:
                 progress(done, total, sheet)
@@ -974,12 +995,25 @@ def build_previews(excel_path, profile_name, toml_path,
         args = [(str(excel_path), profile_name, str(toml_path), ch,
                  out_s, tag_s, select, suggest, lang) for ch in chunks]
         done = 0
-        with ProcessPoolExecutor(max_workers=workers) as ex:
-            for ch, paths in zip(chunks, ex.map(_render_chunk_star, args)):
+        # チャンクは大きいので、終わりを待つと中止が何十秒も効かない。
+        # プロセス間で共有する旗を立て、各プロセスが1シートごとに見る。
+        stop = multiprocessing.Event()
+        with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker,
+                                 initargs=(stop,)) as ex:
+            futures = [ex.submit(_render_chunk_star, a) for a in args]
+            for ch, fut in zip(chunks, futures):
+                while not wait([fut], timeout=0.1).done:
+                    if should_cancel is not None and should_cancel():
+                        stop.set()
+                paths = fut.result()
                 written.extend(Path(p) for p in paths)
+                if stop.is_set():
+                    continue
                 done += len(ch)
                 if progress is not None:
                     progress(done, total, ch[-1] if ch else "")
+        if stop.is_set():
+            raise _cancelled(done, total)
 
     logger.info(tr("プレビュー生成: {0}件 → {1} (workers={2})", len(written), out_dir, workers))
     return written
