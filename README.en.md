@@ -89,9 +89,9 @@ After a few seconds the status becomes "Done", and the output folder
 **4. Look at the results**
 
 - The **Dashboard** button — NG breakdowns by item and by sheet, and coverage
-- The HTML in `preview/` — green is a value that was picked up, red is a
-  required item left blank. In this sample, the width and the additional-test
-  item on sheet `仕様_B202` turn red
+- The HTML in `preview/` — light blue is a value that was picked up, red
+  stripes mark a required item left blank. In this sample, the width and the additional-test
+  item on sheet `仕様_B202` are striped
 
 <table>
   <tr>
@@ -221,8 +221,8 @@ print(len(result.ngs))       # missed items plus UNUSED cells
   workbooks merged into one output
   `chozu extract "./in/*.xlsx" SPEC --merge`
 - **Preview** — a single self-contained HTML file (no server needed) showing
-  which cell each value came from. Values are green, required NG (NG2) is
-  red, optional NG (NG12) is pale red, and section headings carry OK/NG
+  which cell each value came from. Values are light blue, required NG (NG2) has
+  red stripes, optional NG (NG12) pale red stripes, and section headings carry OK/NG
   count badges. NG causes are shown, and `--suggest` adds near-miss
   candidates. With several sheets you can output only the sheets with
   required NG, only those with UNUSED cells, both, only those with value
