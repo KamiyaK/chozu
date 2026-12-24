@@ -14,7 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 from typing import Optional
 
-from chozu import core
+from chozu import core, keys
 from chozu.i18n import t
 from chozu.uihelpers import fit_text, wheel_steps
 
@@ -238,6 +238,23 @@ class _Dashboard(tk.Toplevel):
         self._render()
         self._render_rules_tab()
         self._render_holes_tab()
+
+        keys.bind_keys(self, {
+            "open": (self._open_other, "keys.dash_open"),
+            "stop": (self.destroy, "keys.close"),
+        }, scroll=True)
+        keys.bind_scroll(self, self._scroll_target)
+        self.focus_set()                # 開いてすぐキーが効くように
+
+    def _scroll_target(self):
+        """キーで動かす相手。今のタブの、いちばん上にある一覧。"""
+        tab = self._nb.index(self._nb.select())
+        if tab == 0:
+            return self._canvas
+        name = "_rules_tv" if tab == 1 else "_spots_tv"
+        view = getattr(self, name, None)
+        # 集計の無い結果に切り替えると、前の表は消えている
+        return view if view is not None and view.winfo_exists() else None
 
     def _on_wheel(self, event) -> None:
         """マウスホイールで概要タブをスクロールする。
@@ -626,6 +643,10 @@ class _DiffView(tk.Toplevel):
         self._body = ttk.Frame(self)
         self._body.pack(fill="both", expand=True)
         self._render()
+        keys.bind_keys(self, {"stop": (self.destroy, "keys.close")},
+                       scroll=True)
+        keys.bind_scroll(self, lambda: self._first_list)
+        self.focus_set()                # 開いてすぐキーが効くように
 
     def _render(self) -> None:
         for w in self._body.winfo_children():
@@ -636,10 +657,10 @@ class _DiffView(tk.Toplevel):
         # 継続(common)は明細を持たないため、絞り込み対象外として総数を出す
         self.lbl_summary.config(text=t("diff.summary").format(
             reg=len(regs), fix=len(fixes), common=self.diff.common_count))
-        self._list(t("diff.regressions"), regs, "#c0392b")
+        self._first_list = self._list(t("diff.regressions"), regs, "#c0392b")
         self._list(t("diff.fixes"), fixes, "#27ae60")
 
-    def _list(self, title, records, color) -> None:
+    def _list(self, title, records, color) -> tk.Text:
         box = ttk.LabelFrame(self._body, text=f"{title}  ({len(records)})")
         box.pack(fill="both", expand=True, padx=10, pady=6)
         lb = tk.Text(box, height=8, wrap="none", font=("Consolas", 9))
@@ -654,6 +675,8 @@ class _DiffView(tk.Toplevel):
                 sheet=n.sheet, name=n.name or "-", ng=n.ng_type,
                 pattern=n.pattern) + "\n")
         lb.configure(state="disabled")
+        keys.make_readable(lb)
+        return lb
 
 
 def open_diff(parent, current_ngs, other_path) -> "_DiffView":

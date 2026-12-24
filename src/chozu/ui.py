@@ -24,7 +24,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from chozu import core, i18n, uihelpers
 from chozu import dashboard as chozu_dashboard
-from chozu import draftwindow
+from chozu import draftwindow, keys
 from chozu import preview as chozu_preview
 from chozu.check import check_messages, split_by_profile
 from chozu.i18n import t
@@ -93,6 +93,13 @@ class App(tk.Tk):
         self.last_stats = None          # RunStats(分析タブの元データ)
 
         self._build_widgets()
+        # メイン画面の Esc は、実行中の中止だけ。画面は閉じない(並べたジョブや
+        # 結果を、押し間違いで失わないように)。
+        keys.bind_keys(self, {
+            "primary": (self._run, "keys.main_run"),
+            "stop": (self._cancel, "keys.main_stop"),
+            "open": (self._add_files, "keys.main_open"),
+        }, scroll=True)
         self._reload_varieties(silent=True)
         self.after(self.POLL_MS, self._poll_queue)
 
@@ -192,11 +199,12 @@ class App(tk.Tk):
         # しまう。入れ物の位置は動かないので、常に左端に留まる。
         self._run_slot = ttk.Frame(frm_run)
         self._run_slot.pack(side="left")
-        self.btn_run = ttk.Button(self._run_slot, text=t("run.run"),
+        self.btn_run = ttk.Button(self._run_slot, text=keys.with_key(t("run.run"), "primary"),
                                   command=self._run)
         self.btn_run.pack(**pad)
-        self.btn_cancel = ttk.Button(self._run_slot, text=t("run.cancel"),
-                                     command=self._cancel)
+        self.btn_cancel = ttk.Button(
+            self._run_slot, text=keys.with_key(t("run.cancel"), "stop"),
+            command=self._cancel)
         self._run_btn_pack = dict(pad)
         # 実行中に btn_run と入れ替えて表示する(初期状態では出さない)
         ttk.Button(frm_run, text=t("run.validate"),
@@ -219,6 +227,7 @@ class App(tk.Tk):
         self.txt_log.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.txt_log.pack(fill="both", expand=True)
+        keys.make_readable(self.txt_log)
 
     # ----------------------------------------------------------- callbacks
     def _preview_key(self) -> str:
@@ -462,7 +471,8 @@ class App(tk.Tk):
         押した直後にボタンを無効化して二度押しを防ぎ、待たされていることが
         分かるようラベルを切り替える。
         """
-        if self.worker is None or not self.worker.is_alive():
+        if (self.worker is None or not self.worker.is_alive()
+                or self.cancel_event.is_set()):
             return
         self.cancel_event.set()
         self.btn_cancel.config(state="disabled")   # 二度押し防止
@@ -548,6 +558,7 @@ class App(tk.Tk):
                 agg_stats = None
                 for job in jobs:
                     self.q.put(("status", job["iid"], t("status.running")))
+                    extracted = False       # CSV を書き終えたか
                     try:
                         res = core.run_extraction(
                             job["path"], job["profile"], toml_path,
@@ -560,6 +571,7 @@ class App(tk.Tk):
                             progress=lambda i, n, name: self.q.put(
                                 ("progress", i, n, name)),
                         )
+                        extracted = True
                         agg_ngs.extend(res.ngs)
                         if res.coverage is not None:
                             cov_parts.append((job["profile"], res.coverage))
@@ -581,6 +593,7 @@ class App(tk.Tk):
                                 written = chozu_preview.build_previews(
                                     job["path"], job["profile"], toml_path,
                                     which="all", out_dir=preview_dir,
+                                    should_cancel=self.cancel_event.is_set,
                                     tag=job["tag"], suggest=preview_suggest,
                                     progress=prev_progress)
                             else:
@@ -610,6 +623,7 @@ class App(tk.Tk):
                                 written = chozu_preview.build_previews(
                                     job["path"], job["profile"], toml_path,
                                     sheets=targets, out_dir=preview_dir,
+                                    should_cancel=self.cancel_event.is_set,
                                     tag=job["tag"], suggest=preview_suggest,
                                     progress=prev_progress)
                             logger.info(t("log.preview_done",
@@ -624,6 +638,9 @@ class App(tk.Tk):
                         self.q.put(("status", job["iid"],
                                     t("status.cancelled")))
                         logger.info("%s", e)
+                        if extracted:
+                            # プレビューの途中で止めた。CSV はもうできている
+                            logger.info(t("log.cancelled_after_csv"))
                         break
                     except Exception as e:  # ジョブ単位で継続
                         logger.exception(tr("ジョブ失敗: {0}", job["path"]))

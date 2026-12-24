@@ -21,7 +21,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
-from chozu import core, scaffold, uihelpers
+from chozu import core, keys, scaffold, uihelpers
 from chozu import preview as chozu_preview
 from chozu.check import check_messages
 from chozu.i18n import t
@@ -47,6 +47,12 @@ class DraftWindow(tk.Toplevel):
         self._busy = False
         self._build()
         self._refresh()
+        keys.bind_keys(self, {
+            "primary": (lambda: self.btn_preview.invoke(), "draft.preview"),
+            "open": (lambda: self.btn_pick.invoke(), "draft.select_excel"),
+            "stop": (self.destroy, "keys.close"),
+        })
+        self.focus_set()                # 開いてすぐキーが効くように
         self._after = self.after(self.POLL_MS, self._poll)
 
     # ---------------------------------------------------------------- 画面
@@ -85,14 +91,14 @@ class DraftWindow(tk.Toplevel):
                              padx=8, pady=6)
         btns = ttk.Frame(self)
         btns.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(2, 8))
-        self.btn_preview = ttk.Button(btns, text=t("draft.preview"),
-                                      command=self._preview)
+        self.btn_preview = ttk.Button(btns, text=keys.with_key(t("draft.preview"), "primary"),
+            command=self._preview)
         self.btn_preview.pack(side="left", **pad)
         editor = ("draft.edit_notepad" if sys.platform.startswith("win")
                   else "draft.edit")
         self.btn_edit = ttk.Button(btns, text=t(editor), command=self._edit)
         self.btn_edit.pack(side="left", **pad)
-        ttk.Button(btns, text=t("draft.close"), command=self.destroy).pack(
+        ttk.Button(btns, text=keys.with_key(t("draft.close"), "stop"), command=self.destroy).pack(
             side="right", **pad)
 
     def _refresh(self) -> None:
