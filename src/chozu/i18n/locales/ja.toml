@@ -235,6 +235,8 @@ regressions = "悪化(新たにNGになった項目)"
 fixes = "改善(NGが解消した項目)"
 none = "(なし)"
 row = "{sheet} / {name} / {ng} {pattern}"
+missing_column = "片方に「元ファイル」列が無いので、違うファイルにある同じ名前のシートは区別していません。"
+no_common_file = "NGのあるファイル名に共通するものがありません。別の帳票として比べています。"
 same_set_note = "※ 同じ入力・同じ設定どうしの比較を前提としています。"
 
 [filter]

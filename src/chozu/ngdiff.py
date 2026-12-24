@@ -49,8 +49,11 @@ def _digest(stamp: Optional[str]) -> Optional[str]:
 
 
 def _rec(n: "core.NgRecord") -> dict:
-    return {"sheet": n.sheet, "section": n.section, "name": n.name,
-            "ng_type": n.ng_type, "pattern": n.pattern}
+    out = {"sheet": n.sheet, "section": n.section, "name": n.name,
+           "ng_type": n.ng_type, "pattern": n.pattern}
+    if n.source:
+        out["source"] = n.source
+    return out
 
 
 def _counts(ngs: "list[core.NgRecord]") -> dict:
@@ -102,6 +105,8 @@ def compare(old_path: "str | Path", new_path: "str | Path", *,
                 "total": _counts(new)},
         # 素性行が両方にあるときだけ判定する(片方でも無ければ null)
         "same_config": (od == nd) if od and nd else None,
+        # 元ファイルの比べ方で知らせること(core.NgDiff.source_note)
+        "source_note": diff.source_note,
         "regressions": _counts(diff.regressions),
         "fixes": _counts(diff.fixes),
         "common": diff.common_count,
@@ -138,6 +143,10 @@ def format_text(d: dict) -> str:
     ]
     if d["same_config"]:
         lines.append(tr("注意: 2つは同じ設定で出した結果です(差分は入力の違いによるものです)"))
+    if d["source_note"] == "missing_column":
+        lines.append(tr("注意: 片方に「元ファイル」列が無いので、違うファイルにある同じ名前のシートは区別していません"))
+    elif d["source_note"] == "no_common_file":
+        lines.append(tr("注意: NGのあるファイル名に共通するものがありません。別の帳票として比べています"))
     if d["by_item"]:
         lines.append(tr("項目ごと(悪化 / 改善):"))
         for it in d["by_item"]:
@@ -147,7 +156,8 @@ def format_text(d: dict) -> str:
     if shown:
         lines.append(tr("悪化した項目:"))
         for x in shown[:30]:
-            lines.append(f"  {x['sheet']}: {x['name']} {x['ng_type']} "
+            src = f"{x['source']} / " if x.get("source") else ""
+            lines.append(f"  {src}{x['sheet']}: {x['name']} {x['ng_type']} "
                          f"({x['pattern']})")
         if len(shown) > 30 or d["truncated"]:
             lines.append(tr("  …(全件は --format json)"))

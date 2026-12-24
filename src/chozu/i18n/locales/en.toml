@@ -230,6 +230,8 @@ regressions = "Regressions (newly NG)"
 fixes = "Fixes (NG resolved)"
 none = "(none)"
 row = "{sheet} / {name} / {ng} {pattern}"
+missing_column = "One side has no \"Source file\" column, so sheets with the same name in different files are not told apart."
+no_common_file = "No file with NG appears on both sides. They are compared as different forms."
 same_set_note = "Note: assumes same inputs and same config on both sides."
 
 [filter]

@@ -65,7 +65,7 @@ import zipfile
 import math
 
 from chozu.i18n import tr
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import (ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal,
@@ -2765,6 +2765,9 @@ class NgRecord:
     ng_type:
         必須項目 … NG1(見出し不一致)/ NG2(値が空・無効)
         任意項目 … NG11(見出し不一致)/ NG12(値が空・無効)
+    source:
+        元のファイル名。複数ブックをまとめた結果(--merge)だけに入り、
+        1ブックずつの結果では空。
     """
 
     sheet: str
@@ -2773,6 +2776,7 @@ class NgRecord:
     ng_type: str
     pattern: str
     required: bool
+    source: str = ""
 
 
 @dataclass
@@ -3783,6 +3787,33 @@ def expand_inputs(patterns: list[str | Path]) -> list[Path]:
     return files
 
 
+def source_labels(files: "Iterable[Path]") -> "dict[Path, str]":
+    """まとめた CSV の「元ファイル」列に書く名前。
+
+    ふつうはファイル名だけ。別のフォルダに同じ名前のブックがあるときは、
+    その組だけ、区別がつくところまで上のフォルダ名を付ける
+    (`10月/仕様書.xlsx` と `11月/仕様書.xlsx`)。
+    """
+    groups: dict = {}
+    for f in files:
+        groups.setdefault(os.path.normcase(f.name), []).append(f)
+    out: dict = {}
+    for group in groups.values():
+        # 相対パスと絶対パスが混ざっても上のフォルダまで見られるようにする
+        parts = {f: Path(os.path.abspath(f)).parts for f in group}
+
+        def distinct(n: int) -> int:
+            return len({tuple(map(os.path.normcase, p[-n:]))
+                        for p in parts.values()})
+
+        depth, most = 1, distinct(0)    # p[-0:] は全体
+        while distinct(depth) < most:
+            depth += 1
+        for f, p in parts.items():
+            out[f] = f.name if depth == 1 else "/".join(p[-depth:])
+    return out
+
+
 def run_batch(
     patterns: list[str | Path],
     profile_name: str,
@@ -3805,7 +3836,8 @@ def run_batch(
     Args:
         patterns:  ファイルパスまたはglobパターンの列
         merge:     True なら全ファイルを1つのCSVへ結合
-                   (先頭に「元ファイル」列を追加。DB取込向け)
+                   (先頭に「元ファイル」列を追加。DB取込向け)。
+                   NGレポートにも「元ファイル」列が右端に付く
         merge_tag: 結合CSVのタグ(省略時はプロファイル名+"_merged")
         timestamp: True で各出力ファイル名の末尾に日時を付ける
                    (1回の実行内では同じ日時を使い、まとまりを保つ)
@@ -3864,6 +3896,7 @@ def run_batch(
     outputs: dict = {}
     merged_rows: list[list[str]] = []
     merged_ngs: list[NgRecord] = []
+    labels = source_labels(files) if merge else {}
     header = None
 
     for fi, f in enumerate(files, start=1):
@@ -3887,8 +3920,8 @@ def run_batch(
         succeeded.append((f, res))
         if merge:
             header = res.header_rows
-            merged_rows.extend([f.name] + r for r in res.rows)
-            merged_ngs.extend(res.ngs)
+            merged_rows.extend([labels[f]] + r for r in res.rows)
+            merged_ngs.extend(replace(n, source=labels[f]) for n in res.ngs)
         else:
             tag = f"{profile_name}_{out_stems[f]}{stamp_sfx}"
             csv_path, ng_path = (out_dir / n for n in output_names(tag))
@@ -3908,7 +3941,8 @@ def run_batch(
         merged_header = [src_label, sheet_label] + list(header[1])
         save_csv(merged_csv, merged_header, merged_rows)
         merged_ng = out_dir / f"output_{tag}_ng.csv"
-        save_ng_csv(merged_ng, merged_ngs, lang=lang, stamp=profile.stamp)
+        save_ng_csv(merged_ng, merged_ngs, lang=lang, stamp=profile.stamp,
+                    with_source=True)
 
     logger.info(tr("一括処理: {0}成功 / {1}失敗", len(succeeded), len(failed)))
     for f, msg in failed:
@@ -3956,6 +3990,7 @@ class NgSummary:
     - by_item:  項目名 → 非検出件数(UNUSED除く)。弱いルールの特定に使う。
     - by_type:  NG種別 → 件数(UNUSED含む)。原因の当たりをつける。
     - by_sheet: シート名 → 非検出件数(UNUSED除く)。ワーストシート抽出。
+                元ファイルの分かる記録は「ファイル / シート」で分ける。
     - unused_values: 余りセルの値 → 出現数。取りこぼし候補の頻度。
     件数の多い順に整えたリストは top_* で得られる。
     """
@@ -3980,6 +4015,11 @@ class NgSummary:
                 if self.by_type.get(t, 0)]
 
 
+def sheet_label(n: "NgRecord") -> str:
+    """画面に出すシートの名前。元ファイルが分かれば「ファイル / シート」。"""
+    return f"{n.source} / {n.sheet}" if n.source else n.sheet
+
+
 def summarize_ngs(ngs: "list[NgRecord]") -> NgSummary:
     """NGレコード列を集計して NgSummary にする(純関数・決定論)。"""
     by_item: dict[str, int] = {}
@@ -3995,7 +4035,8 @@ def summarize_ngs(ngs: "list[NgRecord]") -> NgSummary:
         if n.ng_type in _FAIL_NG:
             if n.name:
                 by_item[n.name] = by_item.get(n.name, 0) + 1
-            by_sheet[n.sheet] = by_sheet.get(n.sheet, 0) + 1
+            sheet = sheet_label(n)
+            by_sheet[sheet] = by_sheet.get(sheet, 0) + 1
     return NgSummary(by_item, by_type, by_sheet, unused_values)
 
 
@@ -4061,8 +4102,10 @@ def load_ng_csv(path: "str | Path", strict: bool = False
         sheet, section, name, ng_type, pattern = row[:5]
         if not ng_type:
             continue
+        # 「元ファイル」は右端の7列目。まとめた結果だけにあり、古い CSV には無い
         out.append(NgRecord(sheet, section, name, ng_type, pattern,
-                            ng_type in _REQUIRED_NG))
+                            ng_type in _REQUIRED_NG,
+                            row[6] if len(row) > 6 else ""))
     return out
 
 
@@ -4070,16 +4113,23 @@ def load_ng_csv(path: "str | Path", strict: bool = False
 class NgDiff:
     """2つのNGレコード集合の差分(結果CSVの比較ビュー用)。
 
-    キーは (シート, セクション, 項目, 種別, 検索パターン)。
+    キーは (シート, セクション, 項目, 種別, 検索パターン)。両方に元ファイルの
+    名前があれば、それもキーに入れる。
     - regressions: 旧に無く新に有る(悪化)
     - fixes:       旧に有り新に無い(改善)
     - common:      両方に有る(継続)
+    - source_note: 元ファイルについて知らせること。無ければ None。
+        "missing_column"  片方にだけ元ファイルの名前がある。ファイルを見ずに
+                          比べたので、同じ名前のシートは区別できていない
+        "no_common_file"  NGのあるファイルに共通するものが無い。別の帳票として
+                          比べている
     実行はしない ―― 既存の2つの結果を突き合わせるだけ。両者は同じ入力集合・
     同じ設定で作られている前提(そうでないと差分の意味が薄れる)。
     """
     regressions: list["NgRecord"]
     fixes: list["NgRecord"]
     common_count: int
+    source_note: Optional[str] = None
 
     @property
     def n_regressions(self) -> int: return len(self.regressions)
@@ -4087,21 +4137,33 @@ class NgDiff:
     def n_fixes(self) -> int: return len(self.fixes)
 
 
-def _ng_key(n: "NgRecord"):
-    return (n.sheet, n.section, n.name, n.ng_type, n.pattern)
+def _ng_key(n: "NgRecord", by_source: bool):
+    return (n.source if by_source else "",
+            n.sheet, n.section, n.name, n.ng_type, n.pattern)
 
 
 def diff_ngs(old: "list[NgRecord]", new: "list[NgRecord]") -> NgDiff:
     """old→new のNG差分を求める(純関数・決定論)。"""
-    old_by = {_ng_key(n): n for n in old}
-    new_by = {_ng_key(n): n for n in new}
+    old_src = {n.source for n in old if n.source}
+    new_src = {n.source for n in new if n.source}
+    # NGが1件も無い側は、列があったかどうか分からない。食い違いとはみなさない
+    # (全部直ったときに、同じ名前のシートの改善がまとめられないように)
+    by_source = bool((old_src or not old) and (new_src or not new))
+    note = None
+    if not by_source and (old_src or new_src):
+        note = "missing_column"
+    elif old_src and new_src and not old_src & new_src:
+        note = "no_common_file"
+    old_by = {_ng_key(n, by_source): n for n in old}
+    new_by = {_ng_key(n, by_source): n for n in new}
     old_keys, new_keys = set(old_by), set(new_by)
     def _sorted(keys, src):
         return [src[k] for k in sorted(keys)]
     return NgDiff(
         regressions=_sorted(new_keys - old_keys, new_by),
         fixes=_sorted(old_keys - new_keys, old_by),
-        common_count=len(old_keys & new_keys))
+        common_count=len(old_keys & new_keys),
+        source_note=note)
 
 
 @dataclass
@@ -4153,8 +4215,12 @@ def ng_types_of(ngs: "list[NgRecord]") -> "list[str]":
 
 def save_ng_csv(path: Path, ngs: list[NgRecord],
                 lang: Optional[str] = None,
-                stamp: "Optional[ConfigStamp]" = None) -> None:
+                stamp: "Optional[ConfigStamp]" = None,
+                with_source: bool = False) -> None:
     """NGレポートを出力する。
+
+    with_source: 右端に「元ファイル」列を足す(複数ブックをまとめたとき)。
+          右端なので、列の位置で読んでいるものには影響しない。
 
     lang: 見出し文言の言語("ja"/"en")。省略時は chozu.i18n の現在の
           表示言語。UIの表示言語とは独立に指定できる ―― 例えば画面は
@@ -4179,7 +4245,9 @@ def save_ng_csv(path: Path, ngs: list[NgRecord],
                     _t("report.item_name", lang=lang),
                     _t("report.ng_type", lang=lang),
                     _t("report.search_pattern", lang=lang),
-                    _t("report.required", lang=lang)])
+                    _t("report.required", lang=lang)]
+                   + ([_t("report.source_file", lang=lang)]
+                      if with_source else []))
         req_yes = _t("report.required_yes", lang=lang)
         req_no = _t("report.required_no", lang=lang)
         for n in ngs:
@@ -4188,7 +4256,8 @@ def save_ng_csv(path: Path, ngs: list[NgRecord],
             else:
                 req_cell = req_yes if n.required else req_no
             w.writerow([n.sheet, n.section, n.name, n.ng_type,
-                        n.pattern, req_cell])
+                        n.pattern, req_cell]
+                       + ([n.source] if with_source else []))
 
 
 # ---------------------------------------------------------------------------

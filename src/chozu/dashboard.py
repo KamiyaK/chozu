@@ -836,6 +836,11 @@ class _DiffView(tk.Toplevel):
         self.btn_copy.pack(side="right")
         ttk.Label(self, text=t("diff.same_set_note"),
                   foreground=theme.NOTE).pack(anchor="w", padx=10)
+        if diff.source_note:
+            self.lbl_source_note = ttk.Label(
+                self, foreground=theme.WARN, wraplength=640,
+                text=f"{t('mark.warn')} {t(f'diff.{diff.source_note}')}")
+            self.lbl_source_note.pack(anchor="w", padx=10)
 
         # 絞り込みは悪化/改善の両リストに効く。件数(サマリー)も連動する。
         both = list(diff.regressions) + list(diff.fixes)
@@ -870,7 +875,7 @@ class _DiffView(tk.Toplevel):
         rows = [[self.lbl_summary.cget("text")]]
         for title, records in self._shown:
             rows += [[], [title, len(records)],
-                     *([n.sheet, n.name, n.ng_type, n.pattern]
+                     *([core.sheet_label(n), n.name, n.ng_type, n.pattern]
                        for n in records)]
         return rows
 
@@ -888,7 +893,7 @@ class _DiffView(tk.Toplevel):
             lb.insert("end", t("diff.none") + "\n")
         for n in records:
             lb.insert("end", t("diff.row").format(
-                sheet=n.sheet, name=n.name or "-", ng=n.ng_type,
+                sheet=core.sheet_label(n), name=n.name or "-", ng=n.ng_type,
                 pattern=n.pattern) + "\n")
         lb.configure(state="disabled")
         keys.make_readable(lb)
