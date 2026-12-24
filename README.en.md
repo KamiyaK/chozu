@@ -153,7 +153,7 @@ lines.
 | | chozu | pandas / polars | AI-OCR / LLM | RPA |
 |---|:---:|:---:|:---:|:---:|
 | Reads forms (non-tabular sheets) | ✅ | △ if you code the cell positions | ✅ | ✅ |
-| Deterministic (same result every time) | ✅ | ✅ | ❌ | ✅ |
+| Deterministic (same result every time) | ✅ | ✅ | △ not guaranteed | ✅ |
 | Tolerates layout drift | ✅ | ❌ | ✅ | ❌ |
 | Reports everything it missed | ✅ built in | △ build it yourself | ❌ | △ build it yourself |
 | Runs locally (no data sent anywhere) | ✅ | ✅ | △ usually sent out | ✅ |
