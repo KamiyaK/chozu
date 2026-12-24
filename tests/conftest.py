@@ -22,6 +22,15 @@ os.environ["CHOZU_LANG"] = "ja"
 
 
 @pytest.fixture(autouse=True)
+def _own_gui_settings(tmp_path_factory, monkeypatch):
+    """GUI の覚えた設定を、テストごとの空のファイルにする。
+
+    使っている人の本物の設定を、読みも書きもしないため。"""
+    monkeypatch.setenv("CHOZU_GUI_SETTINGS",
+                       str(tmp_path_factory.mktemp("gui") / "gui.json"))
+
+
+@pytest.fixture(autouse=True)
 def _reset_message_language():
     """--lang en を渡したテストの後に、言語を日本語へ戻す。"""
     yield

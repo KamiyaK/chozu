@@ -31,6 +31,19 @@ timestamp = "Timestamp files"
 collect_stats = "Collect analytics"
 debug_log = "Debug log"
 
+[recent]
+button = "Recent configs"
+item = "{name}   ({dir})"
+empty = "(None yet. Configs appear here after you run them)"
+clear = "Clear this list"
+missing_title = "Config not found"
+missing = "This config TOML was not found.\n{path}\n\nIf it is on a shared folder, check that you are connected.\n\nRemove it from this list? (The file itself is not deleted)"
+
+[overwrite]
+title = "Overwrite previous results"
+msg = "The output folder already has results.\n{dir}\n\n{names}\n\nOverwrite them and run?\n\nTo keep them, choose No, then change the output folder or tick \"Timestamp files\" under \"More options\"."
+more = "  and {n} more"
+
 [jobs]
 title = "Jobs (input file × profile)"
 add_files = "Add files..."
