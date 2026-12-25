@@ -1661,6 +1661,9 @@ SHEET_A,2026-07-01,ZZ-100,8.5,,
   それぞれ「必須NG(NG1)になった項目名」と「未使用セルの値」が入ります。
 - NGマーカー(`NG1` / `NG2`)を値列に入れたくない場合は
   `--no-ng-in-csv` を使います。
+- 値の表記ゆれや単位をそろえたいときは、別のツール
+  [tenugui](https://github.com/KamiyaK/tenugui)(`pip install tenugui`)に
+  この CSV をそのまま渡せます。NGマーカーは変換せずに通します。
 
 ### NGレポート(`output_<タグ>_ng.csv`)
 
