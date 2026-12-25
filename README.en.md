@@ -104,8 +104,8 @@ After a few seconds the status becomes "Done", and the output folder
   </tr>
 </table>
 
-To try chozu on your own forms, the **Draft from a form...** button drafts a starting
-config TOML for you (on the command line: `chozu init your-form.xlsx -o your-form.toml`).
+To try chozu on your own forms, the **Draft from a form...** button (under
+**More options**) drafts a starting config TOML for you (on the command line: `chozu init your-form.xlsx -o your-form.toml`).
 The draft contains guesses, so check it with the "Check in preview" button that follows.
 See the comments in
 `examples/realistic_sample.toml` and the
