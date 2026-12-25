@@ -8,6 +8,9 @@
 
 *Deterministic data extraction for form-shaped Excel sheets.*
 
+**Comes with a desktop GUI.** Run `pip install chozu`, then `chozu ui` to open it.<br>
+A command line (CLI) and a Python API are included too.
+
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/KamiyaK/chozu/blob/main/LICENSE)
 [![test](https://github.com/KamiyaK/chozu/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/KamiyaK/chozu/actions/workflows/test.yml)
@@ -23,6 +26,11 @@
 </div>
 
 ---
+
+<div align="center">
+<img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main-en.png" alt="The chozu desktop GUI: choose a config and files, then press Run" width="640"><br>
+<sub>① Config TOML, ② files, ③ Preview HTML, then ④ Run</sub>
+</div>
 
 > **Language note:** chozu's GUI, logs, errors, and `--help` are available in
 > English (`--lang en`, or automatically on a non-Japanese OS). The bundled
@@ -93,16 +101,10 @@ After a few seconds the status becomes "Done", and the output folder
   stripes mark a required item left blank. In this sample, the width and the additional-test
   item on sheet `仕様_B202` are striped
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main-en.png" alt="GUI: main window"></td>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard-en.png" alt="GUI: NG/UNUSED dashboard"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>① Config TOML, ② files, ③ Preview HTML, then ④ Run</sub></td>
-    <td align="center"><sub>Dashboard — see what was missed and which rules are weak</sub></td>
-  </tr>
-</table>
+<div align="center">
+<img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard-en.png" alt="GUI: NG/UNUSED dashboard" width="560"><br>
+<sub>Dashboard — see what was missed and which rules are weak</sub>
+</div>
 
 To try chozu on your own forms, the **Draft from a form...** button (under
 **More options**) drafts a starting config TOML for you (on the command line: `chozu init your-form.xlsx -o your-form.toml`).
