@@ -323,7 +323,7 @@ chozu の動作には使っていません。抽出は完全にルールベー�
 現在はアルファ版(0.x)です。0.x のあいだは、設定TOMLの書き方やCLIのオプションが
 変わることがあります。変更点は [CHANGELOG.md](https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md) にまとめています。
 業務で使うときは、バージョンを固定してインストールしてください
-(例: `pip install "chozu==0.26.0"`)。
+(例: `pip install "chozu==0.27.0"`)。
 
 ## 不具合の報告・要望
 
