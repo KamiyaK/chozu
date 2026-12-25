@@ -9,13 +9,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "chozu"
 version = "0.26.0"          # src/chozu/__init__.py の __version__ と揃える
-description = "帳票型Excel(人が読むための様式)からの決定論的データ抽出エンジン / Deterministic data extraction from form-shaped Excel sheets"
+description = "Excel帳票からデータを取り出すツール(GUI・CLI・Python) / Deterministic data extraction from form-style Excel sheets, with a desktop GUI, CLI and Python API"
 readme = "README.en.md"
 requires-python = ">=3.11"  # tomllib(標準ライブラリ)のため
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Kamiya" }]
-keywords = ["excel", "xlsx", "spreadsheet", "extraction", "data-extraction", "manufacturing", "forms", "etl"]
+keywords = ["excel", "xlsx", "spreadsheet", "extraction", "data-extraction", "manufacturing", "forms", "etl", "gui", "tkinter", "desktop"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Programming Language :: Python :: 3.11",
@@ -23,9 +23,13 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Intended Audience :: Manufacturing",
+  "Intended Audience :: End Users/Desktop",
   "Topic :: Office/Business",
   "Natural Language :: Japanese",
   "Natural Language :: English",
+  # GUI は標準ライブラリの tkinter なので、依存の一覧からは分からない。ここで示す
+  "Environment :: Win32 (MS Windows)",
+  "Environment :: X11 Applications",
   "Environment :: Console",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",

@@ -26,6 +26,10 @@ Input: a workbook where **1 sheet = 1 record** (a form, not a table). `.xlsx` / 
 fully; `.xls` / `.ods` too, except that `mode = "format"` returns raw values there.
 Output: CSV (1 row per sheet) + an NG report listing everything NOT extracted.
 
+Interfaces: a **desktop GUI** (`chozu ui`; tkinter from the standard library, so it does not
+show up in the dependency list), a CLI, and a Python API. This file covers the CLI and the
+API; send human users who do not use a terminal to the GUI.
+
 Extraction is **rule-based and deterministic**. Same input + same config → byte-identical
 output, sequential or parallel. No inference, no model calls, no randomness.
 
