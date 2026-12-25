@@ -8,6 +8,9 @@
 
 *Deterministic data extraction for form-shaped Excel sheets.*
 
+**マウスで操作できる画面(GUI)付き。** `pip install chozu` のあと、`chozu ui` で開きます。<br>
+コマンド(CLI)と Python からも使えます。
+
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/KamiyaK/chozu/blob/main/LICENSE)
 [![test](https://github.com/KamiyaK/chozu/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/KamiyaK/chozu/actions/workflows/test.yml)
@@ -23,6 +26,11 @@
 </div>
 
 ---
+
+<div align="center">
+<img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main.png" alt="chozu のデスクトップ画面(GUI)。設定とファイルを選んで「実行」を押す" width="640"><br>
+<sub>① 設定TOML、② ファイル、③ プレビューHTML を選んで ④ 実行</sub>
+</div>
 
 ## どこから始める?
 
@@ -79,18 +87,13 @@ chozu ui
 - `preview/` のHTML ― 水色が拾えた値、赤の斜線が記入漏れ(必須項目の値が空)。
   このサンプルでは、シート「仕様_B202」の幅と追加試験が赤の斜線になります
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-main.png" alt="GUI: メイン画面"></td>
-    <td><img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>① 設定TOML、② ファイル、③ プレビューHTML を選んで ④ 実行</sub></td>
-    <td align="center"><sub>ダッシュボード ― 取りこぼしと弱いルールが分かる</sub></td>
-  </tr>
-</table>
+<div align="center">
+<img src="https://raw.githubusercontent.com/KamiyaK/chozu/main/docs/images/ui-dashboard.png" alt="GUI: NG/UNUSEDダッシュボード" width="560"><br>
+<sub>ダッシュボード ― 取りこぼしと弱いルールが分かる</sub>
+</div>
 
-自分の帳票で試すときは、画面の **帳票から下書きを作る...** ボタンで、設定TOMLの下書きを作れます
+自分の帳票で試すときは、画面の **詳細設定** の中にある **帳票から下書きを作る...** ボタンで、
+設定TOMLの下書きを作れます
 (コマンドなら `chozu init 自分の帳票.xlsx -o 自分の帳票.toml`)。推測が入っているので、
 続けて出る「プレビューで確かめる」で答え合わせをしてから使ってください。
 書き方は `examples/realistic_sample.toml` のコメントと

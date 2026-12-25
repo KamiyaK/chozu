@@ -136,12 +136,8 @@ class App(tk.Tk):
             row=0, column=1, sticky="ew", **pad)
         ttk.Button(frm_cfg, text=t("panel.browse"), command=self._pick_toml).grid(
             row=0, column=2, **pad)
-        row = ttk.Frame(frm_cfg)
-        row.grid(row=1, column=1, sticky="w")
-        ttk.Button(row, text=t("draft.open_button"),
-                   command=self._open_draft).pack(side="left", **pad)
-        self.btn_recent = ttk.Menubutton(row, text=t("recent.button"))
-        self.btn_recent.pack(side="left", **pad)
+        self.btn_recent = ttk.Menubutton(frm_cfg, text=t("recent.button"))
+        self.btn_recent.grid(row=1, column=1, sticky="w", **pad)
         # 開くたびに読み直す(もう1つの画面で使ったものも出るように)
         self.menu_recent = tk.Menu(self.btn_recent, tearoff=False,
                                    postcommand=self._fill_recent)
@@ -187,6 +183,11 @@ class App(tk.Tk):
             values=[i18n.language_name(c) for c in i18n.available_languages()])
         cmb_lang.pack(side="left", **pad)
         cmb_lang.bind("<<ComboboxSelected>>", self._on_language_change)
+        # 設定を作るときだけ使うので、毎回見える所には置かない
+        self.btn_draft = ttk.Button(
+            self.frm_details, text=t("draft.open_button"),
+            command=self._open_draft)
+        self.btn_draft.grid(row=3, column=0, columnspan=3, sticky="w", **pad)
         self._refresh_details()
 
         # --- ジョブ一覧 ---
