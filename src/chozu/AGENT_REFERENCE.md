@@ -758,6 +758,9 @@ copying the trace by hand.
 - A required rule with no value holds the literal text `NG1` or `NG2` in its cell
   (`--no-ng-in-csv` leaves it empty). Optional rules with no value are empty.
   **Filter these markers out before treating the column as data**, or use the NG report.
+- When chozu itself creates the `out` folder (the default `--out-dir`), it also writes `out/.gitignore`
+  so the output stays out of git. It does not touch an `out` folder that already existed, or any folder
+  with another name. Do not count that file as output.
 - Normalizing values (spelling variants, units, splitting `100±5V`) is out of scope for chozu.
   The companion tool `tenugui` (`pip install tenugui`) takes this CSV as is, with or without
   `--merge`, and passes the NG markers through unchanged. `tenugui draft <csv>` writes starter rules.
