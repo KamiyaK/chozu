@@ -125,3 +125,13 @@ def test_draft_keeps_config_while_jobs_remain(app, tmp_path):
     _wait(app, win)
     assert app.toml_path.get() == before
     assert "ジョブ" in win.lbl_result["text"]
+
+
+def test_draft_button_is_in_the_details(app):
+    app.update()
+    assert not app.btn_draft.winfo_ismapped()       # たたんでいる間は見えない
+    app.btn_details.invoke()
+    app.update()
+    assert app.btn_draft.winfo_ismapped()
+    app.btn_draft.invoke()
+    assert app.draft_window.winfo_exists()
