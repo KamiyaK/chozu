@@ -153,7 +153,7 @@ lines.
 | | chozu | pandas / polars | AI-OCR / LLM | RPA |
 |---|:---:|:---:|:---:|:---:|
 | Reads forms (non-tabular sheets) | ✅ | △ if you code the cell positions | ✅ | ✅ |
-| Deterministic (same result every time) | ✅ | ✅ | ❌ | ✅ |
+| Deterministic (same result every time) | ✅ | ✅ | △ not guaranteed | ✅ |
 | Tolerates layout drift | ✅ | ❌ | ✅ | ❌ |
 | Reports everything it missed | ✅ built in | △ build it yourself | ❌ | △ build it yourself |
 | Runs locally (no data sent anywhere) | ✅ | ✅ | △ usually sent out | ✅ |
@@ -340,7 +340,11 @@ chozu is, however, developed with AI assistance.
 
 **Q. Is my data sent anywhere?**
 No. Everything is processed on your own machine, with no external
-transmission.
+transmission. Output CSVs and previews do contain the real cell values, so do
+not pass them on as they are. `chozu report` prints a summary without cell
+values, sheet names or file names. See the
+[user guide](https://github.com/KamiyaK/chozu/blob/main/docs/USER_GUIDE.md#8-機密の守り方)
+(in Japanese).
 
 **Q. Are there regular expressions TOML cannot express? How do I write `\s`
 or `(`?**

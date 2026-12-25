@@ -20,6 +20,20 @@ import pytest
 # 文言を確かめるテストが通るようにする。子プロセスにも引き継がれる。
 os.environ["CHOZU_LANG"] = "ja"
 
+# CI で 1 にする。画面があるはずの場所で、飛ばされた GUI のテストを「通った」ことにしないため
+_REQUIRE_GUI = os.environ.get("CHOZU_REQUIRE_GUI") == "1"
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = (yield).get_result()
+    if _REQUIRE_GUI and report.skipped and not hasattr(report, "wasxfail"):
+        reason = (report.longrepr[2] if isinstance(report.longrepr, tuple)
+                  else str(report.longrepr))
+        if "表示環境がありません" in reason or "tkinter" in reason:
+            report.outcome = "failed"
+            report.longrepr = f"CI では飛ばさない: {reason}"
+
 
 @pytest.fixture(autouse=True)
 def _own_gui_settings(tmp_path_factory, monkeypatch):

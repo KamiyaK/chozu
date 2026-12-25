@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import html
 import json
 import logging
@@ -458,7 +459,7 @@ def render_preview(index: core.SheetIndex, trace: core.SheetTrace,
     # 使った設定の素性(パス・更新日時・内容ハッシュ)。
     # 「編集したはずの設定が反映されていない」事故に、開いた瞬間気づける。
     if getattr(profile, "stamp", None) is not None:
-        side.append(f'<p class="stamp" title="{_esc(profile.stamp.path)}">'
+        side.append(f'<p class="stamp" title="{_esc(profile.stamp.name)}">'
                     f'{t("preview.config", lang=lang)}: '
                     f'{_esc(Path(profile.stamp.path).name)} '
                     f'({profile.stamp.mtime} / {profile.stamp.digest})</p>')
@@ -735,6 +736,7 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
                                  need_formats=profile.uses_format_mode,
                                  normalizer=profile.normalizer,
                                  **profile.read_limits)
+    mark = f"<meta charset='utf-8'>{_SOURCE_META}{_source_id(excel_path)}'>"
     out = []
     for sheet in sheets:
         if _stop is not None and _stop.is_set():
@@ -744,14 +746,14 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
             on_sheet(sheet)         # 処理済み(スキップ判定の前に数える)
         if not _wanted(trace, select):
             continue
-        path = (Path(out_dir)
-                / f"preview_{tag}_{core.safe_filename(sheet)}.html")
+        path = _preview_path(out_dir, tag, sheet)
         sug = compute_suggestions(index, trace) if suggest else None
         hsug = (compute_header_suggestions(index, trace, profile)
                 if suggest else None)
         path.write_text(
             render_preview(index, trace, profile, suggestions=sug, lang=lang,
-                           header_suggestions=hsug),
+                           header_suggestions=hsug).replace(
+                "<meta charset='utf-8'>", mark, 1),
             encoding="utf-8")
         out.append(str(path))
     return out
@@ -763,6 +765,57 @@ _stop = None        # 並列ワーカーの中だけで使う、中止の旗
 def _init_worker(stop) -> None:
     global _stop
     _stop = stop
+
+
+_SOURCE_META = "<meta name='chozu-source' content='"
+
+
+def _source_id(excel_path) -> str:
+    """どのブックのプレビューかを見分ける印。
+
+    パスそのものは書かない(HTML を人に渡すと、フォルダ名やユーザー名まで
+    伝わってしまうため)。
+    """
+    path = os.path.normcase(os.path.abspath(excel_path))
+    return hashlib.sha256(path.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _preview_path(out_dir, tag: str, sheet: str) -> Path:
+    return (Path(out_dir)
+            / f"preview_{tag}_{core.safe_filename(sheet)}.html")
+
+
+def _free_tag(out_dir: Path, tag: str, excel_path, sheets) -> str:
+    """別のブックのプレビューを上書きしないファイル名の付け方を決める。
+
+    ふつうは tag のまま。同じシート名の、別のブックのプレビューが既にあれば、
+    ブック名を足す。もう一度作るときは、自分の分だけを上書きする。
+    印の無い古い HTML は、どのブックのものか分からないので上書きする。
+    """
+    mine = _source_id(excel_path)
+
+    def taken(cand: str) -> bool:
+        for sheet in sheets:
+            try:
+                with open(_preview_path(out_dir, cand, sheet), "r",
+                          encoding="utf-8", errors="replace") as f:
+                    head = f.read(400)
+            except OSError:
+                continue
+            _, found, rest = head.partition(_SOURCE_META)
+            if found and rest[:len(mine)] != mine:
+                return True
+        return False
+
+    stem = core.safe_filename(Path(excel_path).stem)
+    cand, n = tag, 1
+    while taken(cand):
+        cand = f"{tag}_{stem}" + (f"_{n}" if n > 1 else "")
+        n += 1
+    if cand != tag:
+        logger.info(tr("別のブックのプレビューが {0} にあるので、ファイル名を "
+                       "preview_{1}_... にします", out_dir, cand))
+    return cand
 
 
 def _render_chunk_star(args):
@@ -960,9 +1013,8 @@ def build_previews(excel_path, profile_name, toml_path,
         targets = [s for s in reader.sheet_names if s not in skip]
         select = which
 
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    tag = tag or profile_name
+    out_dir = core.make_out_dir(out_dir)
+    tag = _free_tag(out_dir, tag or profile_name, excel_path, targets)
 
     # 並列数の自動決定。シートが少なければ逐次(プロセス起動コスト回避)。
     # 目安として1プロセスあたり最低16枚は担当させる。

@@ -200,14 +200,21 @@ class ConfigStamp:
     digest: str          # 内容ハッシュの先頭12桁(sha256)
     size: int            # バイト数
 
+    @property
+    def name(self) -> str:
+        """場所を除いたファイル名。人に渡すファイルにはこちらを書く。"""
+        return Path(self.path).name
+
     def oneline(self, translate: bool = True) -> str:
         """1行表記。ログや出力の先頭に刻む用。
 
         ファイル(_ng.csv の1行目)に刻むときは translate=False で常に同じ
         文言にする。実行した環境の言語で出力ファイルの中身が変わらないように。
+        ファイルにはフォルダの場所も書かない。渡したときに、PCのユーザー名や
+        案件名が伝わるため。
         """
         if not translate:
-            return f"{self.path} (更新 {self.mtime} / sha256:{self.digest})"
+            return f"{self.name} (更新 {self.mtime} / sha256:{self.digest})"
         return tr("{path} (更新 {mtime} / sha256:{digest})",
                   path=self.path,
                   mtime=self.mtime,
@@ -3491,23 +3498,21 @@ def _capture_worker_logs() -> _WorkerLogCapture:
     return capture
 
 
-def _extract_chunk(excel_path, toml_path, profile_name, sheet_names,
+def _extract_chunk(excel_path, profile, sheet_names,
                    opt) -> tuple[list, list, list, "Optional[RunStats]", list]:
     """シートのまとまりを1プロセスで抽出する(並列ワーカー)。
 
     ブックとプロファイルを1度だけ開き、担当シートを順に処理する。
-    引数はすべてピクル可能(Profileは各プロセスで toml から再構築)。
+    プロファイルは親のものをそのまま受け取る。ここで TOML を読み直すと、
+    Python から書き換えて渡した設定が、並列のときだけ黙って無視される。
     戻り値: (rows, ngs, stats, run_stats, logs)。logs は抽出中に出た
     警告以上のログ [(レベル, 文言), ...] で、親プロセスが出し直す。
     """
     capture = _capture_worker_logs()
-    profile = load_profile(toml_path, profile_name)
     reader = WorkbookReader(excel_path,
                             need_formats=profile.uses_format_mode,
                             normalizer=profile.normalizer,
                             **profile.read_limits)
-    # 設定の読み込み時の警告は、親が同じ設定を読んだときに既に出している。
-    capture.records.clear()
     rows, ngs, stats = [], [], []
     # ワーカーごとに集計を持ち、親プロセスで merge する(dict/Counterのみで
     # ピクル可能)。
@@ -3572,7 +3577,6 @@ def extract_workbook(
         完了ごとに確認する(処理中のシートを強制停止はしない ―― 中途半端な
         結果を作らないため、区切りの良い所で止める)。
     """
-    profile_ref = profile          # 並列ワーカーへ渡す元の指定(名前 or Profile)
     if isinstance(profile, str):
         if toml_path is None:
             raise TypeError(tr("プロファイルを名前で指定する場合は toml_path が必要です"))
@@ -3626,14 +3630,6 @@ def extract_workbook(
     else:
         # 並列: シートをチャンク分割。各プロセスがブックを1度開いて担当分を
         # 処理。結果はチャンク順に連結するのでシート順(=決定論)を保つ。
-        # プロファイルはピクルできない場合があるため名前で渡し再構築させる。
-        if isinstance(profile_ref, Profile):
-            pname = profile.name
-            tref = toml_path
-            if tref is None:
-                raise TypeError(tr("並列抽出には toml_path が必要です(Profileオブジェクトのみでは不可)"))
-        else:
-            pname, tref = profile_ref, toml_path
         # チャンクはワーカー数より多めに刻む。ワーカー数と同数(=巨大な
         # チャンク)にすると、最初の結果が返るまで進捗が一切更新されず
         # プログレスバーが止まって見える。細かく刻めば結果が順次戻り、
@@ -3641,8 +3637,7 @@ def extract_workbook(
         # ex.map は投入順に結果を返すのでシート順(=決定論)は保たれる。
         n_chunks = min(len(sheet_names), max(workers * 8, workers))
         chunks = _sheet_chunks(sheet_names, n_chunks)
-        args = [(str(excel_path), str(tref), pname, ch, opt)
-                for ch in chunks]
+        args = [(str(excel_path), profile, ch, opt) for ch in chunks]
         done = 0
         from concurrent.futures import ProcessPoolExecutor
         relayed_logs: set[tuple[int, str]] = set()
@@ -3718,8 +3713,7 @@ def run_extraction(
         (output_SPEC_20260722_153000.csv)。上書きせず履歴を残したいとき用。
     """
     excel_path = Path(excel_path)
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = make_out_dir(out_dir)
     tag = out_tag or profile_name
     if timestamp:
         # 上書きせず履歴が残るよう、ファイル名末尾に日時を付ける。
@@ -3761,6 +3755,27 @@ class BatchResult:
     merged_ng: Optional[Path] = None
     outputs: dict = field(default_factory=dict)
         # 入力Path -> (本体CSV, NG CSV)。結合時は空(merged_csv/merged_ng)。
+
+
+def make_out_dir(out_dir: "str | Path") -> Path:
+    """出力フォルダを作る。chozu が新しく作った out/ には .gitignore も置く。
+
+    中身は帳票の値そのものなので、git にうっかり入らないようにする。
+    もとからある out/ や別の名前のフォルダには置かない。ほかの道具の
+    ファイルまで git から外れてしまうため。
+    """
+    out_dir = Path(out_dir)
+    target = next((d for d in (out_dir, out_dir.parent)
+                   if d.name == "out" and not d.exists()), None)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if target is not None:
+        try:
+            (target / ".gitignore").write_text(
+                "# created by chozu: real form data, keep out of git / "
+                "中身は実データです\n*\n", encoding="utf-8", newline="\n")
+        except OSError:      # 書けなくても、抽出は止めない
+            pass
+    return out_dir
 
 
 def expand_inputs(patterns: list[str | Path]) -> list[Path]:
@@ -3814,6 +3829,10 @@ def source_labels(files: "Iterable[Path]") -> "dict[Path, str]":
     return out
 
 
+def _write_failed(e: OSError) -> str:
+    return tr("書き出せませんでした。Excel などで開いていれば閉じてください: {e}", e=e)
+
+
 def run_batch(
     patterns: list[str | Path],
     profile_name: str,
@@ -3848,8 +3867,7 @@ def run_batch(
             tr(("入力に一致するファイルがありません: {v}(Excelのロックファイル "
                 "~$*.xlsx は対象外です)"),
                v=[str(p) for p in patterns]))
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = make_out_dir(out_dir)
     profile = load_profile(toml_path, profile_name)
     # 出力名は入力のファイル名(拡張子抜き)から作る。別フォルダの同名
     # ブック(a/x.xlsx と b/x.xlsx)は同じ出力名になり、後のものが前の
@@ -3917,7 +3935,6 @@ def run_batch(
             logger.error(tr("失敗: {0} ({1})", f.name, e))
             failed.append((f, str(e)))
             continue
-        succeeded.append((f, res))
         if merge:
             header = res.header_rows
             merged_rows.extend([labels[f]] + r for r in res.rows)
@@ -3925,24 +3942,52 @@ def run_batch(
         else:
             tag = f"{profile_name}_{out_stems[f]}{stamp_sfx}"
             csv_path, ng_path = (out_dir / n for n in output_names(tag))
-            save_csv(csv_path, _csv_header(res.header_rows, lang), res.rows)
-            save_ng_csv(ng_path, res.ngs, lang=lang, stamp=profile.stamp)
+            try:
+                save_csv(csv_path, _csv_header(res.header_rows, lang),
+                         res.rows)
+                save_ng_csv(ng_path, res.ngs, lang=lang, stamp=profile.stamp)
+            except OSError as e:
+                # 前の結果を Excel で開いたまま、など。このブックだけ失敗に
+                # して、残りは続ける。
+                msg = _write_failed(e)
+                logger.error(tr("失敗: {0} ({1})", f.name, msg))
+                failed.append((f, msg))
+                continue
             outputs[f] = (csv_path, ng_path)
+        succeeded.append((f, res))
 
     merged_csv = None
     merged_ng = None
     if merge and header is not None:
         tag = (merge_tag or f"{profile_name}_merged") + stamp_sfx
-        merged_csv = out_dir / f"output_{tag}.csv"
+        merged_csv, merged_ng = (out_dir / n for n in output_names(tag))
         src_label = _t("report.source_file", lang=lang)
         sheet_label = _t("report.sheet_name", lang=lang)
         # マージ時のデータ行は [元ファイル, シート名, 値...]。単一ヘッダ行を
         # その桁に合わせる(大項目行は出さない)。
         merged_header = [src_label, sheet_label] + list(header[1])
-        save_csv(merged_csv, merged_header, merged_rows)
-        merged_ng = out_dir / f"output_{tag}_ng.csv"
-        save_ng_csv(merged_ng, merged_ngs, lang=lang, stamp=profile.stamp,
-                    with_source=True)
+
+        def save(csv_path: Path, ng_path: Path) -> None:
+            save_csv(csv_path, merged_header, merged_rows)
+            save_ng_csv(ng_path, merged_ngs, lang=lang, stamp=profile.stamp,
+                        with_source=True)
+
+        try:
+            save(merged_csv, merged_ng)
+        except OSError as e:
+            # 全部読んだ後なので、捨てずに別の名前で残す。ただし成功とは
+            # しない ―― 元の名前のファイルは古いままで、それを読む後工程が
+            # 気づけないため。
+            spare = [out_dir / n for n in output_names(
+                f"{tag}_{timestamp_suffix()}")]
+            try:
+                save(*spare)
+            except OSError:
+                raise e from None       # 別の名前でも書けない
+            raise ChozuError(
+                tr("{v}\n結果は別の名前で保存しました: {v2}",
+                   v=_write_failed(e),
+                   v2=" / ".join(p.name for p in spare))) from e
 
     logger.info(tr("一括処理: {0}成功 / {1}失敗", len(succeeded), len(failed)))
     for f, msg in failed:

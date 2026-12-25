@@ -589,7 +589,8 @@ Outputs: `output_<tag>.csv`, `output_<tag>_ng.csv`, `output_<tag>_merged.csv` (w
 With several inputs the tag is `<profile>_<workbook file name>`; a second workbook with the
 same file name (from another folder) gets `_2`, `_3`, … so no result is overwritten.
 `--tag` must be a plain file-name part (no path separators).
-Preview files are `preview_<tag>_<sheet>.html`; a sheet name containing characters that
+Preview files are `preview_<tag>_<sheet>.html` (`preview_<tag>_<book>_<sheet>.html` when the
+folder already holds previews of a different workbook with the same sheet names); a sheet name containing characters that
 Windows cannot store (`< > : " / \ | ? *`) is written with those replaced by `_` plus a
 6-hex-digit suffix.
 Do not construct these names — read `csv` / `ng_csv` from the result JSON (§6.4).
@@ -632,7 +633,7 @@ Compact + `ensure_ascii=False` by default. JSON on stdout is always UTF-8 (§5).
 ```jsonc
 {
   "schema": 1, "sheet": "S001", "source": "book.xlsx", "profile": "SPEC",
-  "config": {"path": "...", "mtime": "...", "digest": "3de0f104e282"},
+  "config": {"path": "chozu.toml", "mtime": "...", "digest": "3de0f104e282"},   // file name only, no folder
   "sections": [{"index":1,"name":"1.部品","start_row":3,"end_row":9,"detected":true,"rescued":false}],
   "rules": [{
     "name":"pn", "section":0, "pattern":"品番", "mode":"text", "offsets":[0,1],
@@ -1154,6 +1155,14 @@ recurring UNUSED at the same cell position ⇒ an uncaptured field. Add a rule, 
 ---
 
 ## 9. CONFIG GENERATION LOOP
+
+**Before step 0, ask the human how much real data you may see.** Until answered, do not open
+workbooks or run commands that print cell values (`dump`, `try`, `extract`, `preview`, `init`).
+Options to offer: (a) real workbooks are fine; (b) only a copy whose values are replaced with
+made-up ones; (c) no AI. `chozu report` without `--rules` prints no cell values, sheet names or
+file names. Treat every output file (CSV, NG report, preview HTML, trace) and `ignore_words` in the
+TOML as real data: never paste them into issues, public repositories or web searches, and keep
+quoted values in decision cards to the minimum needed.
 
 ```
 0. chozu dump <xlsx> --list                        # sheet names
