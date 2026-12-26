@@ -59,7 +59,9 @@ chozu を**使う**とき(設定ファイルの書き方、コマンド、出力
   そのマージの承認は「公開も含む」と明記してもらう
 - 普段の PR では版番号を上げない。変更点は `CHANGELOG.md` の `[Unreleased]` に書く
 - テスト: `python -m pip install -e ".[dev]"` のあと `python -m pytest -q -rs`。画面(tkinter)の無い環境では
-  GUI のテストが飛ばされるので、その件数を報告する。CI では飛ばされずに動く
+  GUI のテストが飛ばされるので、その件数を報告する。CI では GUI のテストも動く。
+  説明書の一部の例(設定ではないブロックなど)と、LibreOffice の無い環境での `.xls` / `.ods` のテストは、
+  CI でも飛ばされる。件数がいつもと違うときは、`-rs` で出る理由を確かめる
 - `docs/AGENT_REFERENCE.md` を直したら、写しの `src/chozu/AGENT_REFERENCE.md` も同じ内容にする
 - 画面・ログ・エラーの文を足したら、英語を `src/chozu/i18n/messages/en.toml` に足す
 - プレビューと抽出で、同じ設定の結果が食い違わないこと
