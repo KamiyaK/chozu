@@ -13,6 +13,11 @@
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-26
+
+**このリリースの要点: 出力を人に渡しても、フォルダの場所(PCのユーザー名や案件名)が伝わらないようにしました。**
+0.26.0 までの NGレポート・トレース・プレビューには残っていることがあるので、渡すときは作り直してください。
+
 ### 追加
 - 説明書「機密の守り方」(渡してよいもの・だめなもの)。agent 向けの仕様書にも、最初に見てよい範囲を人に聞く手順
 - GUI のキー操作: `F5` で実行、`Esc` で中止・画面を閉じる、`Ctrl+O` でファイルを選ぶ、矢印や
@@ -253,7 +258,8 @@
 
 0.23.0 以前の変更は記録していません。
 
-[Unreleased]: https://github.com/KamiyaK/chozu/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/KamiyaK/chozu/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/KamiyaK/chozu/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/KamiyaK/chozu/compare/v0.25.3...v0.26.0
 [0.25.3]: https://github.com/KamiyaK/chozu/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/KamiyaK/chozu/compare/v0.25.1...v0.25.2
