@@ -136,7 +136,7 @@ def test_settings_come_back_after_a_run(make_app):
     assert not b.debug_mode.get()                   # 覚えない
     assert not b.jobs
     # 引き継いだ設定も「初期値から変えた件数」に入り、初期値に戻せる
-    assert "1" in b.btn_details.cget("text")
+    assert "1" in b.lbl_changed.cget("text")
     b._reset_details()
     assert not b.timestamp.get()
     # 帳票の名前や出力先は書かない
@@ -201,3 +201,17 @@ def test_overwrite_is_confirmed(make_app, asked, tmp_path):
     assert run(b) and len(asked["log"]) == n
     b.timestamp.set(False)
     assert run(b) and len(asked["log"]) == n + 1
+
+
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_recent_button_sits_between_preview_and_details(make_app, lang):
+    a = make_app()
+    a.language.set(i18n.language_name(lang))
+    a._on_language_change()
+    for _key, var in a.detail_options:
+        var.set(not var.get())
+    a.update()
+    assert (a.cmb_preview.winfo_x() < a.btn_recent.winfo_x()
+            < a.btn_details.winfo_x())
+    right = a.btn_details.winfo_rootx() + a.btn_details.winfo_reqwidth()
+    assert right <= a.winfo_rootx() + a.winfo_width()       # 右が切れない
