@@ -25,7 +25,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from chozu import core, i18n, uihelpers
 from chozu import dashboard as chozu_dashboard
-from chozu import draftwindow, keys, settings
+from chozu import draftwindow, keys, settings, theme
 from chozu import preview as chozu_preview
 from chozu.check import check_messages, split_by_profile
 from chozu.i18n import t
@@ -136,13 +136,6 @@ class App(tk.Tk):
             row=0, column=1, sticky="ew", **pad)
         ttk.Button(frm_cfg, text=t("panel.browse"), command=self._pick_toml).grid(
             row=0, column=2, **pad)
-        self.btn_recent = ttk.Menubutton(frm_cfg, text=t("recent.button"))
-        self.btn_recent.grid(row=1, column=1, sticky="w", **pad)
-        # 開くたびに読み直す(もう1つの画面で使ったものも出るように)
-        self.menu_recent = tk.Menu(self.btn_recent, tearoff=False,
-                                   postcommand=self._fill_recent)
-        self.btn_recent["menu"] = self.menu_recent
-        self._fill_recent()
 
         ttk.Label(frm_cfg, text=t("panel.output_dir")).grid(row=2, column=0, sticky="e", **pad)
         ttk.Entry(frm_cfg, textvariable=self.out_dir).grid(
@@ -163,6 +156,13 @@ class App(tk.Tk):
             row, textvariable=self.preview_mode, state="readonly", width=16,
             values=[t(f"options.preview_{k}") for k in _PREVIEW_KEYS])
         self.cmb_preview.pack(side="left", **pad)
+        self.btn_recent = ttk.Menubutton(row, text=t("recent.button"))
+        self.btn_recent.pack(side="left", **pad)
+        # 開くたびに読み直す(もう1つの画面で使ったものも出るように)
+        self.menu_recent = tk.Menu(self.btn_recent, tearoff=False,
+                                   postcommand=self._fill_recent)
+        self.btn_recent["menu"] = self.menu_recent
+        self._fill_recent()
         self.btn_details = ttk.Button(row, command=self._toggle_details)
         self.btn_details.pack(side="left", **pad)
 
@@ -188,6 +188,8 @@ class App(tk.Tk):
             self.frm_details, text=t("draft.open_button"),
             command=self._open_draft)
         self.btn_draft.grid(row=3, column=0, columnspan=3, sticky="w", **pad)
+        self.lbl_changed = ttk.Label(frm_cfg, foreground=theme.WARN)
+        self.lbl_changed.grid(row=5, column=0, columnspan=3, sticky="w", **pad)
         self._refresh_details()
 
         # --- ジョブ一覧 ---
@@ -387,9 +389,15 @@ class App(tk.Tk):
         """詳細設定の開閉と、初期値から変えた件数の表示を合わせる。"""
         n = sum(var.get() != default for (_, var), default
                 in zip(self.detail_options, self.detail_defaults))
-        label = t("panel.details_changed", n=n) if n else t("panel.details")
         self.btn_details.config(
-            text=f"{label} {'▾' if self.details_open else '▸'}")
+            text=f"{t('panel.details')} {'▾' if self.details_open else '▸'}")
+        # 件数をボタンに入れると、最初の大きさの画面で右端が切れる。
+        # チェック欄より下に出すので、押している最中に欄が動くこともない
+        self.lbl_changed.config(text=t("panel.details_changed", n=n))
+        if n:
+            self.lbl_changed.grid()
+        else:
+            self.lbl_changed.grid_remove()
         self.btn_reset.config(state="normal" if n else "disabled")
         if self.details_open:
             self.frm_details.grid()
