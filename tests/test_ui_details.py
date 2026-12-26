@@ -33,13 +33,16 @@ def test_open_and_close(app):
 
 
 def test_changed_count_shows_while_closed_and_resets(app):
-    assert "件" not in app.btn_details["text"]
+    assert not app.lbl_changed.winfo_ismapped()
     app.debug_mode.set(True)
     app.clean_values.set(False)
-    assert "初期値から 2件変更" in app.btn_details["text"]
+    app.update()
+    assert app.lbl_changed.winfo_ismapped()
+    assert "初期値から 2件変更" in app.lbl_changed["text"]
     preview = app.preview_mode.get()
     app.btn_reset.invoke()
-    assert "件" not in app.btn_details["text"]
+    app.update()
+    assert not app.lbl_changed.winfo_ismapped()
     assert not app.debug_mode.get() and app.clean_values.get()
     assert app.preview_mode.get() == preview
     assert str(app.btn_reset["state"]) == "disabled"
@@ -55,7 +58,7 @@ def test_settings_fit_in_initial_window(app, language):
         app.btn_details.invoke()
     app.update()
     right = app.winfo_rootx() + app.winfo_width()
-    for w in (app.btn_details, app.cmb_lang, app.btn_reset, app.cmb_preview,
+    for w in (app.btn_details, app.btn_recent, app.lbl_changed, app.cmb_lang, app.btn_reset, app.cmb_preview,
               *app.frm_details.winfo_children()):
         assert w.winfo_rootx() + w.winfo_reqwidth() <= right
     assert app.details_open                 # 言語を替えても押せる状態

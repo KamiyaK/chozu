@@ -7,7 +7,7 @@ title = "chozu — Form Extraction Tool"
 
 [panel]
 details = "More options"
-details_changed = "More options ({n} changed from default)"
+details_changed = "More options: {n} changed from default"
 details_reset = "Reset to defaults"
 settings = "Settings"
 config_toml = "Config TOML:"
