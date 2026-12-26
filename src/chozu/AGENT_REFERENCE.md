@@ -130,7 +130,7 @@ equals = "a"
 | `text_normalize` | `str` | `"ja"` | `"ja"` \| `"nfkc"` \| `"casefold"` \| `"none"`. See §3.7 |
 | `header_match` | `"exact"` \| `"ignore_space"` | `"exact"` | how `section_headers` are compared, see §3.4. Any other value → ProfileError |
 | `scan_missing_sections` | `bool` | `false` | see §3.5 |
-| `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED). Omitted ⇒ read everything (pre-0.24 behaviour) |
+| `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED); how many had a value is reported in `outside_limits` (§6.4) and logged once per workbook. Omitted ⇒ read everything (pre-0.24 behaviour) |
 | `max_col` | int 1–16384 or column letters (`"AZ"`, case-insensitive) | none | same for columns |
 | `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error. See §3.8 |
 | `when` | table | `{}` | conditions, see §4 |
@@ -788,11 +788,15 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
   "profile": "SPEC", "config": {"path":"...","mtime":"...","digest":"..."},
   "totals": {"files":1,"failed":0,"sheets_done":412,
              "ng_required":37,"ng_optional":5,"unused":120,
-             "notices":{"date-from-number":12}},
+             "notices":{"date-from-number":12},
+             "sheets_skipped":1,"outside_limits":3},
   "files": [{
     "source": "book.xlsx",
     "csv": "out/output_SPEC.csv", "ng_csv": "out/output_SPEC_ng.csv",
     "sheets_done": 412, "sheets_skipped": 1, "elapsed_sec": 1.234,
+    "skipped_sheets": ["表紙"],
+    "outside_limits": {"sheets":1,"cells":3,"first_truncated":false,
+                       "first":[{"sheet":"S377","a1":"B240","cells":3}]},
     "coverage": {"sheets_total":412,"sheets_clean":390,"clean_rate":0.9466,
                  "required_total":8240,"required_filled":8203,"fill_rate":0.9955,
                  "optional_total":412,"optional_filled":407,"unused":120,
@@ -827,6 +831,14 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
   `csv`/`ng_csv`, and the top level also has `merged_csv` / `merged_ng_csv`.
 - `failed[]` non-empty ⇒ exit code 1; the other workbooks were still processed.
 - `stats` is `null` with `--no-stats`.
+- `skipped_sheets`: names of the sheets excluded by `skip_sheets`, in workbook order (all of
+  them; the final log line shows the number only).
+- `outside_limits` (always present, zeros when nothing was left out): values outside `max_row` /
+  `max_col`. `cells` = number of **cells that hold a value** (not rows or columns; blank and
+  `None`-like cells are not counted, a merged block counts once). `first` = per sheet, the
+  first such cell in row-major order and that sheet's count, at most 50 sheets. The values
+  themselves are never shown. `totals.outside_limits` sums `cells`. The exit code does not
+  change. `preview`, `dump` and `try` do not report it.
 - `notices` (always present): value notices, separate from NG — see the table below.
   `totals.notices` sums them per kind (kinds with 0 are omitted).
 
@@ -1020,8 +1032,8 @@ list_profiles(toml_path) -> list[str]
 
 | Type | Fields |
 |---|---|
-| `WorkbookResult` | `profile, header_rows, rows, ngs, sheets_skipped, ng_sheets, elapsed_sec, coverage, stats, notice_sheets` + `sheets_done` |
-| `RunResult` | `csv_path, ng_path, sheets_done, sheets_skipped, ng_count, elapsed_sec, ng_sheets, ngs, coverage, stats, profile, notice_sheets` |
+| `WorkbookResult` | `profile, header_rows, rows, ngs, sheets_skipped, ng_sheets, elapsed_sec, coverage, stats, notice_sheets, skipped_sheets, outside_limits` + `sheets_done` |
+| `RunResult` | `csv_path, ng_path, sheets_done, sheets_skipped, ng_count, elapsed_sec, ng_sheets, ngs, coverage, stats, profile, notice_sheets, skipped_sheets, outside_limits` |
 | `BatchResult` | `succeeded, failed, merged_csv, merged_ng, outputs` (`outputs[input_path] = (csv, ng_csv)`; empty with `merge`) |
 | `NgRecord` | `sheet, section, name, ng_type, pattern, required` |
 | `Coverage` | `sheets_total, sheets_clean, req_total, req_filled, opt_total, opt_filled, unused, conditions` + `clean_rate()`, `fill_rate(include_optional=False)` |

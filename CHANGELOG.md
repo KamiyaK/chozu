@@ -13,6 +13,14 @@
 
 ## [Unreleased]
 
+### 追加
+- `max_row` / `max_col` の外に値があるとき、ログで知らせる(シート数、値のあるセルの数、最初のセルの位置。
+  値そのものは出さない)。これまでは、抽出にも UNUSED にも出ず、気づけなかった。
+  `extract --format json` には `files[].outside_limits` と `totals.outside_limits`(無ければ 0)
+- `extract --format json` に、`skip_sheets` で除外したシートの名前 `files[].skipped_sheets` と、
+  合計の `totals.sheets_skipped`。完了の行は今までどおり数だけ
+- `AGENTS.md`: このリポジトリを直す人と AI の約束
+
 ## [0.27.0] - 2026-12-26
 
 **このリリースの要点: 出力を人に渡しても、フォルダの場所(PCのユーザー名や案件名)が伝わらないようにしました。**

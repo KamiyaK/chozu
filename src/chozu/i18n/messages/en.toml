@@ -1468,6 +1468,10 @@ ja = "帳票と設定を付けると、NG や値の申告の件数まで出ま�
 text = "Add a workbook and a config to include NG and value-notice counts: chozu report your.xlsx --toml your.toml -o report.md"
 
 [[m]]
+ja = "max_row / max_col の外に、読んでいない値があります({sheets}シート、{cells}セル。最初はシート {sheet!r} の {a1})。必要な値なら上限を広げてください"
+text = "There are values outside max_row / max_col that were not read ({sheets} sheet(s), {cells} cell(s); first: {a1} on sheet {sheet!r}). Raise the limits if you need them"
+
+[[m]]
 ja = "ルール {rule!r}: 終わりの行を数字で決めた range の下に、まだ値の行が続いています({count}件)。範囲を広げるか \"F\" を検討してください"
 text = "Rule {rule!r}: rows with values continue below a range whose end row is a number ({count} cells). Consider a larger range or \"F\""
 
