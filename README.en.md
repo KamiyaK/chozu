@@ -376,7 +376,7 @@ chozu is currently alpha (0.x). During 0.x, the config TOML format and CLI
 options may change. Changes are recorded in
 [CHANGELOG.md](https://github.com/KamiyaK/chozu/blob/main/CHANGELOG.md)
 (in Japanese). For production use, pin the version you install
-(for example `pip install "chozu==0.27.0"`).
+(for example `pip install "chozu==0.28.0"`).
 
 ## Reporting bugs and requests
 

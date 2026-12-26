@@ -13,6 +13,11 @@
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-26
+
+**このリリースの要点: 読まなかった値と、除外したシートを、黙って済ませずに知らせるようにしました。**
+抽出結果の CSV は変わりません。
+
 ### 追加
 - `max_row` / `max_col` の外に値があるとき、ログで知らせる(シート数、値のあるセルの数、最初のセルの位置。
   値そのものは出さない)。これまでは、抽出にも UNUSED にも出ず、気づけなかった。
@@ -266,7 +271,8 @@
 
 0.23.0 以前の変更は記録していません。
 
-[Unreleased]: https://github.com/KamiyaK/chozu/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/KamiyaK/chozu/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/KamiyaK/chozu/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/KamiyaK/chozu/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/KamiyaK/chozu/compare/v0.25.3...v0.26.0
 [0.25.3]: https://github.com/KamiyaK/chozu/compare/v0.25.2...v0.25.3
