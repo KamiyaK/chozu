@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """読み取る範囲の上限(プロファイルの max_row / max_col)。書かなければ従来どおり全部読む。"""
 import csv
+import json
 import textwrap
 
 import pytest
@@ -183,3 +184,81 @@ def test_bad_ini_limit_is_a_config_error(tmp_path):
     (tmp_path / "c.toml").write_text(TWO.format(ini="max_row = 0", a="", b=""), encoding="utf-8")
     with pytest.raises(core.ProfileError, match=r"\[ini\] max_row"):
         core.load_profile(tmp_path / "c.toml", "A")
+# ---------------------------------------------------------------- 上限の外に値があることの申告
+def run(tmp_path, extra="", **kw):
+    book(tmp_path / "b.xlsx", **kw)
+    (tmp_path / "c.toml").write_text(toml(extra), encoding="utf-8")
+    prof = core.load_profile(tmp_path / "c.toml", "P")
+    return core.extract_workbook(tmp_path / "b.xlsx", prof)
+
+
+@pytest.mark.parametrize("extra, cells, a1", [
+    ("max_row = 20\n", 2, "A40"),                      # 備考の目印と値
+    ('max_col = "J"\n', 1, "Z5"),                      # 右のメモだけ
+    ('max_row = 20\nmax_col = "J"\n', 3, "Z5"),        # 両方。角を二重に数えない。最初は上の行から
+    ("max_row = 39\n", 2, "A40"),
+    ("max_row = 40\n", 0, None),                       # ちょうど内側
+    ('max_col = "Z"\n', 0, None),
+    ("", 0, None),
+])
+def test_values_outside_the_limits_are_counted(tmp_path, extra, cells, a1):
+    got = run(tmp_path, extra).outside_limits
+    assert [(o.sheet, o.cells, o.a1) for o in got] == ([("S1", cells, a1)] if cells else [])
+
+
+def test_outside_count_when_the_used_range_does_not_start_at_a1(tmp_path):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["C5"], ws["D9"], ws["E12"], ws["F12"] = "a", " ", "b", "None"      # 空白だけ・None は値ではない
+    wb.save(tmp_path / "x.xlsx")
+    for limits, want in (({"max_row": 5}, (1, "E12")), ({"max_col": 2}, (2, "C5")),
+                         ({"max_col": 4}, (1, "E12")), ({"max_row": 3, "max_col": 1}, (2, "C5"))):
+        o = core.WorkbookReader(tmp_path / "x.xlsx", need_formats=False, **limits).sheet_index("Sheet").outside
+        assert (o.cells, o.a1) == want, limits
+
+
+def test_empty_sheet_with_limits(tmp_path):
+    openpyxl.Workbook().save(tmp_path / "x.xlsx")
+    r = core.WorkbookReader(tmp_path / "x.xlsx", need_formats=False, max_row=1, max_col=1)
+    assert r.sheet_index("Sheet").outside is None
+
+
+def test_outside_is_logged_once_and_never_shows_the_value(tmp_path, capsys, caplog):
+    rc, _, _ = extract(tmp_path, "max_row = 20\n", sheets=3, args=["--format", "json"])
+    got = capsys.readouterr()
+    assert rc == 0                                              # 終了コードは変えない
+    lines = [x for x in (r.getMessage() for r in caplog.records) if "max_row / max_col" in x]
+    assert len(lines) == 1 and "A40" in lines[0] and "6" in lines[0]
+    assert "下のほうに書いた注記" not in lines[0]
+    d = json.loads(got.out)
+    assert d["totals"]["outside_limits"] == 6
+    out = d["files"][0]["outside_limits"]
+    assert (out["sheets"], out["cells"], out["first_truncated"]) == (3, 6, False)
+    assert out["first"][0] == {"sheet": "S1", "a1": "A40", "cells": 2}
+    assert "下のほうに書いた注記" not in json.dumps(out, ensure_ascii=False)
+
+
+def test_json_says_zero_and_names_skipped_sheets(tmp_path, capsys):
+    extract(tmp_path, 'skip_sheets = ["S2"]\n', sheets=3, args=["--format", "json"])
+    d = json.loads(capsys.readouterr().out)
+    f = d["files"][0]
+    assert f["skipped_sheets"] == ["S2"] and f["sheets_skipped"] == 1 == d["totals"]["sheets_skipped"]
+    assert f["sheets_done"] + f["sheets_skipped"] == 3           # 入力 = 処理 + 除外
+    assert f["outside_limits"] == {"sheets": 0, "cells": 0, "first": [], "first_truncated": False}
+
+
+def test_parallel_and_merge_report_the_same(tmp_path, capsys):
+    book(tmp_path / "b.xlsx", sheets=70)
+    (tmp_path / "c.toml").write_text(toml('max_row = 20\nskip_sheets = ["S70"]\n'), encoding="utf-8")
+    prof = core.load_profile(tmp_path / "c.toml", "P")
+    one = core.extract_workbook(tmp_path / "b.xlsx", prof, workers=1)
+    two = core.extract_workbook(tmp_path / "b.xlsx", prof, workers=2)
+    assert len(one.outside_limits) == 69 and one.outside_limits == two.outside_limits
+    assert one.rows == two.rows and two.skipped_sheets == ["S70"]
+    capsys.readouterr()
+    args = ["extract", str(tmp_path / "b.xlsx"), "P", "--toml", str(tmp_path / "c.toml"),
+            "--out-dir", str(tmp_path / "m"), "--merge", "--format", "json"]
+    assert cli.main(args) == 0
+    d = json.loads(capsys.readouterr().out)
+    out = d["files"][0]["outside_limits"]
+    assert out["cells"] == 138 and len(out["first"]) == 50 and out["first_truncated"]

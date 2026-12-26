@@ -2171,6 +2171,53 @@ def _read_limited(sheet, max_row: Optional[int],
     return grid
 
 
+class OutsideCells(NamedTuple):
+    """1シートで、max_row / max_col の外にあって読まなかった値のあるセル。
+
+    値そのものは持たない(画面やログにも出さない)。人が範囲を見直すために
+    要るのは「あるか・いくつか・どこからか」だけで、値は機密のことがある。
+    """
+    sheet: str
+    cells: int      # 値のあるセルの数(結合セルは値を持つ左上の1つ)
+    row: int        # 最初のセル(上の行から、同じ行では左から)
+    col: int
+
+    @property
+    def a1(self) -> str:
+        return f"{_num_to_col(self.col)}{self.row}"
+
+
+def _count_outside(sheet, max_row: Optional[int],
+                   max_col: Optional[int]) -> tuple[int, int, int]:
+    """max_row / max_col の外にある、値のあるセルを数える。
+
+    戻り値: (数, 最初のセルの行, 列)。無ければ (0, 0, 0)。
+    全体を読み込まず1行ずつ流して数えるので、メモリは増えない。
+    """
+    if sheet.start is None or sheet.end is None:        # 空のシート
+        return 0, 0, 0
+    if ((max_row is None or sheet.end[0] < max_row)
+            and (max_col is None or sheet.end[1] < max_col)):
+        return 0, 0, 0                                  # 使用範囲が上限の内側
+    left = sheet.start[1]       # iter_rows の列は、使用範囲の左端から始まる
+    count = row0 = col0 = 0
+    for r, row in enumerate(sheet.iter_rows(), start=1):
+        if row.count("") == len(row):                   # 空行を速く飛ばす
+            continue
+        skip = 0
+        if max_row is None or r <= max_row:
+            if max_col is None:
+                continue
+            skip = max(0, max_col - left)
+        for c, v in enumerate(row[skip:], start=left + skip + 1):
+            if v is None or v == "" or not is_valid_cell(to_text(v)):
+                continue
+            if not count:
+                row0, col0 = r, c
+            count += 1
+    return count, row0, col0
+
+
 def _num_to_col(n: int) -> str:
     out = ""
     while n > 0:
@@ -2277,12 +2324,14 @@ class WorkbookReader:
                    v2=ext[0],
                    v3=ext[0] * ext[1],
                    MAX_SHEET_CELLS=MAX_SHEET_CELLS))
+        outside = (0, 0, 0)
         try:
             sheet = self.wb.get_sheet_by_name(name)
             if self.max_row is None and self.max_col is None:
                 grid = sheet.to_python(skip_empty_area=False)
             else:
                 grid = _read_limited(sheet, self.max_row, self.max_col)
+                outside = _count_outside(sheet, self.max_row, self.max_col)
         except Exception as e:
             raise SheetError(
                 tr(("{name}: シート {name2!r} を読めません({e})"
@@ -2294,6 +2343,8 @@ class WorkbookReader:
         index = SheetIndex(grid, fmts, self.normalizer)
         index.formats_available = (self.formats is not None
                                    and not self.formats._unsupported)
+        if outside[0]:
+            index.outside = OutsideCells(name, *outside)
         index.excel_1900 = self.path.suffix.lower() != ".ods"
         if self._date1904 is None:
             self._date1904 = workbook_date1904(self.path)
@@ -2313,6 +2364,8 @@ class SheetIndex:
     #: 1904年日付システムのブックか。日付の書式が無い数値を日付にするときの
     #: 基準日と、date-serial-1900 を出すかどうかに使う。
     date1904: bool = False
+    #: max_row / max_col の外にあって読まなかった値(無ければ None)。
+    outside: Optional[OutsideCells] = None
 
     def __init__(self, grid: list[list], fmts: dict[tuple[int, int], str],
                  normalizer: Optional[Callable[[str], str]] = None):
@@ -3279,6 +3332,8 @@ def extract_sheet(sheet_name: str, index: SheetIndex, profile: Profile,
     if sheet_notices:
         stat = stat._replace(
             notices=tuple((n.kind, n.rule) for n in sheet_notices))
+    if index.outside is not None:
+        stat = stat._replace(outside=index.outside)
     return out_row, ngs, stat
 
 
@@ -3301,6 +3356,8 @@ class RunResult:
     stats: "Optional[RunStats]" = None             # 分析用集計
     profile: "Optional[Profile]" = None            # 使ったプロファイル
     notice_sheets: list = field(default_factory=list)  # 値の申告のあったシート
+    skipped_sheets: list = field(default_factory=list)  # skip_sheets で除外したシート名
+    outside_limits: list = field(default_factory=list)  # [OutsideCells]
 
 
 class CondStat(NamedTuple):
@@ -3343,6 +3400,7 @@ class SheetStat(NamedTuple):
     unused: int         # 余りセル(UNUSED)件数
     conds: tuple = ()   # ((条件名, 成立か, 引き金欠落か), ...)
     notices: tuple = ()  # ((申告の種別, ルール名), ...) — ValueNotice の要約
+    outside: Optional[OutsideCells] = None  # 上限の外で読まなかった値
 
 
 @dataclass
@@ -3463,6 +3521,10 @@ class WorkbookResult:
         # 値の申告(ValueNotice)があったシート(処理順)。NG とは独立。
         # プレビューを「申告のあるシートだけ」に絞るとき、全シートを
         # 走査し直さずに済む。
+    skipped_sheets: list = field(default_factory=list)
+        # skip_sheets に当たって処理しなかったシート名(ブックの並び順)。
+    outside_limits: list = field(default_factory=list)
+        # max_row / max_col の外に値があったシート([OutsideCells]、処理順)。
 
     @property
     def sheets_done(self) -> int:
@@ -3590,7 +3652,8 @@ def extract_workbook(
                             **profile.read_limits)
     sheet_names = [s for s in reader.sheet_names
                    if s not in profile.skip_sheets]
-    skipped = len(reader.sheet_names) - len(sheet_names)
+    skipped_sheets = [s for s in reader.sheet_names
+                      if s in profile.skip_sheets]
 
     # 並列数の自動決定。シートが少なければ逐次(プロセス起動コスト回避)。
     if workers is None:
@@ -3601,6 +3664,7 @@ def extract_workbook(
     all_ngs: list[NgRecord] = []
     ng_sheets: list[str] = []
     notice_sheets: list[str] = []
+    outside: list[OutsideCells] = []
     stats: list[SheetStat] = []
     run_stats = RunStats() if opt.collect_stats else None
 
@@ -3613,6 +3677,8 @@ def extract_workbook(
             ng_sheets.append(name)
         if stat is not None and stat.notices:
             notice_sheets.append(name)
+        if stat is not None and stat.outside is not None:
+            outside.append(stat.outside)
 
     if workers <= 1 or len(sheet_names) < 64:
         # 逐次: reader を1度だけ使い全シート処理
@@ -3681,11 +3747,19 @@ def extract_workbook(
     # 値の申告は、ルールと種別ごとに1行へまとめてログに出す(並列でも
     # 1回だけ。数千シートで毎回出すと埋もれるため)。
     _log_notices({(k, rname): n for k, rname, n in coverage.notices})
+    if outside:
+        logger.warning(
+            tr("max_row / max_col の外に、読んでいない値があります"
+               "({sheets}シート、{cells}セル。最初はシート {sheet!r} の {a1})。"
+               "必要な値なら上限を広げてください",
+               sheets=len(outside), cells=sum(o.cells for o in outside),
+               sheet=outside[0].sheet, a1=outside[0].a1))
     return WorkbookResult(
         profile=profile, header_rows=profile.header_rows, rows=rows,
-        ngs=all_ngs, sheets_skipped=skipped, ng_sheets=ng_sheets,
+        ngs=all_ngs, sheets_skipped=len(skipped_sheets), ng_sheets=ng_sheets,
         elapsed_sec=time.perf_counter() - t0, coverage=coverage,
-        stats=run_stats, notice_sheets=notice_sheets)
+        stats=run_stats, notice_sheets=notice_sheets,
+        skipped_sheets=skipped_sheets, outside_limits=outside)
 
 
 def run_extraction(
@@ -3744,7 +3818,9 @@ def run_extraction(
                      res.sheets_skipped, len(res.ngs), res.elapsed_sec,
                      res.ng_sheets, ngs=res.ngs, coverage=res.coverage,
                      stats=res.stats, profile=res.profile,
-                     notice_sheets=res.notice_sheets)
+                     notice_sheets=res.notice_sheets,
+                     skipped_sheets=res.skipped_sheets,
+                     outside_limits=res.outside_limits)
 
 
 @dataclass

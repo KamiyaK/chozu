@@ -158,15 +158,28 @@ def stats_dict(stats) -> Optional[dict]:
     }
 
 
+def outside_dict(outside: "list[core.OutsideCells]") -> dict:
+    """max_row / max_col の外で読まなかった値。無ければ 0 件と書く。値は出さない。"""
+    return {
+        "sheets": len(outside),
+        "cells": sum(o.cells for o in outside),
+        "first": [{"sheet": o.sheet, "a1": o.a1, "cells": o.cells}
+                  for o in outside[:MAX_NG_SHEETS]],
+        "first_truncated": len(outside) > MAX_NG_SHEETS,
+    }
+
+
 def _file_entry(source: Path, *, csv: Optional[Path], ng_csv: Optional[Path],
                 sheets_done: int, sheets_skipped: int, elapsed: float,
-                ngs, coverage, stats) -> dict:
+                ngs, coverage, stats, skipped_sheets, outside) -> dict:
     return {
         "source": str(source),
         "csv": str(csv) if csv else None,
         "ng_csv": str(ng_csv) if ng_csv else None,
         "sheets_done": sheets_done,
         "sheets_skipped": sheets_skipped,
+        "skipped_sheets": list(skipped_sheets),
+        "outside_limits": outside_dict(outside),
         "elapsed_sec": round(elapsed, 3),
         "coverage": coverage_dict(coverage),
         "ng": ng_dict(ngs),
@@ -203,6 +216,8 @@ def _envelope(profile: "Optional[core.Profile]", files: list,
         "ng_optional": sum(f["ng"]["optional"] for f in files),
         "unused": sum(f["ng"]["unused"] for f in files),
         "notices": _notice_totals(files),
+        "sheets_skipped": sum(f["sheets_skipped"] for f in files),
+        "outside_limits": sum(f["outside_limits"]["cells"] for f in files),
     }
     out.update(extra)
     out["files"] = files
@@ -216,7 +231,9 @@ def from_run(source: Path, run: "core.RunResult") -> dict:
                         sheets_done=run.sheets_done,
                         sheets_skipped=run.sheets_skipped,
                         elapsed=run.elapsed_sec, ngs=run.ngs,
-                        coverage=run.coverage, stats=run.stats)
+                        coverage=run.coverage, stats=run.stats,
+                        skipped_sheets=run.skipped_sheets,
+                        outside=run.outside_limits)
     return _envelope(run.profile, [entry], [])
 
 
@@ -230,7 +247,8 @@ def from_batch(res: "core.BatchResult") -> dict:
         files.append(_file_entry(
             source, csv=csv, ng_csv=ng_csv, sheets_done=wb.sheets_done,
             sheets_skipped=wb.sheets_skipped, elapsed=wb.elapsed_sec,
-            ngs=wb.ngs, coverage=wb.coverage, stats=wb.stats))
+            ngs=wb.ngs, coverage=wb.coverage, stats=wb.stats,
+            skipped_sheets=wb.skipped_sheets, outside=wb.outside_limits))
     extra = {}
     if res.merged_csv is not None:
         extra["merged_csv"] = str(res.merged_csv)
