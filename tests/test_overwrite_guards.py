@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from chozu import core, report, uihelpers
+from chozu import cli, core, report, uihelpers
 
 BOOK = Path("examples/realistic_sample.xlsx")
 TOML = Path("examples/realistic_sample.toml")
@@ -83,3 +83,53 @@ def test_gui_tags_do_not_share_files(names):
     for n in names:
         taken.append(uihelpers.job_tag("SPEC", f"{n}.xlsx", taken))
     assert taken[0] == f"SPEC_{names[0]}" and taken[1] == f"SPEC_{names[1]}_2"
+
+
+def replaced(caplog):
+    lines = [r.getMessage() for r in caplog.records if "前の結果を上書き" in r.getMessage()]
+    caplog.clear()
+    return lines
+
+
+def test_extract_says_when_it_replaces_earlier_results(tmp_path, caplog):
+    caplog.set_level("INFO")
+    args = ["extract", str(BOOK), "SPEC", "--toml", str(TOML), "--out-dir", str(tmp_path)]
+    assert cli.main(args) == 0 and replaced(caplog) == []       # 初回は出さない
+    (tmp_path / "output_SPEC.csv").write_text("手で直した", encoding="utf-8")
+    assert cli.main(args) == 0                                  # 止めない。終了コードも同じ
+    (line,) = replaced(caplog)
+    assert "output_SPEC.csv / output_SPEC_ng.csv" in line and "--timestamp" in line
+    assert str(tmp_path) not in line                            # フォルダの場所は出さない
+    assert cli.main(args + ["--timestamp"]) == 0 and replaced(caplog) == []
+
+
+def test_only_the_replaced_file_is_named(tmp_path, caplog):
+    caplog.set_level("INFO")
+    (tmp_path / "output_SPEC_ng.csv").write_text("x", encoding="utf-8")
+    core.run_extraction(BOOK, "SPEC", TOML, out_dir=tmp_path)
+    (line,) = replaced(caplog)
+    assert "output_SPEC_ng.csv" in line and "output_SPEC.csv" not in line
+
+
+@pytest.mark.parametrize("merge, lines", [(False, 2), (True, 1)])
+def test_batch_says_so_too(tmp_path, caplog, merge, lines):
+    caplog.set_level("INFO")
+    books = [tmp_path / "a.xlsx", tmp_path / "b.xlsx"]
+    for b in books:
+        shutil.copy(BOOK, b)
+    for want in (0, lines):                                     # 1回目は0行
+        res = core.run_batch(books, "SPEC", TOML, out_dir=tmp_path / "o", merge=merge)
+        assert not res.failed and len(replaced(caplog)) == want
+
+
+def test_replaced_file_is_named_even_if_the_second_write_fails(tmp_path, caplog, monkeypatch):
+    caplog.set_level("INFO")
+    core.run_extraction(BOOK, "SPEC", TOML, out_dir=tmp_path)
+
+    def deny(*a, **k):
+        raise PermissionError("open in Excel")
+    monkeypatch.setattr(core, "save_ng_csv", deny)
+    with pytest.raises(PermissionError):
+        core.run_extraction(BOOK, "SPEC", TOML, out_dir=tmp_path)
+    (line,) = replaced(caplog)
+    assert "output_SPEC.csv" in line and "output_SPEC_ng.csv" not in line

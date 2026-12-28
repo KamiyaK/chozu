@@ -1538,3 +1538,7 @@ text = "{v}\nThe results were saved under another name: {v2}"
 [[m]]
 ja = "別のブックのプレビューが {0} にあるので、ファイル名を preview_{1}_... にします"
 text = "{0} already has previews of another workbook, so files are named preview_{1}_..."
+
+[[m]]
+ja = "前の結果を上書きしました: {0}(残したいときは --timestamp、画面では「出力名に日時」)"
+text = "Overwrote the previous results: {0} (to keep them, use --timestamp, or \"Timestamp files\" in the GUI)"

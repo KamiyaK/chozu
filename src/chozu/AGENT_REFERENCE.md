@@ -589,7 +589,9 @@ in `failed[]` and the exit code is 1 (§6.4).
 the config — nothing is overwritten.
 
 Outputs: `output_<tag>.csv`, `output_<tag>_ng.csv`, `output_<tag>_merged.csv` (with `--merge`).
-`--timestamp` appends `_YYYYmmdd_HHMMSS` (one shared timestamp per run).
+`--timestamp` appends `_YYYYmmdd_HHMMSS` (one shared timestamp per run). Without it,
+`extract` replaces earlier files of the same name without asking and logs one line per
+workbook naming them; if the person may have edited the CSV by hand, use `--timestamp`.
 With several inputs the tag is `<profile>_<workbook file name>`; a second workbook with the
 same file name (from another folder) gets `_2`, `_3`, … so no result is overwritten.
 `--tag` must be a plain file-name part (no path separators).

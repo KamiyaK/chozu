@@ -3818,8 +3818,10 @@ def run_extraction(
     if stamp is not None:
         logger.info(tr("設定: {0}", stamp.oneline()))
 
-    save_csv(csv_path, _csv_header(res.header_rows, lang), res.rows)
-    save_ng_csv(ng_path, res.ngs, lang=lang, stamp=stamp)
+    _save_pair(
+        csv_path, ng_path,
+        lambda p: save_csv(p, _csv_header(res.header_rows, lang), res.rows),
+        lambda p: save_ng_csv(p, res.ngs, lang=lang, stamp=stamp))
 
     logger.info(
         tr("完了: {0}シート処理 ({1}除外, NG {2}件, {3:.1f}秒) → {4}",
@@ -3914,6 +3916,28 @@ def source_labels(files: "Iterable[Path]") -> "dict[Path, str]":
         for f, p in parts.items():
             out[f] = f.name if depth == 1 else "/".join(p[-depth:])
     return out
+
+
+def _save_pair(csv_path: Path, ng_path: Path, save_main: Callable,
+               save_ng: Callable) -> None:
+    """本体CSVとNGレポートを書く。前の結果を上書きしたら、ログに1行出す。
+
+    前の結果は手で直してあるかもしれないので、無言では消さない。自動処理が
+    止まらないよう、確認はせず知らせるだけにする。片方だけ書いて失敗した
+    ときも、上書きした分は知らせる。
+    """
+    replaced = []
+    try:
+        for path, save in ((csv_path, save_main), (ng_path, save_ng)):
+            existed = path.exists()
+            save(path)
+            if existed:
+                replaced.append(path.name)
+    finally:
+        if replaced:
+            logger.info(
+                tr("前の結果を上書きしました: {0}(残したいときは --timestamp、"
+                   "画面では「出力名に日時」)", " / ".join(replaced)))
 
 
 def _write_failed(e: OSError) -> str:
@@ -4030,9 +4054,12 @@ def run_batch(
             tag = f"{profile_name}_{out_stems[f]}{stamp_sfx}"
             csv_path, ng_path = (out_dir / n for n in output_names(tag))
             try:
-                save_csv(csv_path, _csv_header(res.header_rows, lang),
-                         res.rows)
-                save_ng_csv(ng_path, res.ngs, lang=lang, stamp=profile.stamp)
+                _save_pair(
+                    csv_path, ng_path,
+                    lambda p: save_csv(p, _csv_header(res.header_rows, lang),
+                                       res.rows),
+                    lambda p: save_ng_csv(p, res.ngs, lang=lang,
+                                          stamp=profile.stamp))
             except OSError as e:
                 # 前の結果を Excel で開いたまま、など。このブックだけ失敗に
                 # して、残りは続ける。
@@ -4055,9 +4082,11 @@ def run_batch(
         merged_header = [src_label, sheet_label] + list(header[1])
 
         def save(csv_path: Path, ng_path: Path) -> None:
-            save_csv(csv_path, merged_header, merged_rows)
-            save_ng_csv(ng_path, merged_ngs, lang=lang, stamp=profile.stamp,
-                        with_source=True)
+            _save_pair(
+                csv_path, ng_path,
+                lambda p: save_csv(p, merged_header, merged_rows),
+                lambda p: save_ng_csv(p, merged_ngs, lang=lang,
+                                      stamp=profile.stamp, with_source=True))
 
         try:
             save(merged_csv, merged_ng)
