@@ -145,9 +145,12 @@ class FilterPanel(ttk.LabelFrame):
             ttk.Checkbutton(row1, text=ty, variable=v,
                             command=self._changed).pack(side="left", padx=3)
 
-        # 2段目: セクション / 必須任意 / シート名
+        # 2段目: セクション / 必須任意 / 表示件数。シート名は3段目。
+        # 全部を1段に並べると、最初の窓の幅では右側が隠れてしまう
         row2 = ttk.Frame(self)
-        row2.pack(fill="x", padx=6, pady=(0, 4))
+        row2.pack(fill="x", padx=6, pady=(0, 2))
+        row3 = ttk.Frame(self)
+        row3.pack(fill="x", padx=6, pady=(0, 4))
         ttk.Label(row2, text=t("filter.section")).pack(side="left")
         sec_values = [t("filter.all_sections")] + core.sections_of(ngs)
         cb = ttk.Combobox(row2, textvariable=self.section, state="readonly",
@@ -163,22 +166,22 @@ class FilterPanel(ttk.LabelFrame):
         cb2.pack(side="left", padx=(2, 8))
         cb2.bind("<<ComboboxSelected>>", lambda _e: self._changed())
 
-        ttk.Label(row2, text=t("filter.sheet")).pack(side="left")
-        ent = ttk.Entry(row2, textvariable=self.sheet, width=14)
-        ent.pack(side="left", padx=2)
-        ent.bind("<Return>", lambda _e: self._changed())
-        ttk.Button(row2, text=t("filter.apply"),
-                   command=self._changed).pack(side="left", padx=3)
-        ttk.Button(row2, text=t("filter.reset"),
-                   command=self._reset).pack(side="left")
-
         if show_top_n:
-            ttk.Label(row2, text=t("filter.top_n")).pack(side="left",
-                                                         padx=(8, 2))
+            ttk.Label(row2, text=t("filter.top_n")).pack(side="left")
             cb3 = ttk.Combobox(row2, textvariable=self.top_n, state="readonly",
                                width=5, values=["10", "15", "30", "50"])
-            cb3.pack(side="left")
+            cb3.pack(side="left", padx=(2, 0))
             cb3.bind("<<ComboboxSelected>>", lambda _e: self._changed())
+
+        ttk.Label(row3, text=t("filter.sheet")).pack(side="left")
+        ent = ttk.Entry(row3, textvariable=self.sheet, width=24)
+        ent.pack(side="left", padx=2)
+        ent.bind("<Return>", lambda _e: self._changed())
+        ttk.Button(row3, text=t("filter.apply"),
+                   command=self._changed).pack(side="left", padx=3)
+        ttk.Button(row3, text=t("filter.reset"),
+                   command=self._reset).pack(side="left")
+
 
     def _changed(self) -> None:
         self._on_change()

@@ -113,3 +113,16 @@ def test_more_button_opens_the_rest(show):
     # 閉じていても、コピーには全部入る
     d.btn_more.invoke()
     assert sum(len(r) == 2 and r[0] in "abcdefgh" for r in d._copy) == 8
+
+
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_filters_fit_the_first_window_width(show, lang):
+    """表示件数が右にはみ出して隠れていた(英語では全部)。"""
+    i18n.set_language(lang)
+    d = show([ng(k) for k in ("NG1", "NG2", "NG11", "NG12")] + unused("a"), cov(3))
+    for row in d.filters.winfo_children():
+        assert row.winfo_reqwidth() <= row.winfo_width()
+        for w in row.winfo_children():              # 入りきらない部品は出ないか縮む
+            assert w.winfo_ismapped() and w.winfo_width() >= w.winfo_reqwidth(), w
+    d.filters.top_n.set("50")                       # 動きは前と同じ
+    assert d.filters.top() == 50
