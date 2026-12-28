@@ -167,6 +167,7 @@ def iter_dump(excel_path: "str | Path", *,
     for name in targets:
         yield sheet_to_dict(name, reader.sheet_index(name), profile,
                             rows=rows, source=src)
+    core.log_outside(reader.outside.values())
 
 
 def list_sheets(excel_path: "str | Path",
