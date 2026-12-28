@@ -35,6 +35,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e ".[dev]"
+      # .xls / .ods のテストは LibreOffice で帳票を変換して作る。入れるのに時間がかかるので、
+      # 1つの組み合わせだけで動かす（読み取りの結果は OS や Python の版で変わらない）。
+      # CHOZU_REQUIRE_SOFFICE: LibreOffice が無くて飛ばされたら失敗にする（tests/conftest.py）
+      - name: LibreOffice
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
+          soffice --version
+          echo "CHOZU_REQUIRE_SOFFICE=1" >> "$GITHUB_ENV"
       # Ubuntu には画面が無いので、仮の画面（xvfb）の上で GUI のテストを動かす。
       # CHOZU_REQUIRE_GUI: 画面が無くて飛ばされた GUI のテストを失敗にする（tests/conftest.py）
       - name: Test (Ubuntu)
