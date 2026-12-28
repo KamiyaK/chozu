@@ -714,7 +714,7 @@ def _wanted(trace: core.SheetTrace, select) -> bool:
 
 def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
                   select, suggest=False, lang: Optional[str] = None,
-                  on_sheet=None) -> list[str]:
+                  on_sheet=None) -> "tuple[list[str], list[core.OutsideCells]]":
     """シートのまとまりを1プロセスで処理する。
 
     並列ワーカーの単位。ブックとプロファイルを **1度だけ** 開き、担当
@@ -729,7 +729,8 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
     on_sheet: 1シート処理するたびに呼ぶ進捗コールバック(引数=シート名)。
         逐次実行のときだけ使う。並列時はプロセス境界を越えられないため
         渡さず、呼び出し側がチャンク完了単位で進捗を報告する。
-    戻り値: 書き出したパスのリスト。
+    戻り値: (書き出したパスのリスト, 上限の外に値があったシートのリスト)。
+        後者は絞り込みで HTML を出さなかったシートの分も含む。
     """
     profile = core.load_profile(toml_path, profile_name)
     reader = core.WorkbookReader(excel_path,
@@ -756,7 +757,7 @@ def _render_chunk(excel_path, profile_name, toml_path, sheets, out_dir, tag,
                 "<meta charset='utf-8'>", mark, 1),
             encoding="utf-8")
         out.append(str(path))
-    return out
+    return out, list(reader.outside.values())
 
 
 _stop = None        # 並列ワーカーの中だけで使う、中止の旗
@@ -950,6 +951,7 @@ def collect_traces(excel_path, profile_name, toml_path,
         out.append(trace_json.sheet_to_dict(
             trace, profile, source=src, suggestions=sug,
             header_suggestions=hsug))
+    core.log_outside(reader.outside.values())
     return out
 
 
@@ -960,7 +962,8 @@ def build_previews(excel_path, profile_name, toml_path,
                    workers: Optional[int] = None,
                    suggest: bool = False,
                    lang: Optional[str] = None,
-                   progress=None, should_cancel=None) -> list[Path]:
+                   progress=None, should_cancel=None,
+                   warn_outside: bool = True) -> list[Path]:
     """複数シートのプレビューHTMLを一括生成する。
 
     which:   出力対象の絞り込み。シート名のリストか、次のいずれか:
@@ -985,6 +988,8 @@ def build_previews(excel_path, profile_name, toml_path,
     should_cancel: 中止を問い合わせる関数。True を返すと core.Cancelled を
              送出する。処理中のシートは書き終えてから止まるので、書きかけの
              HTML は残らない(それまでに作った分は残る)。
+    warn_outside: max_row / max_col の外に値があることをログで知らせるか。
+             直前の抽出で知らせてあるとき(GUI)だけ False にする。
     戻り値:  生成したHTMLのパス一覧
     """
     profile = core.load_profile(toml_path, profile_name)
@@ -1024,6 +1029,7 @@ def build_previews(excel_path, profile_name, toml_path,
 
     out_s, tag_s = str(out_dir), tag
     written: list[Path] = []
+    outside: list[core.OutsideCells] = []
     total = len(targets)
 
     if workers <= 1 or len(targets) < 32:
@@ -1038,10 +1044,10 @@ def build_previews(excel_path, profile_name, toml_path,
             if progress is not None:
                 progress(done, total, sheet)
 
-        for p in _render_chunk(str(excel_path), profile_name, str(toml_path),
-                               targets, out_s, tag_s, select, suggest, lang,
-                               on_sheet=_on_sheet):
-            written.append(Path(p))
+        paths, outside = _render_chunk(
+            str(excel_path), profile_name, str(toml_path), targets, out_s,
+            tag_s, select, suggest, lang, on_sheet=_on_sheet)
+        written.extend(Path(p) for p in paths)
     else:
         # シートをチャンクに分け、各プロセスがブックを1度開いて担当分を処理。
         # プロセス間で重複するのはブックのパース(workers回)だけ。
@@ -1061,8 +1067,9 @@ def build_previews(excel_path, profile_name, toml_path,
                 while not wait([fut], timeout=0.1).done:
                     if should_cancel is not None and should_cancel():
                         stop.set()
-                paths = fut.result()
+                paths, found = fut.result()
                 written.extend(Path(p) for p in paths)
+                outside.extend(found)
                 if stop.is_set():
                     continue
                 done += len(ch)
@@ -1071,6 +1078,8 @@ def build_previews(excel_path, profile_name, toml_path,
         if stop.is_set():
             raise _cancelled(done, total)
 
+    if warn_outside:
+        core.log_outside(outside)
     logger.info(tr("プレビュー生成: {0}件 → {1} (workers={2})", len(written), out_dir, workers))
     return written
 
@@ -1176,6 +1185,7 @@ def main(argv=None) -> int:
     out_html = core.guard_output(args.out or "preview.html",
                                  args.excel, args.toml)
     index, trace = trace_sheet(reader, profile, sheet)
+    core.log_outside(reader.outside.values())
     sug = compute_suggestions(index, trace) if args.suggest else None
     hsug = (compute_header_suggestions(index, trace, profile)
             if args.suggest else None)

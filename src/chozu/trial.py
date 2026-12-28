@@ -278,6 +278,7 @@ def run_trial(excel_path: "str | Path", rule: core.Rule, *,
         everything.append(rec)
         if rec["status"] != "ok" or rec["candidate_count"] > 1 or differs:
             notable.append(rec)
+    core.log_outside(reader.outside.values())
 
     listed = everything if limit is None else notable[:limit]
     out: dict[str, Any] = {

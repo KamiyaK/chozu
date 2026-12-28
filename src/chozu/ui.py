@@ -708,7 +708,9 @@ class App(tk.Tk):
                                     which="all", out_dir=preview_dir,
                                     should_cancel=self.cancel_event.is_set,
                                     tag=job["tag"], suggest=preview_suggest,
-                                    progress=prev_progress)
+                                    progress=prev_progress,
+                                    # 抽出のログで知らせてある
+                                    warn_outside=False)
                             else:
                                 # 対象シートは抽出結果から割り出す。全シートを
                                 # 再走査せずに済む(大幅高速化)。
@@ -738,7 +740,9 @@ class App(tk.Tk):
                                     sheets=targets, out_dir=preview_dir,
                                     should_cancel=self.cancel_event.is_set,
                                     tag=job["tag"], suggest=preview_suggest,
-                                    progress=prev_progress)
+                                    progress=prev_progress,
+                                    # 抽出のログで知らせてある
+                                    warn_outside=False)
                             logger.info(t("log.preview_done",
                                           name=Path(job["path"]).name,
                                           n=len(written),

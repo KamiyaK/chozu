@@ -262,3 +262,65 @@ def test_parallel_and_merge_report_the_same(tmp_path, capsys):
     d = json.loads(capsys.readouterr().out)
     out = d["files"][0]["outside_limits"]
     assert out["cells"] == 138 and len(out["first"]) == 50 and out["first_truncated"]
+
+
+# ---------------------------------------------------------------- preview / dump / try でも同じ申告
+def outside_lines(caplog):
+    return [m for m in (r.getMessage() for r in caplog.records) if "max_row / max_col の外" in m]
+
+
+@pytest.mark.parametrize("cmd", [
+    ["preview", "--all", "--workers", "1"],
+    ["preview", "--ng"],                                # HTML を出さなかったシートの分も数える
+    ["preview", "--all", "--format", "jsonl", "-o", "{d}/t.jsonl"],
+    ["preview", "--all", "--format", "sources", "-o", "{d}/s.md"],
+    ["dump"],
+    ["dump", "-o", "{d}/d.jsonl"],
+    ["try", "--rule", "{{ mark = '外径', at = [0, 1] }}"],
+    ["try", "--rule", "{{ mark = '外径', at = [0, 1] }}", "--format", "json"],
+])
+def test_every_command_reports_values_outside_the_limits(tmp_path, capsys, caplog, cmd):
+    caplog.set_level("INFO")
+    book(tmp_path / "b.xlsx", sheets=3)
+    c = tmp_path / "c.toml"
+    rest = [a.format(d=tmp_path) for a in cmd[1:]]
+    if cmd[0] == "preview":
+        rest += ["--out-dir", str(tmp_path / "p")]
+    args = [cmd[0], str(tmp_path / "b.xlsx"), "P", "--toml", str(c), *rest]
+
+    c.write_text(toml("max_row = 20\n"), encoding="utf-8")
+    assert cli.main(args) == 0
+    (line,) = outside_lines(caplog)                     # 1回だけ
+    assert "3シート" in line and "6セル" in line and "A40" in line
+    assert "下のほうに書いた注記" not in line
+    out = capsys.readouterr().out
+    if cmd[0] == "dump" and "-o" not in cmd:            # 標準出力は JSONL のまま
+        assert len([json.loads(x) for x in out.splitlines()]) == 3
+    if "json" in cmd:
+        json.loads(out)
+
+    caplog.clear()
+    c.write_text(toml("max_row = 40\n"), encoding="utf-8")
+    assert cli.main(args) == 0 and outside_lines(caplog) == []
+
+
+def test_preview_of_one_sheet_reports_only_that_sheet(tmp_path, caplog):
+    book(tmp_path / "b.xlsx", sheets=3)
+    (tmp_path / "c.toml").write_text(toml("max_row = 20\n"), encoding="utf-8")
+    assert cli.main(["preview", str(tmp_path / "b.xlsx"), "P", "--toml", str(tmp_path / "c.toml"),
+                     "--sheet", "S2", "-o", str(tmp_path / "p.html")]) == 0
+    (line,) = outside_lines(caplog)
+    assert "1シート" in line and "'S2'" in line
+
+
+def test_parallel_preview_reports_once_and_can_stay_quiet(tmp_path, caplog):
+    from chozu import preview
+    book(tmp_path / "b.xlsx", sheets=40)
+    (tmp_path / "c.toml").write_text(toml("max_row = 20\n"), encoding="utf-8")
+    args = (tmp_path / "b.xlsx", "P", tmp_path / "c.toml")
+    preview.build_previews(*args, which="all", out_dir=tmp_path / "p", workers=2)
+    (line,) = outside_lines(caplog)
+    assert "40シート" in line and "80セル" in line and "'S1'" in line
+    caplog.clear()
+    preview.build_previews(*args, which="all", out_dir=tmp_path / "p", workers=1, warn_outside=False)
+    assert outside_lines(caplog) == []                  # GUI: 抽出で知らせてあるので繰り返さない

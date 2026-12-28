@@ -2218,6 +2218,21 @@ def _count_outside(sheet, max_row: Optional[int],
     return count, row0, col0
 
 
+def log_outside(found: "Iterable[OutsideCells]") -> None:
+    """上限の外に読んでいない値があることを、まとめて1行でログに出す。
+
+    抽出・プレビュー・dump・try で同じ文を使う。値そのものは出さない。
+    """
+    found = list(found)
+    if found:
+        logger.warning(
+            tr("max_row / max_col の外に、読んでいない値があります"
+               "({sheets}シート、{cells}セル。最初はシート {sheet!r} の {a1})。"
+               "必要な値なら上限を広げてください",
+               sheets=len(found), cells=sum(o.cells for o in found),
+               sheet=found[0].sheet, a1=found[0].a1))
+
+
 def _num_to_col(n: int) -> str:
     out = ""
     while n > 0:
@@ -2237,6 +2252,8 @@ class WorkbookReader:
         # 読み取る範囲の上限(プロファイルの max_row / max_col)。None = 上限なし
         self.max_row = max_row
         self.max_col = max_col
+        # これまでに読んだシートで、上限の外に値があったもの(シート名 → 数と位置)
+        self.outside: dict[str, OutsideCells] = {}
         # 開けないブックは、ライブラリ内部の例外(ZipError 等)のまま出すと
         # 利用者には意味が伝わらず、--format json の呼び出し側は空の出力を
         # 受け取る。想定内の失敗として SheetError にまとめる。
@@ -2344,7 +2361,7 @@ class WorkbookReader:
         index.formats_available = (self.formats is not None
                                    and not self.formats._unsupported)
         if outside[0]:
-            index.outside = OutsideCells(name, *outside)
+            index.outside = self.outside[name] = OutsideCells(name, *outside)
         index.excel_1900 = self.path.suffix.lower() != ".ods"
         if self._date1904 is None:
             self._date1904 = workbook_date1904(self.path)
@@ -3747,13 +3764,7 @@ def extract_workbook(
     # 値の申告は、ルールと種別ごとに1行へまとめてログに出す(並列でも
     # 1回だけ。数千シートで毎回出すと埋もれるため)。
     _log_notices({(k, rname): n for k, rname, n in coverage.notices})
-    if outside:
-        logger.warning(
-            tr("max_row / max_col の外に、読んでいない値があります"
-               "({sheets}シート、{cells}セル。最初はシート {sheet!r} の {a1})。"
-               "必要な値なら上限を広げてください",
-               sheets=len(outside), cells=sum(o.cells for o in outside),
-               sheet=outside[0].sheet, a1=outside[0].a1))
+    log_outside(outside)
     return WorkbookResult(
         profile=profile, header_rows=profile.header_rows, rows=rows,
         ngs=all_ngs, sheets_skipped=len(skipped_sheets), ng_sheets=ng_sheets,
