@@ -130,7 +130,7 @@ equals = "a"
 | `text_normalize` | `str` | `"ja"` | `"ja"` \| `"nfkc"` \| `"casefold"` \| `"none"`. See §3.7 |
 | `header_match` | `"exact"` \| `"ignore_space"` | `"exact"` | how `section_headers` are compared, see §3.4. Any other value → ProfileError |
 | `scan_missing_sections` | `bool` | `false` | see §3.5 |
-| `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED); how many had a value is reported in `outside_limits` (§6.4) and logged once per workbook. Omitted ⇒ read everything (pre-0.24 behaviour) |
+| `max_row` | int 1–1048576 | none | read only rows 1..max_row. Cells below are ignored entirely (not extracted, not UNUSED); how many had a value is reported in `outside_limits` (§6.4) and logged once per workbook (`preview`, `dump` and `try` log it too). Omitted ⇒ read everything (pre-0.24 behaviour) |
 | `max_col` | int 1–16384 or column letters (`"AZ"`, case-insensitive) | none | same for columns |
 | `include` | `[str, ...]` | `[]` | pull in `[rule_groups.<name>]`; concatenation only, no override, duplicates → error. See §3.8 |
 | `when` | table | `{}` | conditions, see §4 |
@@ -838,7 +838,8 @@ dashboard: use it to decide **where to look next**, then use the trace (§6.1) f
   `None`-like cells are not counted, a merged block counts once). `first` = per sheet, the
   first such cell in row-major order and that sheet's count, at most 50 sheets. The values
   themselves are never shown. `totals.outside_limits` sums `cells`. The exit code does not
-  change. `preview`, `dump` and `try` do not report it.
+  change. `preview`, `dump` and `try` log the same warning (on stderr) for the sheets they
+  read, but their JSON output has no such field. If a sheet looks empty there, check stderr.
 - `notices` (always present): value notices, separate from NG — see the table below.
   `totals.notices` sums them per kind (kinds with 0 are omitted).
 
